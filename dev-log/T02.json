@@ -1,0 +1,14 @@
+{
+  "task": "T02",
+  "tool": "tirion",
+  "session_id": "sess_395f7e3ee94f73fc",
+  "outcome": "incomplete",
+  "exit_code": 1,
+  "model": null,
+  "billing": "subscription",
+  "input_tokens": 471920,
+  "output_tokens": 8796,
+  "tool_calls": 28,
+  "wall_seconds": 372,
+  "finished_at": "2026-12-16T18:53:26.889Z"
+}

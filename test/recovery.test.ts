@@ -14,7 +14,8 @@ function temp(t: TestContext) {
 }
 
 function node(...args: string[]) {
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL' });
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL',
+    env: { ...process.env, FLAKELEDGER_MODEL: 'echo' } });
   assert.equal(result.error, undefined);
   return result;
 }
@@ -69,7 +70,7 @@ function verifyRecovery(t: TestContext, point: string) {
   assert.equal(before.length, 5);
   const events = ledger(dir, 'events');
   const needsRepair = point === 'attempt-appended';
-  assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(needsRepair ? 4 : 5).fill('attempt_done')]);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', ...Array(needsRepair ? 4 : 5).fill('attempt_done')]);
   assert.ok(existsSync(join(dir, '.lock')));
   assert.ok(!existsSync(join(dir, 'morning-report.md')));
 
@@ -115,6 +116,39 @@ function verifyRecovery(t: TestContext, point: string) {
     assert.match(invalid.stderr, new RegExp(`${reason} attempt_done`));
   }
 }
+
+test('Omega resumes past input and then past the durable Hunter batch without repeating either', t => {
+  const dir = temp(t);
+  const checkpoint = () => JSON.parse(readFileSync(join(dir, 'omega-checkpoint.json'), 'utf8'));
+  cli(dir, 'run', 1, 'omega-checkpoint');
+  assert.deepEqual(checkpoint().completedNodeIds, ['input']);
+  assert.deepEqual(ledger(dir, 'events').at(-1)?.checkpoint, checkpoint());
+  assert.equal(ledger(dir, 'attempts').length, 0);
+
+  cli(dir, 'resume', 1, 'omega-checkpoint');
+  assert.deepEqual(checkpoint().completedNodeIds, ['input', 'attempts']);
+  const attempts = ledger(dir, 'attempts');
+  assert.equal(attempts.length, 4 * loadManifest().length);
+  // Simulate a crash after syncing history but before replacing the snapshot.
+  rmSync(join(dir, 'omega-checkpoint.json'));
+  cli(dir, 'resume');
+  assert.deepEqual(ledger(dir, 'attempts'), attempts);
+  summary(dir);
+  const events = ledger(dir, 'events');
+  const checkpoints = events.filter(e => e.action === 'workflow.checkpointed');
+  assert.deepEqual(checkpoints.map(e => (e.checkpoint as { superstep: number }).superstep), [0, 1, 2, 3, 4, 5, 6, 7, 7]);
+  assert.deepEqual(checkpoints.at(-1)?.checkpoint, checkpoint());
+  assert.equal(checkpoint().phase, 'finished');
+  assert.deepEqual(events.filter(e => e.action === 'handoff').map(e => [e.from, e.to]),
+    [['hunter', 'fixer'], ['fixer', 'verifier'], ['verifier', 'reporter']]);
+  const { nodes } = checkpoint().state;
+  assert.equal(nodes.classify.content.attempts, attempts.length);
+  assert.equal(nodes.fixer.content, 'not yet implemented');
+  assert.equal(nodes.verifier.content, 'not yet implemented');
+  assert.equal(nodes.reporter.agentId, 'reporter');
+  assert.deepEqual(nodes.reporter.toolResults, []);
+  assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), /Reporter \(model prose\): Echo: /);
+});
 
 test('a point alone kills at its first occurrence', t => {
   const dir = temp(t);

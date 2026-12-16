@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { main } from '../src/cli.ts';
 import { appendLine, loadLines, runKey, verifyChain } from '../src/ledger.ts';
 import { loadManifest } from '../src/manifest.ts';
+import { createCrew, verifierTarget } from '../src/omega/crew.ts';
 import { runFile } from '../src/runner.ts';
 import { readManifest, runShift } from '../src/shift.ts';
 
@@ -16,7 +17,20 @@ function temp(t: TestContext) {
   return dir;
 }
 
+test('only verifier can request another fix and the third attempt ends retries', () => {
+  const crew = createCrew('echo');
+  assert.deepEqual(crew.hunter.spec.handoffs, ['fixer']);
+  assert.deepEqual(crew.fixer.spec.handoffs, ['verifier']);
+  assert.deepEqual(crew.verifier.spec.handoffs, ['reporter', 'fixer']);
+  assert.deepEqual(crew.reporter.spec.tools, []);
+  assert.deepEqual([1, 2, 3].map(n => verifierTarget(true, n)), ['fixer', 'fixer', 'reporter']);
+  assert.equal(verifierTarget(false, 1), 'reporter');
+});
+
 test('three seeds in manifest order, then resume with no repeated work', async t => {
+  const model = process.env.FLAKELEDGER_MODEL;
+  delete process.env.FLAKELEDGER_MODEL;
+  t.after(() => { if (model !== undefined) process.env.FLAKELEDGER_MODEL = model; });
   const dir = temp(t);
   const args = ['--run-dir', dir];
   assert.equal(await main(['run', ...args, '--minutes', '1', '--max-seed', '3']), 0);
@@ -55,11 +69,14 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   const events = loadLines(join(dir, 'events.jsonl')).records;
   assert.ok(verifyChain(events).ok);
   assert.equal(events.at(-1)?.ts, resumed.endedAtUtc);
-  assert.equal(events.at(-4)?.ts, manifest.endedAtUtc);
-  assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(21).fill('attempt_done'),
-    'shift_finished', 'resumed', 'recovery', 'shift_finished']);
-  assert.equal(events.at(-2)?.restartToFirstAttemptMs, null);
-  assert.equal(events.at(-2)?.droppedTail, true);
+  const pipeline = ['workflow.checkpointed', ...Array(3).fill(['handoff', 'workflow.checkpointed']).flat(),
+    'workflow.checkpointed', 'report_summary', ...Array(3).fill('workflow.checkpointed'), 'shift_finished'];
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', ...Array(21).fill('attempt_done'),
+    ...pipeline, 'resumed', 'workflow.checkpointed', 'recovery', ...pipeline]);
+  assert.equal(events.find(e => e.action === 'shift_finished')?.ts, manifest.endedAtUtc);
+  const recovery = events.find(e => e.action === 'recovery');
+  assert.equal(recovery?.restartToFirstAttemptMs, null);
+  assert.equal(recovery?.droppedTail, true);
   const report = read('morning-report.md');
   assert.match(report, /Attempts run: 21/);
   for (const outcome of ['pass', 'fail', 'error']) {
@@ -147,7 +164,10 @@ test('a dead local owner is recovered and manifest strings use ledger redaction'
   assert.ok(!existsSync(path));
   assert.equal(readManifest(runDir).runId, 'sample-[REDACTED]');
   const events = loadLines(join(runDir, 'events.jsonl')).records;
-  assert.deepEqual(events.map(e => e.action), ['shift_started', 'stale_lock_recovered', 'resumed', 'recovery', 'shift_finished']);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', 'workflow.checkpointed',
+    'stale_lock_recovered', 'resumed', 'recovery', 'workflow.checkpointed',
+    ...Array(3).fill(['handoff', 'workflow.checkpointed']).flat(), 'workflow.checkpointed', 'report_summary',
+    ...Array(3).fill('workflow.checkpointed'), 'shift_finished']);
 });
 
 test('runner timeouts track the remaining monotonic budget with a three-second floor', async t => {

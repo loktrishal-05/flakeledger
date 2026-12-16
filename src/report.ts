@@ -38,7 +38,8 @@ function timeline(runDir: string) {
     : 'Window and active time unavailable (no events).';
   const work = events.filter(row => row.action === 'attempt_done');
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
-  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash };
+  const summary = events.findLast(row => row.action === 'report_summary')?.summary;
+  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
 export function buildReport(runDir: string): string {
@@ -65,7 +66,7 @@ export function buildReport(runDir: string): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, work, heartbeats, recoveries, lastHash } = timeline(runDir);
+  const { window, work, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -93,6 +94,8 @@ export function buildReport(runDir: string): string {
     '# Morning report', '', window, '',
     `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
     `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, '',
+    ...(typeof summary === 'string' && summary.length <= 240 && /^[\p{L} ,.!?:'-]+$/u.test(summary)
+      ? [`Reporter (model prose): ${summary}`, ''] : []),
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',

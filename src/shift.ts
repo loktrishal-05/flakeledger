@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { chaosHook } from './chaos.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
+import { runWorkflowSlice } from './omega/shift-workflow.ts';
 import { buildReport } from './report.ts';
 import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
@@ -16,6 +17,7 @@ export { readManifest };
 interface ShiftOptions {
   runDir: string;
   resume?: boolean;
+  model?: string;
   minutes?: number;
   maxSeed?: number;
   chaosKillAt?: string;
@@ -111,7 +113,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
-  try {
+  async function runAttempts() {
     seeds: for (let seed = 1; seed <= (maxSeed ?? Infinity); seed++) {
       const done = completed.get(seed);
       for (const [file, entries] of files) {
@@ -134,6 +136,11 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
       }
     }
     recordRecovery(false);
+  }
+  try {
+    await runWorkflowSlice({ runDir, model: options.model ?? 'echo', history: events?.records, event,
+      attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') });
+    recordRecovery(false); // Omega may have skipped the completed attempts node.
     const endedAtUtc = new Date().toISOString();
     event(stopped ? 'shift_stopped' : 'shift_finished', {}, endedAtUtc);
     writeManifest(runDir, { ...manifest, endedAtUtc, endedAtIst: ist(endedAtUtc) });
@@ -142,5 +149,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }
+  // Refresh the workflow's snapshot with the terminal event and final active
+  // time, including when resume skipped an already completed report node.
   return buildReport(runDir);
 }

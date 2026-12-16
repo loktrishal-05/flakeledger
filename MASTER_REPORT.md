@@ -721,3 +721,22 @@ Every Tirion result JSON (session ID, usage) is kept in `dev-log/` as developmen
 - **Pause when:** free RAM < 2 GB, **the charger is unplugged and battery < 40%**, or CPU sits above 90% for more than 5 minutes.
 - Every subprocess has a timeout. Delete scratch clones and temp downloads after use.
 - Never close the user's own apps.
+
+## Part 17. Build status (updated after every merged task)
+
+Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed by Codex/OpenCode and merged through a PR once CI is green. A status reads "done" only when the code is merged and its tests run green in CI.
+
+| Task | What | Status | PR | Evidence |
+|---|---|---|---|---|
+| T01 | Scaffold, CLI entry, CI (Ubuntu+Windows, gitleaks), AGENTS.md, license | done (6/6 tests local) | #1 | dev-log/T01.json, T01-fix.json; Codex review: 5 findings, 4 fixed, 1 not applicable (squash merges) |
+| T02 | Seeded flaky fixture + runner | queued | | |
+| T03 | Hash-chained append-only ledger + scrubber | queued | | |
+| T04 | Hunter shift, verdicts, morning report, CLI | queued | | |
+| T05 | Chaos kill + resume recovery test | queued | | |
+| T06 | Anti-cheat guards + redteam | queued | | |
+| T07 | Omega crew + checkpointed workflow | queued | | |
+| T08 | Fixer via headless Tirion in a worktree | queued | | |
+| T09 | Verifier (replay) + publisher (intent ledger) | queued | | |
+| T10 | SonarQube Cloud gate (secretless CI) | queued | | |
+
+**Open items:** SonarQube Cloud onboarding needs a browser session (the Chrome extension was not connected at 00:05 IST, 17 Dec). The workflow is built behind a switch until then.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import pkg from '../package.json' with { type: 'json' };
 import { main } from '../src/cli.ts';
@@ -21,6 +22,44 @@ test('--help and no arguments identify all commands as planned', (t) => {
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {
     assert.ok(help.split(/[\s,]+/).includes(name), `Missing command: ${name}`);
   }
+});
+
+for (const [flag, extra] of [['--version', 'bogus'], ['--help', 'extra']] as const) {
+  test(`${flag} rejects extra arguments`, (t) => {
+    const log = t.mock.method(console, 'log', () => {});
+    const errors: string[] = [];
+    t.mock.method(console, 'error', (text: string) => errors.push(text));
+    assert.equal(main([flag, extra]), 2);
+    assert.equal(log.mock.callCount(), 0);
+    assert.deepEqual(errors, [`${flag} does not accept extra arguments.`]);
+  });
+}
+
+test('the executable routes output and returns the CLI exit status', () => {
+  function run(arg: string) {
+    const result = spawnSync(process.execPath, ['bin/flakeledger.ts', arg], {
+      encoding: 'utf8',
+      // Older Node releases warn about experimental type stripping on stderr.
+      env: { ...process.env, NODE_NO_WARNINGS: '1' },
+    });
+    assert.ifError(result.error);
+    return result;
+  }
+
+  const version = run('--version');
+  assert.equal(version.status, 0);
+  assert.equal(version.stdout, `${pkg.version}\n`);
+  assert.equal(version.stderr, '');
+
+  const help = run('--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^Usage: flakeledger \[--help \| --version\]/);
+  assert.equal(help.stderr, '');
+
+  const unknown = run('bogus');
+  assert.equal(unknown.status, 2);
+  assert.equal(unknown.stdout, '');
+  assert.equal(unknown.stderr, 'Unknown command: bogus. See --help.\n');
 });
 
 test('an unknown command reports an error and returns 2', (t) => {

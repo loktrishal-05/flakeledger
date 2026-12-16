@@ -12,7 +12,10 @@ Use Node.js 22.18 or newer. TypeScript runs directly in Node without a build ste
 npm ci
 npm test
 npm run fl -- --help
+node bin/flakeledger.ts --version
 ```
+
+Both forms run the `flakeledger` entry point. Use `--help` or `--version` alone. Unknown commands and extra arguments exit with status 2.
 
 ## Design documents
 

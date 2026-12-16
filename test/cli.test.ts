@@ -19,6 +19,8 @@ test('--help and no arguments distinguish implemented and planned commands', (t)
   assert.ok(help);
   assert.deepEqual(output, [help, help]);
   assert.match(help, /run --run-dir runs\/<id> --minutes N/);
+  assert.match(help, /run .*--no-fix/);
+  assert.match(help, /resume .*--no-fix/);
   assert.match(help, /redteam \[--out runs\/redteam\.json\]/);
   assert.match(help, /not yet implemented\):\n  chaos, doctor, verify-run/);
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {

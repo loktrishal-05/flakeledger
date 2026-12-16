@@ -17,6 +17,8 @@ export { readManifest };
 interface ShiftOptions {
   runDir: string;
   resume?: boolean;
+  noFix?: boolean;
+  repoDir?: string;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
   maxSeed?: number;
@@ -35,7 +37,7 @@ export async function runShift(options: ShiftOptions) {
     throw new RangeError('Invalid shift configuration');
   }
   // Sample before creating .lock so the lock itself cannot dirty the checkout.
-  const git = (args: string[]) => promisify(execFile)('git', args, { cwd: import.meta.dirname, timeout: 10_000 });
+  const git = (args: string[]) => promisify(execFile)('git', args, { cwd: options.repoDir ?? import.meta.dirname, timeout: 10_000 });
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {
@@ -109,7 +111,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     });
   }
   let stopped = false;
-  const stop = () => { stopped = true; };
+  const controller = new AbortController();
+  const stop = () => { stopped = true; controller.abort(); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
@@ -139,6 +142,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   }
   try {
     const slice = { runDir, model: options.model ?? 'echo', maxSeed, event,
+      fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
+        signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const recoveredLimit = await runWorkflowSlice({ ...slice, history: events?.records });
     if (!stopped && recoveredLimit !== undefined && maxSeed !== undefined && maxSeed > recoveredLimit) {

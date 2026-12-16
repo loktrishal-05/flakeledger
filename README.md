@@ -1,14 +1,33 @@
-# FlakeLedger (planning notes)
+# FlakeLedger
 
-Solo entry for the WeMakeDevs Night Shift hackathon. A CLI that reruns tests,
-classifies flakes from recorded evidence, and hands one confirmed flake to Tirion
-for a patch that a human reviews.
+FlakeLedger aims to give maintainers flaky-test fixes they can verify. The planned overnight workflow records test seeds and execution order, distinguishes intermittent failures from consistent failures and runner errors, and asks Tirion to patch confirmed flakes. It will replay failing seeds, try fresh ones, check for weakened tests and report the SonarQube result alongside the evidence in a draft pull request. A human decides whether to merge.
 
-**Status: planning only. No code yet.** The build window opens Dec 17, 2026, 12:01 AM IST.
+**Status: early development, nothing measured yet.** Only CLI help and version reporting are implemented. No ledger status will be set from a model's claim.
 
-- [MASTER_REPORT.md](MASTER_REPORT.md): official rules, judging, mandatory tools, and the combined design. Wins over PLAN.md where they differ
-- [PLAN.md](PLAN.md): rules, local setup, MVP, file structure, schedule
-- [ACCEPTANCE.md](ACCEPTANCE.md): what must be true before submitting
-- [TIRION_HANDOFF.md](TIRION_HANDOFF.md): the prompt to paste into Tirion
+## Quick start
 
-Other tools used: Claude Code (planning documents and `.gitignore`, before the window).
+Use Node.js 22.18 or newer. TypeScript runs directly in Node without a build step.
+
+```sh
+npm ci
+npm test
+npm run fl -- --help
+```
+
+## Design documents
+
+- [Master report](MASTER_REPORT.md) — requirements and design; takes precedence over the plan.
+- [Acceptance checklist](ACCEPTANCE.md) — evidence required for submission.
+- [Plan](PLAN.md) — setup, milestones and schedule.
+
+## Tools used
+
+- Tirion — primary coding agent.
+- Omega — agent runtime (coming).
+- SonarQube Cloud — quality gate (coming).
+- Claude Code — planning documents and build orchestration.
+- OpenAI Codex CLI, OpenCode and Antigravity — code review and research.
+
+## License
+
+[MIT](LICENSE)

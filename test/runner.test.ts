@@ -14,6 +14,9 @@ async function attempt(file: string, seed: number) {
   for (const result of results) {
     assert.notEqual(result.outcome, 'error', `${result.testId} seed ${seed}: ${result.outputTail}`);
     assert.equal(result.seed, seed);
+    if (result.testId.endsWith('#checkout includes the product price')) {
+      assert.equal(result.order, result.outcome === 'fail' ? 0 : 1);
+    }
     assert.equal(new Date(result.startedAt).toISOString(), result.startedAt);
     assert.equal(new Date(result.endedAt).toISOString(), result.endedAt);
     assert.equal(result.durationMs, Date.parse(result.endedAt) - Date.parse(result.startedAt));
@@ -45,6 +48,33 @@ for (const file of files) {
   });
 }
 
+test('a synchronous spawn exception returns timestamped errors for all expected tests', async () => {
+  const file = 'fixture/flaky/order.test.ts';
+  // Node rejects an empty executable synchronously, unlike a missing file on most platforms.
+  const results = await runFile({ file, seed: 1, timeoutMs: 10_000, execPath: '' });
+  assert.deepEqual(results.map(row => row.testId), manifest.map(entry => entry.testId)
+    .filter(id => id.startsWith(`${file}#`)));
+  for (const result of results) {
+    assert.equal(result.outcome, 'error');
+    assert.equal(result.order, null);
+    assert.match(result.outputTail, /Spawn failed/);
+    assert.equal(new Date(result.startedAt).toISOString(), result.startedAt);
+    assert.equal(new Date(result.endedAt).toISOString(), result.endedAt);
+    assert.equal(result.durationMs, Date.parse(result.endedAt) - Date.parse(result.startedAt));
+  }
+});
+
+test('reporter overflow marks the whole file as error', async () => {
+  const results = await runFile({
+    file: 'fixture/flaky/order.test.ts', seed: 1, timeoutMs: 10_000, maxOutputBytes: 8,
+  });
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.outcome, 'error');
+    assert.match(result.outputTail, /stdout exceeded 8 byte limit/);
+  }
+});
+
 test('a timeout marks every test in the file as error, not fail', async () => {
   const results = await runFile({ file: 'fixture/flaky/order.test.ts', seed: 1, timeoutMs: 1 });
   assert.equal(results.length, 2);
@@ -67,6 +97,8 @@ test('reject invalid inventory and attempt inputs before spawning', async () => 
 test('missing results, corrupted records, and crashes are not test failures', () => {
   const ids = ['file#a', 'file#b'];
   const pass = JSON.stringify({ name: 'a', outcome: 'pass', message: '' });
+  const second = JSON.stringify({ name: 'b', outcome: 'pass', message: '' });
+  assert.deepEqual(parseReports(ids, `${second}\n${pass}`, 0).map(row => row.order), [1, 0]);
   assert.deepEqual(parseReports(ids, pass, 0).map(row => row.outcome), ['pass', 'error']);
   for (const output of ['', 'noise', `${pass}\nnoise`, `${pass}\n${pass}`, '{}']) {
     assert.deepEqual(parseReports(ids, output, 0).map(row => row.outcome), ['error', 'error']);
@@ -93,5 +125,7 @@ test('reporter ignores diagnostics and skips, preserves UTF-8 tails and flags ha
   const results = parseReports(ids, lines.slice(0, 2).join(''), 1);
   assert.deepEqual(results.map(row => row.outcome), ['pass', 'fail']);
   assert.equal(results[1]?.outputTail, '€'.repeat(682));
-  assert.equal(parseReports(ids, lines.join(''), 1)[1]?.outcome, 'error');
+  const harness = parseReports(ids, lines[0]! + lines[2]!, 1);
+  assert.deepEqual(harness.map(row => row.outcome), ['error', 'error']);
+  assert.match(harness[1]!.outputTail, /harness failed/);
 });

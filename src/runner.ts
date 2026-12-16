@@ -5,6 +5,8 @@ import { loadManifest } from './manifest.ts';
 export interface AttemptResult {
   testId: string;
   seed: number;
+  /** Zero-based reporter position, or null without a reliable finish record. */
+  order: number | null;
   outcome: 'pass' | 'fail' | 'error';
   startedAt: string;
   endedAt: string;
@@ -12,7 +14,11 @@ export interface AttemptResult {
   outputTail: string;
 }
 
-type Report = Pick<AttemptResult, 'outcome' | 'outputTail'>;
+type Report = Pick<AttemptResult, 'order' | 'outcome' | 'outputTail'>;
+
+function errorReport(outputTail: string): Report {
+  return { order: null, outcome: 'error', outputTail };
+}
 const root = resolve(import.meta.dirname, '..');
 const inventory = loadManifest();
 
@@ -42,7 +48,7 @@ function killTree(child: ChildProcess) {
 // An exit of 1 is normal only when explained by a reported test failure.
 export function parseReports(ids: string[], stdout: string, code: number | null): Report[] {
   const reports = new Map<string, Report>();
-  const invalid = (outputTail: string) => ids.map(() => ({ outcome: 'error' as const, outputTail }));
+  const invalid = (outputTail: string) => ids.map(() => errorReport(outputTail));
   let failed = false;
   try {
     for (const line of stdout.replace(/\n$/, '').split('\n')) {
@@ -51,18 +57,21 @@ export function parseReports(ids: string[], stdout: string, code: number | null)
       const id = ids.find(id => id.slice(id.indexOf('#') + 1) === name);
       if (!id || reports.has(id) || typeof message !== 'string' ||
           (outcome !== 'pass' && outcome !== 'fail')) return invalid('Invalid reporter record');
-      reports.set(id, { outcome, outputTail: tail(message) });
+      reports.set(id, { order: reports.size, outcome, outputTail: tail(message) });
       failed ||= outcome === 'fail';
     }
   } catch {
     return invalid('Invalid reporter JSON');
   }
   if (code !== (failed ? 1 : 0)) return invalid(`Unexpected test process exit: ${code}`);
-  return ids.map(id => reports.get(id) ?? { outcome: 'error', outputTail: 'Missing test result' });
+  return ids.map(id => reports.get(id) ?? errorReport('Missing test result'));
 }
 
-export async function runFile({ file, seed, timeoutMs }: {
+export async function runFile({
+  file, seed, timeoutMs, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
+}: {
   file: string; seed: number; timeoutMs: number;
+  execPath?: string; maxOutputBytes?: number;
 }): Promise<AttemptResult[]> {
   const path = relative(root, resolve(root, file)).split(sep).join('/');
   const ids = inventory.map(entry => entry.testId).filter(id => id.startsWith(`${path}#`));
@@ -71,8 +80,26 @@ export async function runFile({ file, seed, timeoutMs }: {
     throw new RangeError('Expected an integer seed and positive timer interval');
   }
 
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1) {
+    throw new RangeError('Expected a positive byte limit');
+  }
+
   const start = new Date();
-  const child = spawn(process.execPath, ['--test', '--test-reporter=./src/reporter.ts', path], {
+  function finish(reports: Report[], stderr = ''): AttemptResult[] {
+    const end = new Date();
+    return ids.map((testId, index) => {
+      const report = reports[index]!;
+      return {
+        testId, seed, ...report,
+        startedAt: start.toISOString(), endedAt: end.toISOString(),
+        durationMs: end.getTime() - start.getTime(),
+        outputTail: report.outcome === 'error'
+          ? tail(`${stderr}\n${report.outputTail}`.trim()) : report.outputTail,
+      };
+    });
+  }
+
+  const launch = () => spawn(execPath, ['--test', '--test-reporter=./src/reporter.ts', path], {
     cwd: root,
     detached: process.platform !== 'win32',
     windowsHide: true,
@@ -80,29 +107,39 @@ export async function runFile({ file, seed, timeoutMs }: {
     // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
     env: { FLAKE_SEED: String(seed), SystemRoot: process.env.SystemRoot },
   });
-  let stdout = '';
-  let stderr = '';
+  let child;
+  try {
+    child = launch();
+  } catch (error) {
+    return finish(ids.map(() => errorReport(`Spawn failed: ${String(error)}`)));
+  }
+
   let problem = '';
-  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr = tail(stderr + chunk); });
-  child.on('error', error => { problem ||= error.message; });
-  const timer = setTimeout(() => {
-    problem = `Timeout after ${timeoutMs} ms`;
+  const stop = (reason: string) => {
+    if (problem) return;
+    problem = reason;
     killTree(child);
-  }, timeoutMs);
+  };
+  const capture = (stream: 'stdout' | 'stderr') => {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    child[stream].on('data', (chunk: Buffer) => {
+      if (problem) return;
+      bytes += chunk.length;
+      if (bytes > maxOutputBytes) {
+        stop(`${stream} exceeded ${maxOutputBytes} byte limit`);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    return () => Buffer.concat(chunks).toString('utf8');
+  };
+  const stdout = capture('stdout');
+  const stderr = capture('stderr');
+  child.on('error', error => { problem ||= error.message; });
+  const timer = setTimeout(() => stop(`Timeout after ${timeoutMs} ms`), timeoutMs);
   const code = await new Promise<number | null>(resolve => child.once('close', resolve));
   clearTimeout(timer);
-  const end = new Date();
-  const reports = parseReports(ids, stdout, code);
-  return ids.map((testId, index) => {
-    const report = reports[index]!;
-    return {
-      testId, seed,
-      startedAt: start.toISOString(), endedAt: end.toISOString(),
-      durationMs: end.getTime() - start.getTime(),
-      outcome: problem ? 'error' : report.outcome,
-      outputTail: problem || report.outcome === 'error'
-        ? tail(`${stderr}\n${problem || report.outputTail}`.trim()) : report.outputTail,
-    };
-  });
+  const reports = problem ? ids.map(() => errorReport(problem)) : parseReports(ids, stdout(), code);
+  return finish(reports, stderr());
 }

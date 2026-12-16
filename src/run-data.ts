@@ -27,11 +27,14 @@ export function readManifest(runDir: string): RunManifest {
 }
 
 export function writeManifest(runDir: string, manifest: RunManifest) {
-  const path = join(runDir, 'manifest.json');
+  writeRunJson(join(runDir, 'manifest.json'), manifest);
+}
+
+export function writeRunJson(path: string, data: object) {
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {
     // flush requests fsync before closing the file, prior to atomic replacement.
-    writeFileSync(tmp, redactedJson(manifest, 2) + '\n', { flag: 'wx', flush: true });
+    writeFileSync(tmp, redactedJson(data, 2) + '\n', { flag: 'wx', flush: true });
     renameSync(tmp, path);
   } finally {
     rmSync(tmp, { force: true });

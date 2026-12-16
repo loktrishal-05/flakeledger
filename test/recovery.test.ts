@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -14,18 +14,23 @@ function temp(t: TestContext) {
 }
 
 function node(...args: string[]) {
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL' });
+  return withModel('echo', ...args);
+}
+
+function withModel(model: string, ...args: string[]) {
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL',
+    env: { ...process.env, FLAKELEDGER_MODEL: model } });
   assert.equal(result.error, undefined);
   return result;
 }
 
-function cli(dir: string, command: 'run' | 'resume', killAfter?: number, point?: string) {
-  const args = ['bin/flakeledger.ts', command, '--run-dir', dir, '--minutes', '2', '--max-seed', '4'];
+function cli(dir: string, command: 'run' | 'resume', killAfter?: number, point?: string, model = 'echo', maxSeed = 4) {
+  const args = ['bin/flakeledger.ts', command, '--run-dir', dir, '--minutes', '2', '--max-seed', String(maxSeed)];
   if (killAfter) args.push('--chaos-kill-after', String(killAfter));
   if (point) args.push('--chaos-kill-at', point);
   const marker = join(dir, '.exit-marker');
   rmSync(marker, { force: true });
-  const result = node('--import', './scripts/exit-sentinel.ts', ...args);
+  const result = withModel(model, '--import', './scripts/exit-sentinel.ts', ...args);
   if (killAfter || point) {
     assert.notEqual(result.status, 0, result.stderr);
     if (process.platform !== 'win32') assert.equal(result.signal, 'SIGKILL', result.stderr);
@@ -69,7 +74,7 @@ function verifyRecovery(t: TestContext, point: string) {
   assert.equal(before.length, 5);
   const events = ledger(dir, 'events');
   const needsRepair = point === 'attempt-appended';
-  assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(needsRepair ? 4 : 5).fill('attempt_done')]);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', ...Array(needsRepair ? 4 : 5).fill('attempt_done')]);
   assert.ok(existsSync(join(dir, '.lock')));
   assert.ok(!existsSync(join(dir, 'morning-report.md')));
 
@@ -115,6 +120,60 @@ function verifyRecovery(t: TestContext, point: string) {
     assert.match(invalid.stderr, new RegExp(`${reason} attempt_done`));
   }
 }
+
+test('Omega resumes past input and then past the durable Hunter batch without repeating either', t => {
+  const dir = temp(t);
+  const checkpoint = () => JSON.parse(readFileSync(join(dir, 'omega-checkpoint.json'), 'utf8'));
+  cli(dir, 'run', 1, 'omega-checkpoint', 'google:offline-test');
+  assert.deepEqual(checkpoint().completedNodeIds, ['input']);
+  assert.deepEqual(ledger(dir, 'events').at(-1)?.checkpoint, checkpoint());
+  assert.equal(ledger(dir, 'attempts').length, 0);
+
+  writeFileSync(join(dir, 'omega-checkpoint.json'), '{broken');
+  cli(dir, 'resume', 1, 'omega-checkpoint');
+  assert.deepEqual(checkpoint().completedNodeIds, ['input', 'attempts']);
+  const attempts = ledger(dir, 'attempts');
+  assert.equal(attempts.length, 4 * loadManifest().length);
+  // Simulate a crash after syncing history but before replacing the snapshot.
+  rmSync(join(dir, 'omega-checkpoint.json'));
+  cli(dir, 'resume');
+  assert.deepEqual(ledger(dir, 'attempts'), attempts);
+  summary(dir);
+  const events = ledger(dir, 'events');
+  const checkpoints = events.filter(e => e.action === 'workflow.checkpointed');
+  assert.deepEqual(checkpoints.map(e => (e.checkpoint as { superstep: number }).superstep), [0, 1, 2, 3, 4, 5, 6, 7, 7]);
+  assert.deepEqual(checkpoints.at(-1)?.checkpoint, checkpoint());
+  assert.equal(checkpoint().phase, 'finished');
+  assert.deepEqual(events.filter(e => e.action === 'handoff').map(e => [e.from, e.to]),
+    [['hunter', 'fixer'], ['fixer', 'verifier'], ['verifier', 'reporter']]);
+  const { nodes } = checkpoint().state;
+  assert.equal(nodes.classify.content.attempts, attempts.length);
+  assert.equal(nodes.fixer.content, 'not yet implemented');
+  assert.equal(nodes.verifier.content, 'not yet implemented');
+  assert.equal(nodes.reporter.agentId, 'reporter');
+  assert.deepEqual(nodes.reporter.toolResults, []);
+  assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'),
+    /Counts reconcile[^\n]+\n\n## Reporter note \(model-written, not evidence\)\n\nEcho: Review [^\n]+\n$/);
+});
+
+test('a higher resume limit completes the checkpointed slice before extending Hunter', t => {
+  const dir = temp(t);
+  cli(dir, 'run', 2, 'omega-checkpoint', 'echo', 1);
+  const original = ledger(dir, 'attempts');
+  assert.equal(original.length, loadManifest().length);
+  cli(dir, 'resume', undefined, undefined, 'echo', 2);
+  const attempts = ledger(dir, 'attempts');
+  assert.deepEqual(attempts.slice(0, original.length), original);
+  assert.deepEqual(attempts.slice(original.length).map(a => a.seed), original.map(() => 2));
+  assert.equal(new Set(attempts.map(a => a.runKey)).size, attempts.length);
+  const events = ledger(dir, 'events');
+  const reports = events.filter(e => e.action === 'report_summary');
+  assert.equal(reports.length, 2);
+  assert.notEqual(reports[0]!.slice, reports[1]!.slice);
+  const additional = events.find(e => e.runKey === attempts[original.length]!.runKey)!;
+  assert.ok(reports[0]!.seq < additional.seq && additional.seq < reports[1]!.seq);
+  assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), new RegExp(`Attempts run: ${attempts.length} `));
+});
 
 test('a point alone kills at its first occurrence', t => {
   const dir = temp(t);

@@ -3,6 +3,12 @@ import { join } from 'node:path';
 import { classify } from './classify.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
 
+// Accept only recommendations, not free-form assertions about results.
+export function isReporterNote(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 240 &&
+    /^(?:Echo: )?(?:Please )?(?:review|inspect|check|consult|see|compare) (?:the )?(?:ledger|verdicts|attempts|report|recovery events|errors|failing seeds|test results)(?: for (?:details|context|evidence))?\.?$/i.test(text);
+}
+
 function timeline(runDir: string) {
   const events = readLedger(runDir, 'events');
   const recoveries: string[] = [];
@@ -38,7 +44,9 @@ function timeline(runDir: string) {
     : 'Window and active time unavailable (no events).';
   const work = events.filter(row => row.action === 'attempt_done');
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
-  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash };
+  const summary = events.findLast(row => row.action === 'report_summary' ||
+    row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
+  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
 export function buildReport(runDir: string): string {
@@ -65,7 +73,7 @@ export function buildReport(runDir: string): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, work, heartbeats, recoveries, lastHash } = timeline(runDir);
+  const { window, work, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -100,6 +108,7 @@ export function buildReport(runDir: string): string {
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',
     '## Pending approvals', '', 'None.', '', reconciliation, '',
+    ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
   writeFileSync(join(runDir, 'morning-report.md'), report);
   return report;

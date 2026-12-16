@@ -733,8 +733,8 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T03 | Hash-chained append-only ledger + scrubber | done (31/31 tests, ledger 100% lines) | #3 | dev-log/T03.json, T03-fix.json; OpenCode review (free non-GPT model): 10 findings, 9 fixed (runKey now includes order) |
 | T04 | Hunter shift, verdicts, morning report, CLI | done (42/42 tests; 20-seed shift: MATCH vs MANIFEST, resume adds 0) | #4 | dev-log/T04.json, T04-fix.json; Codex review: 12 findings, 10 fixed (run lock, atomic manifest, two-way reconcile, verdict snapshot) |
 | T05 | Chaos kill + resume recovery test | done (46/46 tests; recovery demo verified in sh and PowerShell) | #5 | dev-log/T05.json, T05-fix.json; Codex2 review: 6 findings, 5 fixed (real forced kill on Windows, --chaos-kill-at, strict checker) |
-| T06 | Anti-cheat guards + redteam | done (68/68 tests; redteam blocks 14/14 cheats, legit fix passes) | (this PR) | dev-log/T06.json, T06-fix.json; OpenCode review: 6 findings, 4 fixed (skip variants, try/catch and forEach retries, resolved timeouts), 1 rejected (sorting is the correct fix) |
-| T07 | Omega crew + checkpointed workflow | queued | | |
+| T06 | Anti-cheat guards + redteam | done (68/68 tests; redteam blocks 14/14 cheats, legit fix passes) | #6 | dev-log/T06.json, T06-fix.json; OpenCode review: 6 findings, 4 fixed (skip variants, try/catch and forEach retries, resolved timeouts), 1 rejected (sorting is the correct fix) |
+| T07 | Omega crew + checkpointed workflow | done (75/75 tests; real run: checkpoints + handoff chain on Omega, MATCH) | (this PR) | dev-log/T07.json, T07-fix.json; Codex review: 9 findings, 7 fixed (reporter failure isolation, model-independent fingerprint, prose cannot claim outcomes) |
 | T08 | Fixer via headless Tirion in a worktree | queued | | |
 | T09 | Verifier (replay) + publisher (intent ledger) | queued | | |
 | T10 | SonarQube Cloud gate (secretless CI) | queued | | |

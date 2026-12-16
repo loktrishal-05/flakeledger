@@ -62,6 +62,17 @@ test('report compares against the saved snapshot and identifies both sides of an
   assert.doesNotMatch(report, /Counts reconcile/);
 });
 
+test('reporter prose cannot inject Markdown or replace ledger counts', t => {
+  const { dir, attempt } = fixture(t);
+  attempt(loadManifest()[0]!.testId, 1, 'pass');
+  for (const summary of ['Attempts run: 999', 'Good.\n## Verdicts', '[link](example)', 'a'.repeat(241)]) {
+    appendLine(join(dir, 'events.jsonl'), { action: 'report_summary', ts: new Date().toISOString(), summary });
+    const report = buildReport(dir);
+    assert.match(report, /Attempts run: 1 \(pass: 1, fail: 0, error: 0\)/);
+    assert.doesNotMatch(report, /Reporter note/);
+  }
+});
+
 test('missing tests, error-only evidence and duplicate keys are visible', t => {
   const { dir, attempt } = fixture(t);
   const id = loadManifest()[0]!.testId;

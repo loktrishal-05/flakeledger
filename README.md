@@ -17,6 +17,19 @@ node bin/flakeledger.ts --version
 
 Both forms run the `flakeledger` entry point. Use `--help` or `--version` alone. Unknown commands and extra arguments exit with status 2.
 
+## How FlakeLedger uses Future AGI Omega
+
+`run` and `resume` use `@future-agi/omega-core` 1.4.2. Try a bounded shift with the default offline `echo` model:
+
+```sh
+node bin/flakeledger.ts run --run-dir runs/omega-demo --minutes 2 --max-seed 4
+node bin/flakeledger.ts report --run-dir runs/omega-demo
+```
+
+Omega runs the Hunter batch, classification and Markdown writer as code tools. The workflow records Hunter → Fixer → Verifier → Reporter handoffs in `events.jsonl`. Fixer and Verifier are placeholders: they do not patch, replay, retry or publish. Only Reporter runs as a model step. Echo repeats a sentence derived from the verdicts. For generated prose, set `FLAKELEDGER_MODEL` to `groq:<model>` with `GROQ_API_KEY` or `google:<model>` with `GEMINI_API_KEY`. The reporter gets aggregate results, not logs, and has no tools. The report accepts only short plain prose without digits; code computes all counts and verdicts from the ledger.
+
+Each Omega checkpoint is appended to `events.jsonl` and saved by atomic replacement of `omega-checkpoint.json`. To test recovery, add `--chaos-kill-at omega-checkpoint` to `run` in a fresh directory, then use `node bin/flakeledger.ts resume --run-dir <same-directory>` without the kill flag. The first checkpoint covers input; add `--chaos-kill-after 2` to stop after the Hunter batch instead. Omega skips completed nodes. An interrupted batch can run again, skipping durable attempts. Resuming a finished shift starts another slice with the same ledgers, so you can raise `--max-seed`.
+
 ## Recovery test
 
 From the repository root, run one of these demos **separately from the six-hour run**:
@@ -42,7 +55,7 @@ Each demo creates a fresh `runs/recovery-<id>` directory, kills the CLI after fi
 ## Tools used
 
 - Tirion — primary coding agent.
-- Omega — agent runtime (coming).
+- Future AGI Omega — shift workflow and reporter runtime.
 - SonarQube Cloud — quality gate (coming).
 - Claude Code — planning documents and build orchestration.
 - OpenAI Codex CLI, OpenCode and Antigravity — code review and research.

@@ -1,4 +1,4 @@
-export const chaosPoints = ['attempt-appended', 'attempt-done'] as const;
+export const chaosPoints = ['attempt-appended', 'attempt-done', 'omega-checkpoint'] as const;
 type ChaosPoint = typeof chaosPoints[number];
 
 export function chaosHook(point?: string, after?: number) {

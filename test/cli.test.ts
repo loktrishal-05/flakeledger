@@ -64,6 +64,20 @@ test('the executable routes output and returns the CLI exit status', () => {
   assert.equal(unknown.stderr, 'Unknown command: bogus. See --help.\n');
 });
 
+test('unknown commands and argument errors scrub and bound stderr', async t => {
+  const errors: string[] = [];
+  t.mock.method(console, 'error', (text: string) => errors.push(text));
+  const value = 'ghp_' + 'example'.repeat(4) + ' ' + 'x'.repeat(400);
+  assert.equal(await main([value]), 2);
+  assert.equal(await main(['run', `--${value}`]), 2);
+  assert.equal(errors.length, 2);
+  for (const message of errors) {
+    assert.match(message, /\[REDACTED\]/);
+    assert.doesNotMatch(message, /example/);
+    assert.ok(message.length <= 300);
+  }
+});
+
 test('invalid shift options fail before starting work', async t => {
   t.mock.method(console, 'error', () => {});
   assert.equal(await main(['run']), 2);

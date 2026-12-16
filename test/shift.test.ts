@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { main } from '../src/cli.ts';
 import { appendLine, loadLines, runKey, verifyChain } from '../src/ledger.ts';
 import { loadManifest } from '../src/manifest.ts';
+import { createCrew, verifierTarget } from '../src/omega/crew.ts';
 import { runFile } from '../src/runner.ts';
 import { readManifest, runShift } from '../src/shift.ts';
 
@@ -16,7 +17,20 @@ function temp(t: TestContext) {
   return dir;
 }
 
+test('only verifier can request another fix and the third attempt ends retries', () => {
+  const crew = createCrew('echo');
+  assert.deepEqual(crew.hunter.spec.handoffs, ['fixer']);
+  assert.deepEqual(crew.fixer.spec.handoffs, ['verifier']);
+  assert.deepEqual(crew.verifier.spec.handoffs, ['reporter', 'fixer']);
+  assert.deepEqual(crew.reporter.spec.tools, []);
+  assert.deepEqual([1, 2, 3].map(n => verifierTarget(true, n)), ['fixer', 'fixer', 'reporter']);
+  assert.equal(verifierTarget(false, 1), 'reporter');
+});
+
 test('three seeds in manifest order, then resume with no repeated work', async t => {
+  const model = process.env.FLAKELEDGER_MODEL;
+  delete process.env.FLAKELEDGER_MODEL;
+  t.after(() => { if (model !== undefined) process.env.FLAKELEDGER_MODEL = model; });
   const dir = temp(t);
   const args = ['--run-dir', dir];
   assert.equal(await main(['run', ...args, '--minutes', '1', '--max-seed', '3']), 0);
@@ -55,11 +69,14 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   const events = loadLines(join(dir, 'events.jsonl')).records;
   assert.ok(verifyChain(events).ok);
   assert.equal(events.at(-1)?.ts, resumed.endedAtUtc);
-  assert.equal(events.at(-4)?.ts, manifest.endedAtUtc);
-  assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(21).fill('attempt_done'),
-    'shift_finished', 'resumed', 'recovery', 'shift_finished']);
-  assert.equal(events.at(-2)?.restartToFirstAttemptMs, null);
-  assert.equal(events.at(-2)?.droppedTail, true);
+  const pipeline = ['workflow.checkpointed', ...Array(3).fill(['handoff', 'workflow.checkpointed']).flat(),
+    'workflow.checkpointed', 'report_summary', ...Array(3).fill('workflow.checkpointed'), 'shift_finished'];
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', ...Array(21).fill('attempt_done'),
+    ...pipeline, 'resumed', 'workflow.checkpointed', 'recovery', ...pipeline]);
+  assert.equal(events.find(e => e.action === 'shift_finished')?.ts, manifest.endedAtUtc);
+  const recovery = events.find(e => e.action === 'recovery');
+  assert.equal(recovery?.restartToFirstAttemptMs, null);
+  assert.equal(recovery?.droppedTail, true);
   const report = read('morning-report.md');
   assert.match(report, /Attempts run: 21/);
   for (const outcome of ['pass', 'fail', 'error']) {
@@ -147,7 +164,10 @@ test('a dead local owner is recovered and manifest strings use ledger redaction'
   assert.ok(!existsSync(path));
   assert.equal(readManifest(runDir).runId, 'sample-[REDACTED]');
   const events = loadLines(join(runDir, 'events.jsonl')).records;
-  assert.deepEqual(events.map(e => e.action), ['shift_started', 'stale_lock_recovered', 'resumed', 'recovery', 'shift_finished']);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'workflow.checkpointed', 'workflow.checkpointed',
+    'stale_lock_recovered', 'resumed', 'recovery', 'workflow.checkpointed',
+    ...Array(3).fill(['handoff', 'workflow.checkpointed']).flat(), 'workflow.checkpointed', 'report_summary',
+    ...Array(3).fill('workflow.checkpointed'), 'shift_finished']);
 });
 
 test('runner timeouts track the remaining monotonic budget with a three-second floor', async t => {
@@ -159,6 +179,52 @@ test('runner timeouts track the remaining monotonic budget with a three-second f
     return [];
   } });
   assert.deepEqual(timeouts, [10_000, 5_000, 3_000]);
+});
+
+test('Reporter failures and unsafe prose never reach checkpoints or block finalization', async t => {
+  for (const text of [undefined, '', 'All tests passed.', 'Approved', 'VERIFIED', 'Merged.', 'Fixed!',
+    'Review the ledger.'.padEnd(241), 'There were ten failures.', 'Attempts run: 99', 'Review the verdicts.']) {
+    const runDir = temp(t);
+    let calls = 0;
+    const report = await runShift({ runDir, minutes: 1, maxSeed: 1, runner: async () => [], model: {
+      id: 'fake', supports: ['text'], async generate() {
+        calls++;
+        if (text === undefined) throw new Error('HTTP 500: private-body' + 'x'.repeat(500));
+        return { content: text };
+      },
+    } });
+    assert.equal(calls, 1);
+    assert.ok(readManifest(runDir).endedAtUtc);
+    assert.equal(readFileSync(join(runDir, 'morning-report.md'), 'utf8'), report);
+    assert.match(report, /Attempts run: 0/);
+    const events = loadLines(join(runDir, 'events.jsonl')).records;
+    assert.equal(events.at(-1)?.action, 'shift_finished');
+    const accepted = text === 'Review the verdicts.';
+    const action = !text ? 'reporter_failed' : accepted ? 'report_summary' : 'reporter_rejected';
+    const notes = events.filter(e => ['report_summary', 'reporter_failed', 'reporter_rejected'].includes(String(e.action)));
+    assert.deepEqual(notes.map(e => e.action), [action]);
+    if (!text) assert.ok(typeof notes[0]!.message === 'string' && notes[0]!.message.length <= 300);
+    if (accepted) {
+      assert.ok(report.endsWith(`## Reporter note (model-written, not evidence)\n\n${text}\n`));
+    } else {
+      assert.doesNotMatch(report, /Reporter note/);
+      for (const file of ['events.jsonl', 'omega-checkpoint.json', 'morning-report.md']) {
+        assert.ok(!readFileSync(join(runDir, file), 'utf8').includes(text || 'private-body'), file);
+      }
+    }
+  }
+});
+
+test('a hung Reporter times out without losing the report or manifest', async t => {
+  const runDir = temp(t);
+  const report = await runShift({ runDir, minutes: 1, maxSeed: 1, runner: async () => [], model: {
+    id: 'hung', supports: ['text'], generate: () => new Promise(() => {}),
+  } });
+  const events = loadLines(join(runDir, 'events.jsonl')).records;
+  assert.match(String(events.find(e => e.action === 'reporter_failed')?.message), /timed out/);
+  assert.equal(events.at(-1)?.ts, readManifest(runDir).endedAtUtc);
+  assert.match(report, /Counts reconcile/);
+  assert.doesNotMatch(report, /Reporter note/);
 });
 
 test('elapsed budget stops new work', async t => {

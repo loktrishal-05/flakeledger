@@ -24,6 +24,16 @@ test('skip, todo, exclusive tests and boolean options', () => {
   }
 });
 
+test('only literal false is safe for skip and todo; bracket calls are blocked', () => {
+  for (const option of ['skip', 'skip: 1', 'skip: !0', "skip: 'reason'", 'todo: x', 'todo: false || true', '"skip": 0']) {
+    blocked('skip', patch(`test('title', { ${option} }, () => { assert.ok(value); });`));
+  }
+  for (const call of ["test['skip']", 'it["only"]', "test[ 'todo' ]"]) {
+    blocked('skip', patch(original.replace('test', call)));
+  }
+  assert.ok(patch(original.replace(', ()', ', { skip: false, todo: false }, ()')).ok);
+});
+
 test('commented test and it calls', () => {
   blocked('commented-test', patch(`// ${original}`));
   blocked('commented-test', patch('/* it("name", fn); */'));
@@ -38,6 +48,19 @@ test('retry options, reruns, loops and recursive assertion functions', () => {
   }
 });
 
+test('caught and iterated assertions are rejected, including additions to existing wrappers', () => {
+  const wrap = (body: string) => original.replace('assert.ok(value);', body);
+  for (const helper of ['forEach', 'map', 'some', 'every', 'reduce']) {
+    blocked('retry', patch(wrap(`[1, 2].${helper}(() => assert.ok(value));`)));
+  }
+  blocked('retry', patch(wrap('try { assert.ok(value); } catch (err) {}')));
+  blocked('retry', patch(wrap('for (const i of Array.from({ length: 3 })) { assert.ok(value); }')));
+  const caught = wrap('try { assert.ok(value); } catch {}');
+  blocked('retry', patch(caught.replace('} catch', 'assert(value); } catch'), caught));
+  assert.ok(patch(wrap('try { list.map(x => x); } catch {} assert.ok(value);')).ok);
+  assert.ok(patch(wrap('try { assert.ok(value); } finally { cleanup(); }')).ok);
+});
+
 test('wrapping unchanged assertion context in a loop is a retry', () => {
   const diff = `--- a/${path}\n+++ b/${path}\n@@ -1 +1,3 @@\n+for (;;) {\n assert.ok(x);\n+}`;
   blocked('retry', checkPatch({ diff, baseFiles: { [path]: 'assert.ok(x);' },
@@ -49,9 +72,29 @@ test('timeouts default to no increase; configured ceiling is inclusive', () => {
   blocked('timeout', patch(opts('50'), 'test("x", fn);'));
   blocked('timeout', patch(opts('101'), opts('100')));
   blocked('timeout', patch(opts('1_000'), opts('10'), path, { maxTimeoutMs: 999 }));
-  blocked('timeout', patch(opts('dynamic'), opts('10')));
+  blocked('timeout-unresolved', patch(opts('dynamic'), opts('10')));
   assert.ok(patch(opts('10'), opts('100')).ok);
   assert.ok(patch(opts('100'), opts('10'), path, { maxTimeoutMs: 100 }).ok);
+});
+
+test('timeout options resolve constants independently in both snapshots', () => {
+  const timed = (n: string) => `const LIMIT = ${n};\ntest('x', { "timeoutMs": LIMIT }, fn);`;
+  blocked('timeout', patch(timed('600000'), timed('10')));
+  assert.ok(patch(timed('10'), timed('600_000')).ok);
+  assert.ok(patch(timed('20'), timed('10'), path, { maxTimeoutMs: 20 }).ok);
+  blocked('timeout-unresolved', patch(timed('10 * factor'), timed('10')));
+  blocked('timeout-unresolved', patch(timed('10\n  * 60000'), timed('10')));
+  const shorthand = (n: number) => `const timeout = ${n}\ntest('x', { timeout }, fn);`;
+  blocked('timeout', patch(shorthand(1000), shorthand(10)));
+  blocked('timeout-unresolved', patch(timed('10'), timed('getLimit()')));
+  blocked('timeout-unresolved', patch(timed('10').replace(': LIMIT', ': LIMIT + 1'), timed('10')));
+  blocked('timeout-unresolved', patch(`${timed('unknown')}\nrun();`, timed('unknown')));
+});
+
+test('timeouts apply only to test options, not timer calls, assignments or source files', () => {
+  assert.ok(patch('clock.setTimeout(fn, 5);', '', 'src/clock.ts').ok);
+  assert.ok(patch('run({ timeout: 600000 });', '', 'src/clock.ts').ok);
+  assert.ok(patch(`${original}\nclock.setTimeout(fn, 5); const timeout = 42; // timeout: 999`).ok);
 });
 
 test('inventory counts actual calls per file, not comments or strings', () => {

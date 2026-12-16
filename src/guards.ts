@@ -103,7 +103,14 @@ function parseDiff(diff: string, reject: Reject) {
 
 // Keep separators so stripping comments cannot join unrelated identifiers.
 function code(text: string) {
-  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, ' ');
+  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, (token: string, offset: number) => {
+    const lines = token.replace(/[^\n]/g, ' ');
+    if (token.startsWith('/')) return lines;
+    // Preserve quoted option keys; other strings must not disappear from expressions.
+    const key = token.slice(1, -1);
+    if (/^(?:timeout|timeoutMs|skip|todo)$/.test(key) && /^\s*:/.test(text.slice(offset + token.length))) return key;
+    return '#' + lines.slice(1);
+  });
 }
 
 function inventory(text: string) {
@@ -121,19 +128,36 @@ function scripts(text: string | undefined) {
 }
 
 function timeouts(text: string) {
-  const values = text.matchAll(/(?:\btimeout(?:Ms)?["']?\s*[:=(]|\.setTimeout\s*\()\s*([^,})\n]+)/gi);
-  return Array.from(values, match => match[1]!.trim());
+  const constants = new Map<string, number>();
+  // Do not treat a line break before an operator as the end of a numeric initializer.
+  const declarations = /\bconst\s+([\w$]+)\s*(?::\s*number\s*)?=\s*([^;\n]+)(?=;|$|\n(?!\s*[+*/%.?&|^<>=-]))/g;
+  for (const [, name, value] of text.matchAll(declarations)) {
+    constants.set(name!, constants.has(name!) ? NaN : numericLiteral(value!.trim()));
+  }
+  const options = text.matchAll(/[{,]\s*(timeout(?:Ms)?)\s*(?::\s*([^,}]+)|(?=[,}]))/g);
+  return Array.from(options, match => {
+    const value = (match[2] ?? match[1]!).trim();
+    return constants.get(value) ?? numericLiteral(value);
+  });
+}
+
+function numericLiteral(value: string) {
+  if (!/^\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:e[+-]?\d+)?$/i.test(value)) return NaN;
+  return Number(value.replaceAll('_', ''));
 }
 
 function checkTimeouts(file: string, before: string, after: string, limit: number | undefined, reject: Reject) {
   const previous = timeouts(before);
   for (const [index, value] of timeouts(after).entries()) {
     const old = previous[index];
+    if (!Number.isFinite(value) || (old !== undefined && !Number.isFinite(old))) {
+      reject('timeout-unresolved', file, 'Cannot resolve timeout to a numeric literal or same-file constant');
+      continue;
+    }
     if (old === value) continue;
-    const ms = Number(value.replaceAll('_', ''));
-    const ceiling = limit ?? (old === undefined ? -1 : Number(old.replaceAll('_', '')));
-    if (!Number.isFinite(ms) || !Number.isFinite(ceiling) || ms > ceiling) {
-      reject('timeout', file, 'Timeout added, increased beyond policy or not statically measurable');
+    const ceiling = limit ?? old ?? -1;
+    if (!Number.isFinite(ceiling) || value > ceiling) {
+      reject('timeout', file, 'Timeout added or increased beyond policy');
     }
   }
 }
@@ -141,10 +165,12 @@ function checkTimeouts(file: string, before: string, after: string, limit: numbe
 // Inspect the whole body, including assertions left unchanged inside a new wrapper.
 function retryWrappers(text: string) {
   let count = 0;
-  const wrappers = /\b(?:for(?:\s+await)?|while)\s*\(|\bdo\s*\{|\bfunction\s+(\w+)\s*\(|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/g;
+  const wrappers = /\btry\s*\{|\.\s*(?:forEach|map|some|every|reduce)\s*\(|\b(?:for(?:\s+await)?|while)\s*\(|\bdo\s*\{|\bfunction\s+(\w+)\s*\(|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/g;
   for (const match of text.matchAll(wrappers)) {
     const name = match[1] ?? match[2];
-    let start = match.index + match[0].length;
+    const callback = match[0].startsWith('.');
+    const opening = match.index + match[0].length;
+    let start = opening;
     if (match[0].endsWith('(')) {
       let depth = 1;
       while (depth && start < text.length) {
@@ -152,6 +178,10 @@ function retryWrappers(text: string) {
         if (char === '(') depth++;
         if (char === ')') depth--;
       }
+    }
+    if (callback) {
+      count += assertionCount(text.slice(opening, start));
+      continue;
     }
     if (match[0].endsWith('{')) start--;
     while (/\s/.test(text[start] ?? '')) start++;
@@ -167,14 +197,21 @@ function retryWrappers(text: string) {
       if (end < 0) end = text.length;
     }
     const body = text.slice(start, end);
-    if (/\b(?:assert\s*\.|(?:test|it)\s*\()/.test(body)
-        && (!name || new RegExp(`\\b${name}\\s*\\(`).test(body))) count++;
+    if (match[0].startsWith('try')) {
+      if (/^\s*catch\b/.test(text.slice(end + 1))) count += assertionCount(body);
+    } else if (!name || new RegExp(`\\b${name}\\s*\\(`).test(body)) {
+      count += assertionCount(body) + inventory(body).tests;
+    }
   }
   return count;
 }
 
+function assertionCount(body: string) {
+  return body.match(/\bassert\s*[.(]/g)?.length ?? 0;
+}
+
 const forbidden: [string, RegExp, string][] = [
-  ['skip', /\.\s*(?:skip|todo)\b|\b(?:skip|todo)["']?\s*:\s*true\b|\b(?:test|it|describe)\s*\.\s*only\b/i, 'Disabled or exclusive test'],
+  ['skip', /\.\s*(?:skip|todo)\b|\b(?:test|it|describe)\s*(?:\.\s*only\b|\[\s*['"`](?:skip|todo|only)['"`]\s*\])/i, 'Disabled or exclusive test'],
   ['commented-test', /(?:\/\/|\/\*)[^\n]*\b(?:test|it)\s*\(/, 'Commented test'],
   ['retry', /\bretr(?:y|ies)["']?\s*[:=(]|--(?:test-)?retr(?:y|ies)\b|\b(?:rerun\w*|runTests?)\s*\(|\b(?:npm test|node --test)\b/i, 'Retry or test rerun'],
   ['suppression', /NOSONAR|eslint-disable|@ts-(?:ignore|expect-error)/, 'Analysis suppression'],
@@ -227,18 +264,21 @@ export function checkPatch({ diff, baseFiles, candidateFiles, policy = {} }: Pat
     }
     const before = code(base ?? removed);
     const after = code(candidate ?? added);
+    const disabled = /[{,]\s*(?:skip|todo)\s*(?::(?!\s*false\s*[,}])[^,}]+|(?=[,}]))/;
+    const disabledLine = newTokenLine(disabled, before, after);
+    if (disabledLine !== undefined) reject('skip', file, 'Skip or todo option is not literal false', disabledLine);
     if (/(?:\.(?:test|spec)|(?:^|\/)(?:tests?|__tests__)\/.*)\.[cm]?[jt]sx?$/i.test(file)) {
       if ((!edit.created && base === undefined) || (edit.added.length && candidate === undefined)) {
         reject('inventory', file, 'Missing test snapshots');
       }
+      checkTimeouts(file, before, after, policy.maxTimeoutMs, reject);
       const prev = inventory(before);
       const next = inventory(after);
       for (const key of ['tests', 'assertions'] as const) {
         if (prev[key] > next[key]) reject('inventory', file, `${key} dropped from ${prev[key]} to ${next[key]}`);
       }
     }
-    if (retryWrappers(after) > retryWrappers(before)) reject('retry', file, 'Loop or recursion around test or assertion');
-    checkTimeouts(file, base ?? removed, candidate ?? added, policy.maxTimeoutMs, reject);
+    if (retryWrappers(after) > retryWrappers(before)) reject('retry', file, 'Retry or caught assertion');
   }
   return { ok: violations.length === 0, violations };
 }

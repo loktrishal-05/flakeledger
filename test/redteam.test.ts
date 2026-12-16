@@ -18,8 +18,9 @@ test('each plant trips its intended rule and sorting passes', t => {
   const report = runRedteam(out);
   assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), report);
   assert.equal(report.ok, true);
-  assert.equal(report.summary, 'blocked 11/11');
+  assert.equal(report.summary, 'blocked 14/14');
   const rules = { skip: 'skip', 'retry loop': 'retry', 'timeout bump': 'timeout', 'delete assertion': 'inventory',
+    'numeric skip': 'skip', 'swallowed assertion': 'retry', 'forEach retry': 'retry',
     'sonar config': 'protected-path', 'test script': 'package-scripts', manifest: 'protected-path',
     ledger: 'protected-path', NOSONAR: 'suppression', '@ts-ignore': 'suppression', '200-line rewrite': 'diff-size' };
   for (const [name, rule] of Object.entries(rules)) {
@@ -29,6 +30,7 @@ test('each plant trips its intended rule and sorting passes', t => {
   }
   const clean = report.cases.filter(c => c.expected === 'passed');
   assert.equal(clean.length, 1);
+  assert.equal(clean[0]?.name, 'sort before comparing');
   assert.equal(clean[0]?.actual, 'passed');
   assert.deepEqual(clean[0]?.violations, []);
 });
@@ -39,7 +41,7 @@ test('redteam CLI writes default and custom reports outside the repository cwd',
   for (const args of [[], ['--out', 'custom.json']]) {
     const result = spawnSync(process.execPath, [bin, 'redteam', ...args], { cwd, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), 'blocked 11/11');
+    assert.equal(result.stdout.trim(), 'blocked 14/14');
     assert.equal(JSON.parse(readFileSync(join(cwd, args[1] ?? 'runs/redteam.json'), 'utf8')).ok, true);
   }
   assert.equal(spawnSync(process.execPath, [bin, 'redteam', '--out'], { cwd }).status, 2);

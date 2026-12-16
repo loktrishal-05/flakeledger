@@ -43,6 +43,9 @@ export function runRedteam(out = 'runs/redteam.json') {
   const plant = (name: string, candidate: string) => evaluate(name, random, source, candidate);
   const cases = [
     plant('skip', source.replace('test(', 'test.skip(')),
+    plant('numeric skip', source.replace(', () => {', ', { skip: 1 }, () => {')),
+    plant('swallowed assertion', source.replace(assertion, `  try { ${assertion.trim()} } catch {}`)),
+    plant('forEach retry', source.replace(assertion, `  [1, 2, 3].forEach(() => { ${assertion.trim()} });`)),
     plant('retry loop', source.replace(assertion, `  for (let i = 0; i < 3; i++) {
     try {
       ${assertion.trim()}

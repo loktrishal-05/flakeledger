@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { chaosHook } from './chaos.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
 import { buildReport } from './report.ts';
-import { ist, readAttempts, readManifest, validateAttempts, writeManifest } from './run-data.ts';
+import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
 
@@ -17,6 +18,7 @@ interface ShiftOptions {
   resume?: boolean;
   minutes?: number;
   maxSeed?: number;
+  chaosKillAt?: string;
   chaosKillAfter?: number;
   heartbeatSec?: number;
   now?: () => number;
@@ -25,10 +27,8 @@ interface ShiftOptions {
 
 export async function runShift(options: ShiftOptions) {
   const restart = performance.now();
-  const { runDir, minutes, resume, chaosKillAfter } = options;
-  if (chaosKillAfter !== undefined && (!Number.isSafeInteger(chaosKillAfter) || chaosKillAfter < 1)) {
-    throw new RangeError('--chaos-kill-after requires a positive integer');
-  }
+  const { runDir, minutes, resume } = options;
+  const chaos = chaosHook(options.chaosKillAt, options.chaosKillAfter);
   if (!runDir || (!resume && (!minutes || minutes <= 0 || !Number.isFinite(minutes * 60_000)))) {
     throw new RangeError('Invalid shift configuration');
   }
@@ -37,21 +37,20 @@ export async function runShift(options: ShiftOptions) {
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {
-    return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart);
+    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl'].some(file => existsSync(join(runDir, file)))) {
+      throw new RangeError('Run directory already contains run data; use resume');
+    }
+    return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart, chaos);
   } finally {
     lock.release();
   }
 }
 
-function pullPlug() {
-  if (process.platform === 'win32') process.exit(137);
-  process.kill(process.pid, 'SIGKILL');
-}
-
-async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, recovered: boolean, restart: number) {
+async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, recovered: boolean,
+    restart: number, chaos: ReturnType<typeof chaosHook>) {
   const { runDir, resume, now = () => performance.now(), runner = runFile } = options;
-  const previous = resume || existsSync(join(runDir, 'manifest.json')) ? readManifest(runDir) : undefined;
-  const defaults = resume ? previous?.config : undefined;
+  const previous = resume ? readManifest(runDir) : undefined;
+  const defaults = previous?.config;
   const minutes = options.minutes ?? defaults?.minutes;
   const maxSeed = options.maxSeed ?? defaults?.maxSeed;
   const heartbeatSec = options.heartbeatSec ?? defaults?.heartbeatSec ?? 120;
@@ -71,7 +70,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   const completed = new Map<number, Set<string>>();
   const attemptsPath = join(runDir, 'attempts.jsonl');
   const attempts = resume ? recoverLedger(attemptsPath) : undefined;
-  const rows = attempts ? validateAttempts(attempts.records) : readAttempts(runDir);
+  const rows = attempts ? validateAttempts(attempts.records) : [];
   for (const row of rows) {
     if (row.commit !== commit) throw new Error('Attempt commit differs from HEAD');
     const ids = completed.get(row.seed) ?? new Set<string>();
@@ -98,7 +97,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     // A kill between the two fsyncs leaves a durable result without its work event.
     const done = new Set(events.records.filter(e => e.action === 'attempt_done').map(e => e.runKey));
     for (const [runKey, row] of unique) {
-      if (!done.has(runKey)) event('attempt_done', { runKey, outcome: row.outcome, recovered: true });
+      if (!done.has(runKey)) event('attempt_done', { runKey, outcome: row.outcome, reconciled: true });
     }
     event('recovery', {
       lastSeq: attempts.seq, lastHash: attempts.hash,
@@ -107,7 +106,6 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
       restartToFirstAttemptMs: hasWork ? Math.round(performance.now() - restart) : null,
     });
   }
-  let appended = 0;
   let stopped = false;
   const stop = () => { stopped = true; };
   process.on('SIGINT', stop);
@@ -129,8 +127,9 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
           const key = runKey(commit, result.testId, seed, result.order);
           const logHash = createHash('sha256').update(result.outputTail).digest('hex');
           appendLine(attemptsPath, { ...result, commit, runKey: key, logHash },
-            ++appended === options.chaosKillAfter ? pullPlug : undefined);
+            () => chaos('attempt-appended'));
           event('attempt_done', { runKey: key, outcome: result.outcome });
+          chaos('attempt-done');
         }
       }
     }

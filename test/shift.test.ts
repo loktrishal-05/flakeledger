@@ -38,6 +38,10 @@ test('three seeds in manifest order, then resume with no repeated work', async t
     assert.equal(row.runKey, runKey(manifest.commit, String(row.testId), Number(row.seed), Number(row.order)));
     if (String(row.testId).includes('#checkout')) assert.equal(row.order, row.outcome === 'fail' ? 0 : 1);
   }
+  const errors = t.mock.method(console, 'error', () => {});
+  assert.equal(await main(['run', ...args, '--minutes', '1']), 2);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /use resume/);
+  assert.equal(read('manifest.json'), original);
   appendFileSync(join(dir, 'events.jsonl'), '{');
   assert.equal(await main(['resume', ...args]), 0);
   assert.equal(read('attempts.jsonl'), attempts);
@@ -72,7 +76,8 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   const ledger = join(partial, 'attempts.jsonl');
   appendLine(ledger, records[0]!);
   appendFileSync(ledger, '{');
-  await runShift({ runDir: partial, minutes: 1, maxSeed: 1, heartbeatSec: 120 });
+  writeFileSync(join(partial, 'manifest.json'), original);
+  await runShift({ runDir: partial, resume: true, maxSeed: 1 });
   const recovered = loadLines(ledger);
   assert.equal(recovered.droppedTail, false);
   assert.deepEqual(recovered.records.map(r => r.runKey), records.slice(0, 7).map(r => r.runKey));

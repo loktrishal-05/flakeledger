@@ -29,9 +29,9 @@ From the repository root, run one of these demos **separately from the six-hour 
 sh scripts/recovery-demo.sh
 ```
 
-Each demo creates a fresh `runs/recovery-<id>` directory, kills the CLI after five durable attempts, then resumes with `--max-seed 4`. The initial kill (exit 137 in the shell) is expected. Look for `Duplicate runKeys: 0` and `OK` for both hash chains. The directory retains the ledgers and `morning-report.md` for inspection.
+Each demo creates a fresh `runs/recovery-<id>` directory, kills the CLI after five durable attempts, then resumes with `--max-seed 4`. The initial kill must terminate abnormally without running the exit handler. Look for `Duplicate runKeys: 0` and `OK` for both hash chains. The directory retains the ledgers and `morning-report.md` for inspection.
 
-**Recovery testing only:** `run` and `resume` accept `--chaos-kill-after N` for a positive integer N. It stops the process without cleanup immediately after syncing the Nth new attempt in that invocation. Omit the flag to finish normally. The recovery event records the previous ledger tips, any discarded partial line, unique completed keys and milliseconds from shift startup to dispatching the first unfinished file (`null` if no work starts).
+**Recovery testing only:** `run` and `resume` accept `--chaos-kill-at attempt-appended` (after syncing the attempt, before its work event) or `--chaos-kill-at attempt-done` (after syncing the event). Add `--chaos-kill-after N` to select the Nth new attempt in this invocation (default 1). The count alone selects `attempt-appended`. Omit both flags to finish normally. Use `resume` for an existing run; it restores missing work events without repeating durable attempts. The recovery event records the previous ledger tips, any discarded partial line, unique completed keys and milliseconds from shift startup to dispatching the first unfinished file (`null` if no work starts).
 
 ## Design documents
 

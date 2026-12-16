@@ -73,6 +73,8 @@ test('invalid shift options fail before starting work', async t => {
     assert.equal(await main(['resume', '--run-dir', 'invalid', `--chaos-kill-after=${n}`]), 2);
   }
   assert.equal(await main(['report', '--run-dir', 'invalid', '--chaos-kill-after', '1']), 2);
+  assert.equal(await main(['report', '--run-dir', 'invalid', '--chaos-kill-at', 'attempt-done']), 2);
+  assert.equal(await main(['resume', '--run-dir', 'invalid', '--chaos-kill-at=unknown']), 2);
 });
 
 test('an unknown command reports an error and returns 2', (t) => {

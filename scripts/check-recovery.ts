@@ -13,7 +13,23 @@ function check(name: string) {
 
 const attempts = check('attempts');
 const events = check('events');
-const duplicates = attempts.length - new Set(attempts.map(row => row.runKey)).size;
+const missing = new Set(attempts.map(row => row.runKey));
+const duplicates = attempts.length - missing.size;
+const done = new Set<string>();
+for (const event of events) {
+  if (event.action !== 'attempt_done') continue;
+  const key = event.runKey;
+  if (typeof key !== 'string' || !missing.delete(key)) {
+    console.error(typeof key === 'string' && done.has(key) ? 'Duplicate attempt_done' : 'Orphan attempt_done');
+    process.exitCode = 1;
+  } else {
+    done.add(key);
+  }
+}
+if (missing.size) {
+  console.error(`Missing attempt_done: ${missing.size}`);
+  process.exitCode = 1;
+}
 console.log(`Duplicate runKeys: ${duplicates}`);
 const recovery = events.find(row => row.action === 'recovery');
 console.log(`Completed before restart: ${recovery?.completedRunKeys}; restart to first attempt: ${recovery?.restartToFirstAttemptMs} ms`);

@@ -1,0 +1,134 @@
+import { createHash } from 'node:crypto';
+import {
+  closeSync, fsyncSync, mkdirSync, openSync, readFileSync, statSync, truncateSync, writeSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+
+const genesis = '0'.repeat(64);
+export type LedgerRecord = Record<string, unknown> & { seq: number; prevHash: string; hash: string };
+type Tail = { seq: number; hash: string; bytes: number };
+const tails = new Map<string, Tail>();
+
+function sha256(text: string) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+export function runKey(commit: string, testId: string, seed: number | string) {
+  return sha256(`${commit}|${testId}|${seed}`);
+}
+
+export function effectKey(taskId: string, kind: string, candidateSha: string) {
+  return sha256(`${taskId}|${kind}|${candidateSha}`);
+}
+
+const home = new RegExp(
+  homedir().split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]'),
+  process.platform === 'win32' ? 'gi' : 'g',
+);
+const token = /(?:ghp_|github_pat_|sk-|AKIA|squ_|sqp_)[A-Za-z0-9_-]+/g;
+
+export function scrub(text: string, secrets: string[]) {
+  const values = secrets.filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const value of values) text = text.replaceAll(value, '[REDACTED]');
+  return text.replace(home, '~').replace(token, '[REDACTED]');
+}
+
+function canonicalJson(record: object) {
+  return JSON.stringify(record, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+}
+
+export function verifyChain(records: readonly unknown[]): {
+  ok: boolean; firstBadSeq?: number; reason?: string;
+} {
+  let previous = genesis;
+  for (const [index, record] of records.entries()) {
+    const firstBadSeq = index + 1;
+    const bad = (reason: string) => ({ ok: false, firstBadSeq, reason });
+    if (!record || typeof record !== 'object') return bad('Invalid record');
+    const { hash, ...line } = record as LedgerRecord;
+    if (line.seq !== firstBadSeq) return bad('Unexpected sequence number');
+    if (line.prevHash !== previous) return bad('Broken prevHash');
+    if (hash !== sha256(previous + canonicalJson(line))) return bad('Hash mismatch');
+    previous = hash;
+  }
+  return { ok: true };
+}
+
+function scan(path: string) {
+  let data: Buffer;
+  try {
+    data = readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    data = Buffer.alloc(0);
+  }
+  const records: LedgerRecord[] = [];
+  // Track byte offsets, not JS string lengths: a crash can split a UTF-8 character.
+  let bytes = 0;
+  while (bytes < data.length) {
+    const end = data.indexOf(10, bytes);
+    if (end === -1) break;
+    try {
+      records.push(JSON.parse(data.toString('utf8', bytes, end)));
+    } catch {
+      if (end === data.length - 1) break;
+      throw new SyntaxError(`Invalid ledger JSON at line ${records.length + 1}`);
+    }
+    bytes = end + 1;
+  }
+  return { records, bytes, droppedTail: bytes !== data.length };
+}
+
+export function loadLines(path: string) {
+  const file = resolve(path);
+  tails.delete(file);
+  const { records, droppedTail } = scan(file);
+  return { records, droppedTail };
+}
+
+function recover(file: string): Tail {
+  const { records, bytes, droppedTail } = scan(file);
+  const result = verifyChain(records);
+  if (!result.ok) throw new Error(`Invalid ledger at line ${result.firstBadSeq}: ${result.reason}`);
+  if (droppedTail) truncateSync(file, bytes);
+  mkdirSync(dirname(file), { recursive: true });
+  return { seq: records.length, hash: records.at(-1)?.hash ?? genesis, bytes };
+}
+
+// One writer per ledger. A size change invalidates the cache even without a load.
+export function appendLine(path: string, record: object): LedgerRecord {
+  const file = resolve(path);
+  const secrets = Object.entries(process.env)
+    .filter(([name]) => /_(TOKEN|KEY|SECRET)$/i.test(name))
+    .map(([, value]) => value ?? '');
+  const fields = JSON.parse(JSON.stringify(record, (_, value) =>
+    typeof value === 'string' ? scrub(value, secrets) : value));
+  delete fields.hash;
+
+  let tail = tails.get(file);
+  if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) {
+    tail = recover(file);
+  }
+  const line = { ...fields, seq: tail.seq + 1, prevHash: tail.hash };
+  const hash = sha256(tail.hash + canonicalJson(line));
+  const entry = { ...line, hash };
+  const data = Buffer.from(canonicalJson(entry) + '\n');
+  const fd = openSync(file, 'a');
+  try {
+    let offset = 0;
+    while (offset < data.length) {
+      const written = writeSync(fd, data, offset, data.length - offset);
+      if (!written) throw new Error('Ledger write made no progress');
+      offset += written;
+    }
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  tails.set(file, { seq: entry.seq, hash, bytes: tail.bytes + data.length });
+  return entry;
+}

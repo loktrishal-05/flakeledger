@@ -8,15 +8,23 @@ const help = `Usage: flakeledger [--help | --version]
   run --run-dir runs/<id> --minutes N [--max-seed N] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--chaos-kill-at <point>] [--chaos-kill-after N]
   report --run-dir runs/<id>
+  redteam [--out runs/redteam.json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Recovery testing only: --chaos-kill-at selects ${chaosPoints.join(' or ')} (default ${chaosPoints[0]}).
 --chaos-kill-after N selects the Nth new attempt (default 1). Omit both to run normally.
 
 Planned commands (not yet implemented):
-  chaos, redteam, doctor, verify-run`;
+  chaos, doctor, verify-run`;
 
 async function execute(command: string, args: string[]) {
   try {
+    if (command === 'redteam') {
+      const { values } = parseArgs({ args, options: { out: { type: 'string' } } });
+      const { runRedteam } = await import('./redteam.ts');
+      const report = runRedteam(values.out);
+      console.log(report.summary);
+      return report.ok ? 0 : 1;
+    }
     const { values } = parseArgs({ args, options: {
       'run-dir': { type: 'string' }, minutes: { type: 'string' }, 'max-seed': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
@@ -54,6 +62,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'run':
     case 'resume':
     case 'report':
+    case 'redteam':
       return execute(command, argv.slice(1));
     case '--version':
       console.log(pkg.version);

@@ -181,6 +181,52 @@ test('runner timeouts track the remaining monotonic budget with a three-second f
   assert.deepEqual(timeouts, [10_000, 5_000, 3_000]);
 });
 
+test('Reporter failures and unsafe prose never reach checkpoints or block finalization', async t => {
+  for (const text of [undefined, '', 'All tests passed.', 'Approved', 'VERIFIED', 'Merged.', 'Fixed!',
+    'Review the ledger.'.padEnd(241), 'There were ten failures.', 'Attempts run: 99', 'Review the verdicts.']) {
+    const runDir = temp(t);
+    let calls = 0;
+    const report = await runShift({ runDir, minutes: 1, maxSeed: 1, runner: async () => [], model: {
+      id: 'fake', supports: ['text'], async generate() {
+        calls++;
+        if (text === undefined) throw new Error('HTTP 500: private-body' + 'x'.repeat(500));
+        return { content: text };
+      },
+    } });
+    assert.equal(calls, 1);
+    assert.ok(readManifest(runDir).endedAtUtc);
+    assert.equal(readFileSync(join(runDir, 'morning-report.md'), 'utf8'), report);
+    assert.match(report, /Attempts run: 0/);
+    const events = loadLines(join(runDir, 'events.jsonl')).records;
+    assert.equal(events.at(-1)?.action, 'shift_finished');
+    const accepted = text === 'Review the verdicts.';
+    const action = !text ? 'reporter_failed' : accepted ? 'report_summary' : 'reporter_rejected';
+    const notes = events.filter(e => ['report_summary', 'reporter_failed', 'reporter_rejected'].includes(String(e.action)));
+    assert.deepEqual(notes.map(e => e.action), [action]);
+    if (!text) assert.ok(typeof notes[0]!.message === 'string' && notes[0]!.message.length <= 300);
+    if (accepted) {
+      assert.ok(report.endsWith(`## Reporter note (model-written, not evidence)\n\n${text}\n`));
+    } else {
+      assert.doesNotMatch(report, /Reporter note/);
+      for (const file of ['events.jsonl', 'omega-checkpoint.json', 'morning-report.md']) {
+        assert.ok(!readFileSync(join(runDir, file), 'utf8').includes(text || 'private-body'), file);
+      }
+    }
+  }
+});
+
+test('a hung Reporter times out without losing the report or manifest', async t => {
+  const runDir = temp(t);
+  const report = await runShift({ runDir, minutes: 1, maxSeed: 1, runner: async () => [], model: {
+    id: 'hung', supports: ['text'], generate: () => new Promise(() => {}),
+  } });
+  const events = loadLines(join(runDir, 'events.jsonl')).records;
+  assert.match(String(events.find(e => e.action === 'reporter_failed')?.message), /timed out/);
+  assert.equal(events.at(-1)?.ts, readManifest(runDir).endedAtUtc);
+  assert.match(report, /Counts reconcile/);
+  assert.doesNotMatch(report, /Reporter note/);
+});
+
 test('elapsed budget stops new work', async t => {
   let time = 0;
   const report = await runShift({ runDir: temp(t), minutes: 1, heartbeatSec: 1, now: () => time += 60_000 });

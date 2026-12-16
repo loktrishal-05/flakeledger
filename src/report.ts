@@ -3,6 +3,12 @@ import { join } from 'node:path';
 import { classify } from './classify.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
 
+// Accept only recommendations, not free-form assertions about results.
+export function isReporterNote(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 240 &&
+    /^(?:Echo: )?(?:Please )?(?:review|inspect|check|consult|see|compare) (?:the )?(?:ledger|verdicts|attempts|report|recovery events|errors|failing seeds|test results)(?: for (?:details|context|evidence))?\.?$/i.test(text);
+}
+
 function timeline(runDir: string) {
   const events = readLedger(runDir, 'events');
   const recoveries: string[] = [];
@@ -38,7 +44,8 @@ function timeline(runDir: string) {
     : 'Window and active time unavailable (no events).';
   const work = events.filter(row => row.action === 'attempt_done');
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
-  const summary = events.findLast(row => row.action === 'report_summary')?.summary;
+  const summary = events.findLast(row => row.action === 'report_summary' ||
+    row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
   return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
@@ -94,8 +101,6 @@ export function buildReport(runDir: string): string {
     '# Morning report', '', window, '',
     `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
     `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, '',
-    ...(typeof summary === 'string' && summary.length <= 240 && /^[\p{L} ,.!?:'-]+$/u.test(summary)
-      ? [`Reporter (model prose): ${summary}`, ''] : []),
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
@@ -103,6 +108,7 @@ export function buildReport(runDir: string): string {
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',
     '## Pending approvals', '', 'None.', '', reconciliation, '',
+    ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
   writeFileSync(join(runDir, 'morning-report.md'), report);
   return report;

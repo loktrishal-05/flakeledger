@@ -9,7 +9,7 @@ export function createCrew(model: string) {
     verifier: agent({ id: 'verifier', name: 'Verifier', model, handoffs: ['reporter', 'fixer'],
       instructions: 'Require execution evidence. Return rejected proposals only within the retry budget.' }),
     reporter: agent({ id: 'reporter', name: 'Reporter', model, tools: [], handoffs: [],
-      instructions: 'Summarize the supplied counts in one short plain-text sentence without digits or estimates. Do not claim fixes or approvals.' }),
+      instructions: 'Write one recommendation: Review the <topic> for details. Choose ledger, verdicts, errors, failing seeds or recovery events as the topic. Never state counts or outcomes.' }),
   };
 }
 

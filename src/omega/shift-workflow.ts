@@ -1,23 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import {
-  AgentWorkflowRunner, OmegaRuntime, ProviderRegistry, ToolRegistry, agentStep,
-  createProviderFromModel, defineWorkflow, tool, toolStep, type AgentWorkflowCheckpoint,
+  AgentWorkflowRunner, EchoModelProvider, OmegaRuntime, ProviderRegistry, ToolRegistry, agentStep,
+  createProviderFromModel, defineWorkflow, tool, toolStep, withModelProviderOperationDeadline,
+  ModelProviderOperationDeadlineError, type AgentWorkflowCheckpoint, type ModelProvider,
 } from '@future-agi/omega-core';
 import { classify } from '../classify.ts';
-import type { LedgerRecord } from '../ledger.ts';
-import { buildReport } from '../report.ts';
+import { diagnostic, type LedgerRecord } from '../ledger.ts';
+import { buildReport, isReporterNote } from '../report.ts';
 import { readAttempts, writeRunJson } from '../run-data.ts';
 import { createCrew, verifierTarget } from './crew.ts';
 
 interface Slice {
   runDir: string;
-  model: string;
+  model: string | ModelProvider;
+  maxSeed?: number;
+  firstSeed?: number;
   history?: LedgerRecord[];
   event(action: string, fields: object): void;
-  attempts(): Promise<void>;
+  attempts(firstSeed: number, maxSeed?: number): Promise<void>;
   afterCheckpoint(): void;
 }
 
@@ -27,8 +28,7 @@ function counts(runDir: string) {
   for (const { verdict } of classify([...unique.values()])) {
     verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
   }
-  const prose = !unique.size ? 'No attempts were recorded.' : verdicts.intermittent
-    ? 'Intermittent failures were observed.' : 'No intermittent failures were observed.';
+  const prose = verdicts.intermittent ? 'Review the failing seeds for details.' : 'Review the ledger for details.';
   return { attempts: unique.size, verdicts, prose };
 }
 
@@ -40,20 +40,55 @@ function loadCheckpoint(path: string, history: LedgerRecord[]) {
   // Omega's final checkpoint but before closing the shift still needs recovery.
   if (last?.action !== 'workflow.checkpointed') return;
   const latest = last.checkpoint as AgentWorkflowCheckpoint;
-  if (existsSync(path)) {
-    const saved: AgentWorkflowCheckpoint = JSON.parse(readFileSync(path, 'utf8'));
-    if (isDeepStrictEqual(saved, latest)) return saved;
-  }
+  // Never parse the cache: recoverLedger already verified the authoritative copy.
   writeRunJson(path, latest);
-  return latest;
+  return { checkpoint: latest, firstSeed: Number(last.firstSeed ?? 1), maxSeed: last.maxSeed as number | undefined };
 }
 
 export async function runWorkflowSlice(slice: Slice) {
   const { runDir, model, event, history } = slice;
   const path = join(runDir, 'omega-checkpoint.json');
-  const checkpoint = history && loadCheckpoint(path, history);
+  const saved = history && loadCheckpoint(path, history);
+  const checkpoint = saved?.checkpoint;
+  const firstSeed = saved?.firstSeed ?? slice.firstSeed ?? 1;
+  const maxSeed = saved?.maxSeed ?? slice.maxSeed;
   const input = checkpoint?.state.input ?? randomUUID();
-  const crew = createCrew(model);
+  // Only this stable provider id enters the workflow fingerprint. Resolve the
+  // actual model inside the agent call, before Omega can checkpoint its output.
+  const providerId = 'reporter-model';
+  const crew = createCrew(providerId);
+  function failed(message: string) {
+    event('reporter_failed', { role: 'reporter', slice: input, message: diagnostic(message) });
+    return { content: 'Unavailable' };
+  }
+  const reporter: ModelProvider = {
+    id: providerId, supports: ['text'],
+    async generate(request) {
+      let content: unknown;
+      let invalid = false;
+      try {
+        const provider = typeof model !== 'string' ? model :
+          model === 'echo' ? new EchoModelProvider() : createProviderFromModel(model);
+        const response = await withModelProviderOperationDeadline(provider, 15_000).generate({
+          ...request, agent: { ...request.agent, model: provider.id },
+        });
+        invalid = Boolean(response.decline || response.truncation || response.toolCalls?.length || response.handoff);
+        content = response.content;
+      } catch (error) {
+        // Provider exceptions can embed entire HTTP bodies. Never persist them.
+        return failed(error instanceof ModelProviderOperationDeadlineError
+          ? 'Reporter request timed out.' : 'Reporter provider failed.');
+      }
+      if (invalid || typeof content !== 'string' || !content.trim()) {
+        return failed('Reporter returned invalid output.');
+      }
+      if (!isReporterNote(content)) {
+        event('reporter_rejected', { role: 'reporter', slice: input });
+        return { content: 'Unavailable' };
+      }
+      return { content };
+    },
+  };
   type Role = keyof typeof crew;
   function handoff(from: Role, to: Role) {
     if (!crew[from].spec.handoffs?.includes(to)) throw new Error('Undeclared handoff');
@@ -65,7 +100,7 @@ export async function runWorkflowSlice(slice: Slice) {
   const workflow = defineWorkflow({ name: 'hunter-shift', steps: [
     toolStep('attempts', tool({ name: 'run_attempts', description: 'Run unfinished seeded files.', inputSchema: {},
       async execute() {
-        await slice.attempts();
+        await slice.attempts(firstSeed, maxSeed);
         return 'complete';
       } })),
     toolStep('classify', tool({ name: 'classify', description: 'Count ledger verdicts.', inputSchema: {},
@@ -84,11 +119,11 @@ export async function runWorkflowSlice(slice: Slice) {
         handoff('verifier', verifierTarget(false, 1));
         return 'not yet implemented';
       } })),
-    agentStep('reporter', crew.reporter, { inputFrom: model === 'echo' ? 'nodes.classify.content.prose' : 'nodes.classify.content' }),
+    agentStep('reporter', crew.reporter, { inputFrom: 'nodes.classify.content.prose' }),
     toolStep('report', tool({ name: 'write_report', description: 'Write the ledger-based report.', inputSchema: { summary: 'string' },
       execute({ summary }) {
-        if (!history?.some(e => e.action === 'report_summary' && e.slice === input)) {
-          event('report_summary', { role: 'reporter', slice: input, summary: String(summary).slice(0, 240) });
+        if (isReporterNote(summary) && !history?.some(e => e.action === 'report_summary' && e.slice === input)) {
+          event('report_summary', { role: 'reporter', slice: input, summary });
         }
         buildReport(runDir);
         return 'morning-report.md';
@@ -96,13 +131,13 @@ export async function runWorkflowSlice(slice: Slice) {
   ] });
   const tools = new ToolRegistry();
   for (const definition of workflow.tools) tools.register(definition);
-  const providers = model === 'echo' ? undefined : new ProviderRegistry().register(createProviderFromModel(model));
+  const providers = new ProviderRegistry().register(reporter);
   const runner = new AgentWorkflowRunner({
     journal: false, // In-flight tools reconcile against FlakeLedger's own durable keys.
     runtime: new OmegaRuntime({ tools, providers }), agents: Object.values(crew).map(a => a.spec),
     onEvent({ kind, checkpoint }) {
       if (kind !== 'workflow.checkpointed' || !checkpoint) return;
-      event(kind, { role: 'omega', checkpointId: checkpoint.id, checkpoint });
+      event(kind, { role: 'omega', checkpointId: checkpoint.id, checkpoint, firstSeed, maxSeed });
       writeRunJson(path, checkpoint);
       slice.afterCheckpoint();
     },
@@ -112,4 +147,5 @@ export async function runWorkflowSlice(slice: Slice) {
   if (result.status !== 'succeeded') {
     throw new Error(result.steps.find(step => step.status === 'failed')?.error ?? `Omega workflow ${result.status}`);
   }
+  return maxSeed;
 }

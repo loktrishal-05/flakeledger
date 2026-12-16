@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { diagnostic } from './ledger.ts';
 import { chaosPoints } from './chaos.ts';
 import { buildReport } from './report.ts';
 import { RunLockedError } from './run-lock.ts';
@@ -47,7 +48,7 @@ async function execute(command: string, args: string[]) {
     }
     return 0;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(diagnostic(error));
     if (error instanceof RunLockedError) return 3;
     return error instanceof RangeError || error instanceof TypeError ? 2 : 1;
   }
@@ -56,7 +57,7 @@ async function execute(command: string, args: string[]) {
 export function main(argv: readonly string[]): number | Promise<number> {
   const [command = '--help'] = argv;
   if (argv.length > 1 && (command === '--help' || command === '--version')) {
-    console.error(`${command} does not accept extra arguments.`);
+    console.error(diagnostic(`${command} does not accept extra arguments.`));
     return 2;
   }
   switch (command) {
@@ -72,7 +73,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
       console.log(help);
       return 0;
     default:
-      console.error(`Unknown command: ${command}. See --help.`);
+      console.error(diagnostic(`Unknown command: ${command}. See --help.`));
       return 2;
   }
 }

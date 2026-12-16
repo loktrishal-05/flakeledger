@@ -17,7 +17,7 @@ export { readManifest };
 interface ShiftOptions {
   runDir: string;
   resume?: boolean;
-  model?: string;
+  model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
   maxSeed?: number;
   chaosKillAt?: string;
@@ -113,8 +113,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
-  async function runAttempts() {
-    seeds: for (let seed = 1; seed <= (maxSeed ?? Infinity); seed++) {
+  async function runAttempts(firstSeed: number, limit?: number) {
+    seeds: for (let seed = firstSeed; seed <= (limit ?? Infinity); seed++) {
       const done = completed.get(seed);
       for (const [file, entries] of files) {
         const remaining = deadline - now();
@@ -138,8 +138,12 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     recordRecovery(false);
   }
   try {
-    await runWorkflowSlice({ runDir, model: options.model ?? 'echo', history: events?.records, event,
-      attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') });
+    const slice = { runDir, model: options.model ?? 'echo', maxSeed, event,
+      attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
+    const recoveredLimit = await runWorkflowSlice({ ...slice, history: events?.records });
+    if (!stopped && recoveredLimit !== undefined && maxSeed !== undefined && maxSeed > recoveredLimit) {
+      await runWorkflowSlice({ ...slice, firstSeed: recoveredLimit + 1 });
+    }
     recordRecovery(false); // Omega may have skipped the completed attempts node.
     const endedAtUtc = new Date().toISOString();
     event(stopped ? 'shift_stopped' : 'shift_finished', {}, endedAtUtc);

@@ -117,10 +117,19 @@ function checkedTail(file: string): Tail {
   return tail;
 }
 
-export function redactedJson(record: object, space?: number) {
-  const secrets = Object.entries(process.env)
+function environmentSecrets() {
+  return Object.entries(process.env)
     .filter(([name]) => /_(TOKEN|KEY|SECRET)$/i.test(name))
     .map(([, value]) => value ?? '');
+}
+
+export function diagnostic(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error);
+  return scrub(text, environmentSecrets()).split(/[\r\n]/, 1)[0]!.slice(0, 300);
+}
+
+export function redactedJson(record: object, space?: number) {
+  const secrets = environmentSecrets();
   return JSON.stringify(record, (_, value) =>
     typeof value === 'string' ? scrub(value, secrets) : value, space);
 }

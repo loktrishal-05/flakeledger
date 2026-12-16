@@ -69,7 +69,7 @@ test('reporter prose cannot inject Markdown or replace ledger counts', t => {
     appendLine(join(dir, 'events.jsonl'), { action: 'report_summary', ts: new Date().toISOString(), summary });
     const report = buildReport(dir);
     assert.match(report, /Attempts run: 1 \(pass: 1, fail: 0, error: 0\)/);
-    assert.doesNotMatch(report, /Reporter \(model prose\)/);
+    assert.doesNotMatch(report, /Reporter note/);
   }
 });
 

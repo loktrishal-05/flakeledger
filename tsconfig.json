@@ -12,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["bin", "src", "test", "fixture"]
+  "include": ["bin", "src", "test", "fixture", "scripts"]
 }

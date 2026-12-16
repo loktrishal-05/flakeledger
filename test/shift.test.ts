@@ -38,6 +38,10 @@ test('three seeds in manifest order, then resume with no repeated work', async t
     assert.equal(row.runKey, runKey(manifest.commit, String(row.testId), Number(row.seed), Number(row.order)));
     if (String(row.testId).includes('#checkout')) assert.equal(row.order, row.outcome === 'fail' ? 0 : 1);
   }
+  const errors = t.mock.method(console, 'error', () => {});
+  assert.equal(await main(['run', ...args, '--minutes', '1']), 2);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /use resume/);
+  assert.equal(read('manifest.json'), original);
   appendFileSync(join(dir, 'events.jsonl'), '{');
   assert.equal(await main(['resume', ...args]), 0);
   assert.equal(read('attempts.jsonl'), attempts);
@@ -51,9 +55,11 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   const events = loadLines(join(dir, 'events.jsonl')).records;
   assert.ok(verifyChain(events).ok);
   assert.equal(events.at(-1)?.ts, resumed.endedAtUtc);
-  assert.equal(events.at(-3)?.ts, manifest.endedAtUtc);
+  assert.equal(events.at(-4)?.ts, manifest.endedAtUtc);
   assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(21).fill('attempt_done'),
-    'shift_finished', 'resumed', 'shift_finished']);
+    'shift_finished', 'resumed', 'recovery', 'shift_finished']);
+  assert.equal(events.at(-2)?.restartToFirstAttemptMs, null);
+  assert.equal(events.at(-2)?.droppedTail, true);
   const report = read('morning-report.md');
   assert.match(report, /Attempts run: 21/);
   for (const outcome of ['pass', 'fail', 'error']) {
@@ -70,7 +76,8 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   const ledger = join(partial, 'attempts.jsonl');
   appendLine(ledger, records[0]!);
   appendFileSync(ledger, '{');
-  await runShift({ runDir: partial, minutes: 1, maxSeed: 1, heartbeatSec: 120 });
+  writeFileSync(join(partial, 'manifest.json'), original);
+  await runShift({ runDir: partial, resume: true, maxSeed: 1 });
   const recovered = loadLines(ledger);
   assert.equal(recovered.droppedTail, false);
   assert.deepEqual(recovered.records.map(r => r.runKey), records.slice(0, 7).map(r => r.runKey));
@@ -140,7 +147,7 @@ test('a dead local owner is recovered and manifest strings use ledger redaction'
   assert.ok(!existsSync(path));
   assert.equal(readManifest(runDir).runId, 'sample-[REDACTED]');
   const events = loadLines(join(runDir, 'events.jsonl')).records;
-  assert.deepEqual(events.map(e => e.action), ['shift_started', 'stale_lock_recovered', 'resumed', 'shift_finished']);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'stale_lock_recovered', 'resumed', 'recovery', 'shift_finished']);
 });
 
 test('runner timeouts track the remaining monotonic budget with a three-second floor', async t => {

@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { appendLine, runKey } from './ledger.ts';
+import { chaosHook } from './chaos.ts';
+import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
 import { buildReport } from './report.ts';
-import { ist, readAttempts, readManifest, writeManifest } from './run-data.ts';
+import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
 
@@ -17,13 +18,17 @@ interface ShiftOptions {
   resume?: boolean;
   minutes?: number;
   maxSeed?: number;
+  chaosKillAt?: string;
+  chaosKillAfter?: number;
   heartbeatSec?: number;
   now?: () => number;
   runner?: typeof runFile;
 }
 
 export async function runShift(options: ShiftOptions) {
+  const restart = performance.now();
   const { runDir, minutes, resume } = options;
+  const chaos = chaosHook(options.chaosKillAt, options.chaosKillAfter);
   if (!runDir || (!resume && (!minutes || minutes <= 0 || !Number.isFinite(minutes * 60_000)))) {
     throw new RangeError('Invalid shift configuration');
   }
@@ -32,16 +37,20 @@ export async function runShift(options: ShiftOptions) {
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {
-    return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered);
+    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl'].some(file => existsSync(join(runDir, file)))) {
+      throw new RangeError('Run directory already contains run data; use resume');
+    }
+    return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart, chaos);
   } finally {
     lock.release();
   }
 }
 
-async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, recovered: boolean) {
+async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, recovered: boolean,
+    restart: number, chaos: ReturnType<typeof chaosHook>) {
   const { runDir, resume, now = () => performance.now(), runner = runFile } = options;
-  const previous = resume || existsSync(join(runDir, 'manifest.json')) ? readManifest(runDir) : undefined;
-  const defaults = resume ? previous?.config : undefined;
+  const previous = resume ? readManifest(runDir) : undefined;
+  const defaults = previous?.config;
   const minutes = options.minutes ?? defaults?.minutes;
   const maxSeed = options.maxSeed ?? defaults?.maxSeed;
   const heartbeatSec = options.heartbeatSec ?? defaults?.heartbeatSec ?? 120;
@@ -59,7 +68,10 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   // A seeded file has one observed position per test. Index recorded results rather
   // than guessing that position from the manifest before launching the runner.
   const completed = new Map<number, Set<string>>();
-  for (const row of readAttempts(runDir)) {
+  const attemptsPath = join(runDir, 'attempts.jsonl');
+  const attempts = resume ? recoverLedger(attemptsPath) : undefined;
+  const rows = attempts ? validateAttempts(attempts.records) : [];
+  for (const row of rows) {
     if (row.commit !== commit) throw new Error('Attempt commit differs from HEAD');
     const ids = completed.get(row.seed) ?? new Set<string>();
     ids.add(row.testId);
@@ -74,8 +86,26 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   function event(action: string, fields = {}, ts = new Date().toISOString()) {
     appendLine(join(runDir, 'events.jsonl'), { ts, runId, role: 'hunter', action, ...fields });
   }
+  const events = resume ? recoverLedger(join(runDir, 'events.jsonl')) : undefined;
   if (recovered) event('stale_lock_recovered', {}, startUtc);
   event(previous ? 'resumed' : 'shift_started', { config, dirty }, startUtc);
+  let recoveryPending = resume;
+  function recordRecovery(hasWork: boolean) {
+    if (!recoveryPending || !attempts || !events) return;
+    recoveryPending = false;
+    const unique = new Map(rows.map(row => [row.runKey, row]));
+    // A kill between the two fsyncs leaves a durable result without its work event.
+    const done = new Set(events.records.filter(e => e.action === 'attempt_done').map(e => e.runKey));
+    for (const [runKey, row] of unique) {
+      if (!done.has(runKey)) event('attempt_done', { runKey, outcome: row.outcome, reconciled: true });
+    }
+    event('recovery', {
+      lastSeq: attempts.seq, lastHash: attempts.hash,
+      lastEventSeq: events.seq, lastEventHash: events.hash,
+      droppedTail: attempts.droppedTail || events.droppedTail, completedRunKeys: unique.size,
+      restartToFirstAttemptMs: hasWork ? Math.round(performance.now() - restart) : null,
+    });
+  }
   let stopped = false;
   const stop = () => { stopped = true; };
   process.on('SIGINT', stop);
@@ -89,17 +119,21 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
         if (stopped || remaining <= 0) break seeds;
         if (entries.every(entry => done?.has(entry.testId))) continue;
         const timeoutMs = Math.max(3_000, Math.min(config.timeoutMs, Math.floor(remaining)));
+        recordRecovery(true);
         const results = await runner({ file, seed, timeoutMs });
         for (const result of results) {
           // A crash may have persisted only part of a multi-test file.
           if (done?.has(result.testId)) continue;
           const key = runKey(commit, result.testId, seed, result.order);
           const logHash = createHash('sha256').update(result.outputTail).digest('hex');
-          appendLine(join(runDir, 'attempts.jsonl'), { ...result, commit, runKey: key, logHash });
+          appendLine(attemptsPath, { ...result, commit, runKey: key, logHash },
+            () => chaos('attempt-appended'));
           event('attempt_done', { runKey: key, outcome: result.outcome });
+          chaos('attempt-done');
         }
       }
     }
+    recordRecovery(false);
     const endedAtUtc = new Date().toISOString();
     event(stopped ? 'shift_stopped' : 'shift_finished', {}, endedAtUtc);
     writeManifest(runDir, { ...manifest, endedAtUtc, endedAtIst: ist(endedAtUtc) });

@@ -46,7 +46,15 @@ function timeline(runDir: string) {
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
   const summary = events.findLast(row => row.action === 'report_summary' ||
     row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
-  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)));
+  const fixes = [...Map.groupBy(repairs, e => e.testId)].map(([id, records]) => {
+    const last = records.at(-1)!;
+    const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
+      `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
+    return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
+      ...attempts, ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
+  });
+  return { window, work, fixes, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
 export function buildReport(runDir: string): string {
@@ -73,7 +81,7 @@ export function buildReport(runDir: string): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, work, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
+  const { window, work, fixes, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -105,6 +113,7 @@ export function buildReport(runDir: string): string {
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
     '## Comparison with fixture/MANIFEST.json', '', discrepancies.join('\n') || 'MATCH', '',
+    '## Fixer', '', fixes.join('\n') || 'No attempts.', '',
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',
     '## Pending approvals', '', 'None.', '', reconciliation, '',

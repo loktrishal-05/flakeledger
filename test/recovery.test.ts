@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { repository } from './fakes/repository.ts';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { appendLine, loadLines, verifyChain } from '../src/ledger.ts';
 import { loadManifest } from '../src/manifest.ts';
 
 function temp(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), 'recovery-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
+  return join(repository(t, true).repoDir, 'run');
 }
 
 function node(...args: string[]) {
@@ -19,13 +17,13 @@ function node(...args: string[]) {
 
 function withModel(model: string, ...args: string[]) {
   const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL',
-    env: { ...process.env, FLAKELEDGER_MODEL: model } });
+    env: { ...process.env, FLAKELEDGER_MODEL: model, FLAKELEDGER_TIRION: 'node test/fakes/fake-tirion.ts' } });
   assert.equal(result.error, undefined);
   return result;
 }
 
 function cli(dir: string, command: 'run' | 'resume', killAfter?: number, point?: string, model = 'echo', maxSeed = 4) {
-  const args = ['bin/flakeledger.ts', command, '--run-dir', dir, '--minutes', '2', '--max-seed', String(maxSeed)];
+  const args = [join(dir, '..', 'bin', 'flakeledger.ts'), command, '--run-dir', dir, '--minutes', '2', '--max-seed', String(maxSeed)];
   if (killAfter) args.push('--chaos-kill-after', String(killAfter));
   if (point) args.push('--chaos-kill-at', point);
   const marker = join(dir, '.exit-marker');
@@ -148,7 +146,9 @@ test('Omega resumes past input and then past the durable Hunter batch without re
     [['hunter', 'fixer'], ['fixer', 'verifier'], ['verifier', 'reporter']]);
   const { nodes } = checkpoint().state;
   assert.equal(nodes.classify.content.attempts, attempts.length);
-  assert.equal(nodes.fixer.content, 'not yet implemented');
+  const patched = events.filter(e => e.action === 'fix_finished');
+  assert.ok(patched.length > 0 && patched.every(e => e.state === 'PATCHED'));
+  assert.deepEqual(nodes.fixer.content, { candidates: patched.map(e => e.diffHash) });
   assert.equal(nodes.verifier.content, 'not yet implemented');
   assert.equal(nodes.reporter.agentId, 'reporter');
   assert.deepEqual(nodes.reporter.toolResults, []);
@@ -173,6 +173,32 @@ test('a higher resume limit completes the checkpointed slice before extending Hu
   const additional = events.find(e => e.runKey === attempts[original.length]!.runKey)!;
   assert.ok(reports[0]!.seq < additional.seq && additional.seq < reports[1]!.seq);
   assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), new RegExp(`Attempts run: ${attempts.length} `));
+});
+
+test('run and resume accept --no-fix without reserving any repairs', t => {
+  const dir = temp(t);
+  for (const command of ['run', 'resume']) {
+    const result = node(join(dir, '..', 'bin', 'flakeledger.ts'), command, '--run-dir', dir,
+      '--minutes', '2', '--max-seed', '4', '--no-fix');
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.ok(!ledger(dir, 'events').some(e => e.action === 'fix_started'));
+  assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), /intermittent: [1-9]/);
+});
+
+test('a real PATCHING kill spends the reservation and resume cleans up before attempt two', t => {
+  const dir = temp(t);
+  cli(dir, 'run', 1, 'fix-started');
+  const start = ledger(dir, 'events').at(-1)!;
+  assert.equal(start.action, 'fix_started');
+  const root = join(dir, '..', '.flakeledger', 'worktrees');
+  assert.ok(readdirSync(root).some(name => name.endsWith('-a1')));
+  cli(dir, 'resume');
+  const events = ledger(dir, 'events').filter(e => e.testId === start.testId && e.action === 'fix_finished');
+  assert.deepEqual(events.map(e => [e.attempt, e.state]), [[1, 'INTERRUPTED'], [2, 'PATCHED']]);
+  assert.deepEqual(readdirSync(root), []);
+  assert.ok(!existsSync(join(dir, '..', '.git', 'refs', 'heads', String(start.branch))));
+  assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), /INTERRUPTED/);
 });
 
 test('a point alone kills at its first occurrence', t => {

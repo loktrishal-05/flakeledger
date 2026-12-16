@@ -10,9 +10,11 @@ import { diagnostic, type LedgerRecord } from '../ledger.ts';
 import { buildReport, isReporterNote } from '../report.ts';
 import { readAttempts, writeRunJson } from '../run-data.ts';
 import { createCrew, verifierTarget } from './crew.ts';
+import { fixBatch, recoverFixes, type FixControls } from './fix-batch.ts';
 
 interface Slice {
   runDir: string;
+  fixer: FixControls;
   model: string | ModelProvider;
   maxSeed?: number;
   firstSeed?: number;
@@ -32,14 +34,17 @@ function counts(runDir: string) {
   return { attempts: unique.size, verdicts, prose };
 }
 
-function loadCheckpoint(path: string, history: LedgerRecord[]) {
+function loadCheckpoint(path: string, history: LedgerRecord[], valid: Set<string>) {
   // The ledger is synced first. Repair a crash between append and atomic rename.
   const last = history.findLast(e => e.action === 'workflow.checkpointed' ||
     e.action === 'shift_finished' || e.action === 'shift_stopped');
   // Only a closed shift gets a fresh budget for another batch. A crash after
   // Omega's final checkpoint but before closing the shift still needs recovery.
   if (last?.action !== 'workflow.checkpointed') return;
-  const latest = last.checkpoint as AgentWorkflowCheckpoint;
+  const latest = structuredClone(last.checkpoint) as AgentWorkflowCheckpoint;
+  const nodes = latest.state.nodes as { fixer?: { content: { candidates: string[] } } } | undefined;
+  const batch = nodes?.fixer?.content;
+  if (batch?.candidates) batch.candidates = batch.candidates.filter(hash => valid.has(hash));
   // Never parse the cache: recoverLedger already verified the authoritative copy.
   writeRunJson(path, latest);
   return { checkpoint: latest, firstSeed: Number(last.firstSeed ?? 1), maxSeed: last.maxSeed as number | undefined };
@@ -48,7 +53,8 @@ function loadCheckpoint(path: string, history: LedgerRecord[]) {
 export async function runWorkflowSlice(slice: Slice) {
   const { runDir, model, event, history } = slice;
   const path = join(runDir, 'omega-checkpoint.json');
-  const saved = history && loadCheckpoint(path, history);
+  const saved = history && loadCheckpoint(path, history,
+    await recoverFixes(runDir, slice.fixer.repoDir, history, event));
   const checkpoint = saved?.checkpoint;
   const firstSeed = saved?.firstSeed ?? slice.firstSeed ?? 1;
   const maxSeed = saved?.maxSeed ?? slice.maxSeed;
@@ -106,17 +112,19 @@ export async function runWorkflowSlice(slice: Slice) {
     toolStep('classify', tool({ name: 'classify', description: 'Count ledger verdicts.', inputSchema: {},
       execute() {
         const result = counts(runDir);
-        handoff('hunter', 'fixer');
+        if (!slice.fixer.noFix) handoff('hunter', 'fixer');
         return result;
       } })),
-    toolStep('fixer', tool({ name: 'fixer', description: 'Placeholder for patch proposals.', inputSchema: {},
-      execute() {
+    toolStep('fixer', tool({ name: 'fixer', description: 'Propose bounded fixes for intermittent tests.', inputSchema: {},
+      async execute() {
+        if (slice.fixer.noFix) return { candidates: [] };
+        const batch = await fixBatch(runDir, (action, fields) => event(action, { slice: input, ...fields }), slice.fixer);
         handoff('fixer', 'verifier');
-        return 'not yet implemented';
+        return batch;
       } })),
     toolStep('verifier', tool({ name: 'verifier', description: 'Placeholder for execution checks.', inputSchema: {},
       execute() {
-        handoff('verifier', verifierTarget(false, 1));
+        if (!slice.fixer.noFix) handoff('verifier', verifierTarget(false, 1));
         return 'not yet implemented';
       } })),
     agentStep('reporter', crew.reporter, { inputFrom: 'nodes.classify.content.prose' }),

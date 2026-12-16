@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+const args = process.argv.slice(2);
+const path = args[1]!;
+assert.ok(path.startsWith('@'));
+assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
+  '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd()]);
+assert.ok(Number(args[10]) > 0);
+for (const key of Object.keys(process.env)) {
+  assert.match(key, /^(PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TZ|TIRION_.*)$/i);
+  assert.doesNotMatch(key, /_(TOKEN|KEY|PAT|SECRET)$/i);
+}
+for (const key of ['GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_VARIABLE']) {
+  assert.equal(process.env[key], undefined);
+}
+const prompt = readFileSync(path.slice(1), 'utf8');
+const data = JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
+if (process.env.TIRION_FAKE_PROMPT) writeFileSync(process.env.TIRION_FAKE_PROMPT, prompt);
+const mode = process.env.TIRION_FAKE_EXIT;
+const marker = `${process.env.TIRION_FAKE_PROMPT}.retry`;
+if (mode === 'hang') {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
+  writeFileSync(`${marker}.pid`, String(child.pid));
+  setTimeout(() => {}, 30000);
+} else if (mode === 'retry' && !existsSync(marker)) {
+  writeFileSync(marker, '75');
+  process.exitCode = 75;
+} else if (mode === 'guards') {
+  const patches = ['test.skip("disabled", () => {});', 'test("other", { retries: 2 }, () => {});', 'test.only("exclusive", () => {});'];
+  const attempt = Number(prompt.match(/attempt (\d)/)?.[1]);
+  if (attempt > 1) assert.equal(data.previous.guardRule, attempt === 2 ? 'skip' : 'retry');
+  appendFileSync(data.file, `\n${patches[attempt - 1]}\n`);
+} else if (mode && mode !== 'retry' && mode !== 'empty' && mode !== 'incomplete') {
+  process.exitCode = Number(mode);
+} else if (mode !== 'empty') {
+  appendFileSync(data.allowedFiles[1], '\n// canned candidate\n');
+}
+if (mode !== 'hang') {
+  console.log('Tirion starting');
+  console.log(JSON.stringify({ schema_version: 1, session_id: 'fake-session',
+    outcome: { status: mode === 'incomplete' ? 'incomplete' : 'completed' }, exit_code: process.exitCode ?? 0,
+    exit_classification: process.exitCode ? 'error' : 'success', final_text: 'Fixed!', stop_reason: 'end_turn',
+    tools: { calls: 1, successes: 1, errors: 0, denials: 0 }, permissions: {},
+    usage: { turn: { input_tokens: 3 }, session: { input_tokens: 42, output_tokens: 9 } },
+    provider: 'fake', effective_model: 'fixture-model' }));
+}

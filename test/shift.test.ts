@@ -4,12 +4,24 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { main } from '../src/cli.ts';
+import { pathToFileURL } from 'node:url';
+import { repository } from './fakes/repository.ts';
 import { appendLine, loadLines, runKey, verifyChain } from '../src/ledger.ts';
 import { loadManifest } from '../src/manifest.ts';
 import { createCrew, verifierTarget } from '../src/omega/crew.ts';
 import { runFile } from '../src/runner.ts';
-import { readManifest, runShift } from '../src/shift.ts';
+import { readManifest } from '../src/shift.ts';
+
+let main: typeof import('../src/cli.ts').main;
+let runShift: typeof import('../src/shift.ts').runShift;
+const { repoDir } = repository(test, true);
+test.before(async () => {
+  const source = (file: string) => pathToFileURL(join(repoDir, 'src', file)).href;
+  ({ main } = await import(source('cli.ts')));
+  ({ runShift } = await import(source('shift.ts')));
+});
+
+process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
 
 function temp(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'hunter-'));

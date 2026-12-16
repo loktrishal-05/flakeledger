@@ -19,6 +19,8 @@ test('--help and no arguments distinguish implemented and planned commands', (t)
   assert.ok(help);
   assert.deepEqual(output, [help, help]);
   assert.match(help, /run --run-dir runs\/<id> --minutes N/);
+  assert.match(help, /run .*--no-fix/);
+  assert.match(help, /resume .*--no-fix/);
   assert.match(help, /redteam \[--out runs\/redteam\.json\]/);
   assert.match(help, /not yet implemented\):\n  chaos, doctor, verify-run/);
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {
@@ -86,6 +88,7 @@ test('invalid shift options fail before starting work', async t => {
   assert.equal(await main(['resume', '--unknown']), 2);
   for (const n of ['0', '-1', '1.5', 'NaN', '9007199254740992']) {
     assert.equal(await main(['resume', '--run-dir', 'invalid', `--chaos-kill-after=${n}`]), 2);
+    assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '1', `--slice-seeds=${n}`]), 2);
   }
   assert.equal(await main(['report', '--run-dir', 'invalid', '--chaos-kill-after', '1']), 2);
   assert.equal(await main(['report', '--run-dir', 'invalid', '--chaos-kill-at', 'attempt-done']), 2);

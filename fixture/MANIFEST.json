@@ -1,0 +1,9 @@
+[
+  { "testId": "fixture/flaky/order.test.ts#adding a product updates the cart", "class": "order", "expectedVerdict": "not_reproduced" },
+  { "testId": "fixture/flaky/order.test.ts#checkout includes the product price", "class": "order", "expectedVerdict": "intermittent" },
+  { "testId": "fixture/flaky/timing.test.ts#uploads finish in submission order", "class": "timing", "expectedVerdict": "intermittent" },
+  { "testId": "fixture/flaky/random.test.ts#search returns both matching titles", "class": "random", "expectedVerdict": "intermittent" },
+  { "testId": "fixture/flaky/clock.test.ts#receipt uses the customer calendar day", "class": "clock", "expectedVerdict": "intermittent" },
+  { "testId": "fixture/stable/broken.test.ts#free shipping includes the threshold", "class": "broken", "expectedVerdict": "consistently_failing" },
+  { "testId": "fixture/stable/control.test.ts#shipping is charged below the threshold", "class": "control", "expectedVerdict": "not_reproduced" }
+]

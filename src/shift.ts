@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { resolveExecutable } from './exec-path.ts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -39,7 +40,7 @@ export async function runShift(options: ShiftOptions) {
     throw new RangeError('Invalid shift configuration');
   }
   // Sample before creating .lock so the lock itself cannot dirty the checkout.
-  const git = (args: string[]) => promisify(execFile)('git', args, { cwd: options.repoDir ?? import.meta.dirname, timeout: 10_000 });
+  const git = (args: string[]) => promisify(execFile)(resolveExecutable('git'), args, { cwd: options.repoDir ?? import.meta.dirname, timeout: 10_000 });
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {

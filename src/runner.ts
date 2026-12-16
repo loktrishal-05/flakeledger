@@ -1,4 +1,6 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { resolveExecutable } from './exec-path.ts';
+import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
 import { loadManifest } from './manifest.ts';
 
@@ -27,22 +29,6 @@ function tail(text: string) {
   let start = Math.max(0, bytes.length - 2048);
   while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
   return bytes.toString('utf8', start);
-}
-
-function killTree(child: ChildProcess) {
-  if (!child.pid) return;
-  if (process.platform === 'win32') {
-    const result = spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
-      timeout: 5000, windowsHide: true, stdio: 'ignore',
-    });
-    if (result.status !== 0) child.kill('SIGKILL');
-  } else {
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      child.kill('SIGKILL');
-    }
-  }
 }
 
 // An exit of 1 is normal only when explained by a reported test failure.
@@ -99,7 +85,7 @@ export async function runFile({
     });
   }
 
-  const launch = () => spawn(execPath, ['--test', '--test-reporter=./src/reporter.ts', path], {
+  const launch = () => spawn(resolveExecutable(execPath), ['--test', '--test-reporter=./src/reporter.ts', path], {
     cwd: root,
     detached: process.platform !== 'win32',
     windowsHide: true,
@@ -118,7 +104,7 @@ export async function runFile({
   const stop = (reason: string) => {
     if (problem) return;
     problem = reason;
-    killTree(child);
+    killTree(child, 5000);
   };
   const capture = (stream: 'stdout' | 'stderr') => {
     const chunks: Buffer[] = [];

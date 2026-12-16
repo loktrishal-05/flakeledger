@@ -73,6 +73,10 @@ test('timeouts default to no increase; configured ceiling is inclusive', () => {
   blocked('timeout', patch(opts('101'), opts('100')));
   blocked('timeout', patch(opts('1_000'), opts('10'), path, { maxTimeoutMs: 999 }));
   blocked('timeout-unresolved', patch(opts('dynamic'), opts('10')));
+  for (const invalid of ['1__0', '1_', '1_.0', '1._0', '1.0_', '1e1_0']) {
+    blocked('timeout-unresolved', patch(opts(invalid), opts('10')));
+  }
+  assert.ok(patch(opts('1_0.0_1e-1'), opts('10')).ok);
   assert.ok(patch(opts('10'), opts('100')).ok);
   assert.ok(patch(opts('100'), opts('10'), path, { maxTimeoutMs: 100 }).ok);
 });

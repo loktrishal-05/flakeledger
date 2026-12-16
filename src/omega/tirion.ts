@@ -1,4 +1,6 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { resolveExecutable } from '../exec-path.ts';
+import { killTree } from '../kill-tree.ts';
 import { CommandSubagentRunner } from '@future-agi/omega-core/subagents';
 import type { Sandbox } from '@future-agi/omega-core';
 
@@ -24,7 +26,7 @@ function spawnIsolated(command: string, args: readonly string[], cwd: string | u
       saved[key] = value;
       delete process.env[key];
     }
-    return spawn(command, args, { cwd, env: environment(), windowsHide: true, detached: !windows,
+    return spawn(resolveExecutable(command), args, { cwd, env: environment(), windowsHide: true, detached: !windows,
       stdio: ['ignore', 'pipe', 'ignore'] });
   } finally {
     Object.assign(process.env, saved);
@@ -45,7 +47,6 @@ const sandbox: Sandbox = {
         resolve({ exitCode: 130, cancelled: true, timedOut: false, stdout: '', stderr: '' });
         return;
       }
-      const windows = process.platform === 'win32';
       const child = spawnIsolated(command, args ?? [], cwd);
       let stdout = '';
       child.stdout.setEncoding('utf8').on('data', chunk => { stdout = (stdout + chunk).slice(-1024 * 1024); });
@@ -53,13 +54,7 @@ const sandbox: Sandbox = {
       function stop(reason: 'timeout' | 'cancel') {
         if (stopped || !child.pid) return;
         stopped = reason;
-        if (windows) {
-          const killer = spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)],
-            { windowsHide: true, timeout: 3000, stdio: 'ignore' });
-          if (killer.status !== 0) child.kill('SIGKILL');
-        } else {
-          try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
-        }
+        killTree(child, 3000);
         child.stdout.destroy();
       }
       const cancel = () => stop('cancel');

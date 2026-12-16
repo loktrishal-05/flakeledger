@@ -130,11 +130,11 @@ function scripts(text: string | undefined) {
 function timeouts(text: string) {
   const constants = new Map<string, number>();
   // Do not treat a line break before an operator as the end of a numeric initializer.
-  const declarations = /\bconst\s+([\w$]+)\s*(?::\s*number\s*)?=\s*([^;\n]+)(?=;|$|\n(?!\s*[+*/%.?&|^<>=-]))/g;
+  const declarations = /\bconst\s+([\w$]+)\s*(?::\s*number\s*)?=\s*(?=\S)([^;\n]+)(?=;|$|\n(?!\s*[+*/%.?&|^<>=-]))/g;
   for (const [, name, value] of text.matchAll(declarations)) {
     constants.set(name!, constants.has(name!) ? NaN : numericLiteral(value!.trim()));
   }
-  const options = text.matchAll(/[{,]\s*(timeout(?:Ms)?)\s*(?::\s*([^,}]+)|(?=[,}]))/g);
+  const options = text.matchAll(/[{,]\s*(timeout(?:Ms)?)\s*(?::([^,}]+)|(?=[,}]))/g);
   return Array.from(options, match => {
     const value = (match[2] ?? match[1]!).trim();
     return constants.get(value) ?? numericLiteral(value);
@@ -142,7 +142,7 @@ function timeouts(text: string) {
 }
 
 function numericLiteral(value: string) {
-  if (!/^\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:e[+-]?\d+)?$/i.test(value)) return NaN;
+  if (!/^\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d+)?$/i.test(value) || /_(?!\d)/.test(value)) return NaN;
   return Number(value.replaceAll('_', ''));
 }
 

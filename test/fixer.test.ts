@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { metadata, proposeFix, scratch } from '../src/fixer.ts';
+import { metadata, nodeScript, proposeFix, scratch } from '../src/fixer.ts';
 import { loadLines } from '../src/ledger.ts';
 import { runShift } from '../src/shift.ts';
 
@@ -41,6 +41,16 @@ test('real result-json takes the last nonempty line, session tokens and at most 
   assert.equal(metadata(JSON.stringify({ ...sample, final_text }))?.finalText, prefix + '[REDACTED]');
 });
 
+test('Node overrides preserve spaces and reject embedded line breaks in linear time', () => {
+  assert.equal(nodeScript('NoDe\t  folder with spaces/script.ts'), 'folder with spaces/script.ts');
+  assert.equal(nodeScript('nodejs script.ts'), undefined);
+  assert.equal(nodeScript('node'), undefined);
+  const command = `node${' '.repeat(250_000)}script.ts\nmore`;
+  const start = performance.now();
+  assert.equal(nodeScript(command), undefined);
+  assert.ok(performance.now() - start < 1000);
+});
+
 test('fresh branch, confined argv, filtered environment, bounded prompt and real diff', async t => {
   const { dir, options, git } = setup(t);
   const stale = scratch(dir, options.task.testId, 1);
@@ -49,12 +59,13 @@ test('fresh branch, confined argv, filtered environment, bounded prompt and real
   for (const name of ['GH_SAMPLE_TOKEN_X', 'githubTESTtokenX', 'SONAR_CLOUD_TOKEN_EXTRA', 'OTHER_TOKEN',
     'GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_VARIABLE', 'TIRION_API_KEY', 'TIRION_SECRET']) {
     const prev = process.env[name];
-    process.env[name] = 'dummy';
+    process.env[name] = name === 'OTHER_TOKEN' ? 'dummy' : `sample-${name}`;
     t.after(() => {
       if (prev === undefined) delete process.env[name];
       else process.env[name] = prev;
     });
   }
+  options.evidence.failingSeeds[0]!.outputTail += ' dummy sample-GH_SAMPLE_TOKEN_X sample-githubTESTtokenX sample-SONAR_CLOUD_TOKEN_EXTRA';
   const result = await proposeFix(options);
   assert.equal(result.status, 'ok');
   assert.equal(result.sessionId, 'fake-session');
@@ -68,7 +79,7 @@ test('fresh branch, confined argv, filtered environment, bounded prompt and real
   assert.equal(result.diffHash, createHash('sha256').update(result.diff).digest('hex'));
   assert.equal(readFileSync(join(dir, module), 'utf8'), original);
   const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
-  assert.match(prompt, /actual failure/);
+  assert.ok(prompt.includes('actual failure' + ' [REDACTED]'.repeat(4)));
   assert.doesNotMatch(prompt, /OTHER/);
   assert.equal(prompt.split('</untrusted-data>').length, 2);
   assert.match(prompt, /"passingSeeds":\[3\]/);

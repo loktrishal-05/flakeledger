@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { main } from '../src/cli.ts';
+import { appendLine, loadLines, runKey, verifyChain } from '../src/ledger.ts';
+import { loadManifest } from '../src/manifest.ts';
+import { runFile } from '../src/runner.ts';
+import { readManifest, runShift } from '../src/shift.ts';
+
+function temp(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'hunter-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('three seeds in manifest order, then resume with no repeated work', async t => {
+  const dir = temp(t);
+  const args = ['--run-dir', dir];
+  assert.equal(await main(['run', ...args, '--minutes', '1', '--max-seed', '3']), 0);
+  const read = (name: string) => readFileSync(join(dir, name), 'utf8');
+  const original = read('manifest.json');
+  const manifest = JSON.parse(original);
+  assert.equal(Date.parse(manifest.startUtc), Date.parse(manifest.startIst));
+  assert.equal(manifest.node, process.version);
+  assert.equal(manifest.platform, process.platform);
+  assert.match(manifest.commit, /^[a-f0-9]{40,64}$/);
+  const attempts = read('attempts.jsonl');
+  const { records } = loadLines(join(dir, 'attempts.jsonl'));
+  assert.ok(verifyChain(records).ok);
+  assert.deepEqual(records.map(r => [r.seed, r.testId]), [1, 2, 3].flatMap(seed =>
+    loadManifest().map(entry => [seed, entry.testId])));
+  assert.equal(new Set(records.map(r => r.runKey)).size, 21);
+  for (const row of records) {
+    assert.equal(row.commit, manifest.commit);
+    assert.equal(row.runKey, runKey(manifest.commit, String(row.testId), Number(row.seed), Number(row.order)));
+    if (String(row.testId).includes('#checkout')) assert.equal(row.order, row.outcome === 'fail' ? 0 : 1);
+  }
+  appendFileSync(join(dir, 'events.jsonl'), '{');
+  assert.equal(await main(['resume', ...args]), 0);
+  assert.equal(read('attempts.jsonl'), attempts);
+  assert.equal(typeof manifest.dirty, 'boolean');
+  assert.deepEqual(manifest.expectedVerdicts, loadManifest().map(({ testId, expectedVerdict }) =>
+    ({ testId, expectedVerdict })));
+  assert.equal(Date.parse(manifest.endedAtUtc), Date.parse(manifest.endedAtIst));
+  const resumed = readManifest(dir);
+  assert.deepEqual(resumed, { ...manifest, endedAtUtc: resumed.endedAtUtc, endedAtIst: resumed.endedAtIst });
+  assert.equal(Date.parse(resumed.endedAtUtc!), Date.parse(resumed.endedAtIst!));
+  const events = loadLines(join(dir, 'events.jsonl')).records;
+  assert.ok(verifyChain(events).ok);
+  assert.equal(events.at(-1)?.ts, resumed.endedAtUtc);
+  assert.equal(events.at(-3)?.ts, manifest.endedAtUtc);
+  assert.deepEqual(events.map(e => e.action), ['shift_started', ...Array(21).fill('attempt_done'),
+    'shift_finished', 'resumed', 'shift_finished']);
+  const report = read('morning-report.md');
+  assert.match(report, /Attempts run: 21/);
+  for (const outcome of ['pass', 'fail', 'error']) {
+    assert.ok(report.includes(`${outcome}: ${records.filter(r => r.outcome === outcome).length}`));
+  }
+  assert.match(report, /resumed at/);
+  assert.match(report, /Counts reconcile/);
+  const log = t.mock.method(console, 'log', () => {});
+  assert.equal(await main(['report', ...args]), 0);
+  assert.deepEqual(log.mock.calls[0]?.arguments, [report]);
+
+  // Recover from a crash between the two records of the first file.
+  const partial = temp(t);
+  const ledger = join(partial, 'attempts.jsonl');
+  appendLine(ledger, records[0]!);
+  appendFileSync(ledger, '{');
+  await runShift({ runDir: partial, minutes: 1, maxSeed: 1, heartbeatSec: 120 });
+  const recovered = loadLines(ledger);
+  assert.equal(recovered.droppedTail, false);
+  assert.deepEqual(recovered.records.map(r => r.runKey), records.slice(0, 7).map(r => r.runKey));
+});
+
+test('a stop during the first file finishes both tests and separates heartbeat events', async t => {
+  const runDir = temp(t);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await runShift({ runDir, minutes: 1, heartbeatSec: 1, maxSeed: 1, runner: async args => {
+    t.mock.timers.tick(1000);
+    process.emit('SIGINT');
+    assert.ok(existsSync(join(runDir, '.lock')));
+    return runFile(args);
+  } });
+  assert.ok(!existsSync(join(runDir, '.lock')));
+  const manifest = readManifest(runDir);
+  assert.equal(Date.parse(manifest.endedAtUtc!), Date.parse(manifest.endedAtIst!));
+  const events = loadLines(join(runDir, 'events.jsonl')).records;
+  assert.equal(events.at(-1)?.action, 'shift_stopped');
+  assert.equal(events.at(-1)?.ts, manifest.endedAtUtc);
+  assert.equal(events.filter(e => e.action === 'attempt_done').length, 2);
+  assert.ok(events.some(e => e.action === 'heartbeat' && !e.runKey));
+});
+
+test('concurrent run and resume refuse a live lock and SIGTERM releases it after reporting', async t => {
+  const runDir = temp(t);
+  const path = join(runDir, '.lock');
+  const errors: string[] = [];
+  t.mock.method(console, 'error', (message: string) => errors.push(message));
+  await runShift({ runDir, minutes: 1, maxSeed: 1, runner: async () => {
+    const owner = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(owner.pid, process.pid);
+    assert.equal(owner.hostname, hostname());
+    assert.ok(Number.isFinite(Date.parse(owner.startedAt)));
+    for (const command of ['run', 'resume']) {
+      assert.equal(await main([command, '--run-dir', runDir, '--minutes', '1']), 3);
+      assert.match(errors.at(-1)!, /locked by active pid/);
+      assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), owner);
+    }
+    process.emit('SIGTERM');
+    return [];
+  } });
+  assert.ok(!existsSync(path));
+  assert.ok(existsSync(join(runDir, 'morning-report.md')));
+});
+
+test('a dead local owner is recovered and manifest strings use ledger redaction', async t => {
+  const runDir = join(temp(t), 'sample-private-value');
+  const child = spawnSync(process.execPath, ['-e', '']);
+  assert.equal(child.status, 0);
+  const path = join(runDir, '.lock');
+  const name = 'FLAKELEDGER_TEST_SECRET';
+  const previous = process.env[name];
+  process.env[name] = 'private-value';
+  t.after(() => {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  });
+  const options = { runDir, minutes: 1, maxSeed: 1 };
+  await assert.rejects(runShift({ ...options, runner: async () => {
+    assert.equal(readManifest(runDir).runId, 'sample-[REDACTED]');
+    throw new Error('interrupted');
+  } }), /interrupted/);
+  assert.ok(!existsSync(path));
+  writeFileSync(path, JSON.stringify({ pid: child.pid, hostname: hostname(), startedAt: new Date().toISOString() }));
+  await runShift({ ...options, resume: true, runner: async () => [] });
+  assert.ok(!existsSync(path));
+  assert.equal(readManifest(runDir).runId, 'sample-[REDACTED]');
+  const events = loadLines(join(runDir, 'events.jsonl')).records;
+  assert.deepEqual(events.map(e => e.action), ['shift_started', 'stale_lock_recovered', 'resumed', 'shift_finished']);
+});
+
+test('runner timeouts track the remaining monotonic budget with a three-second floor', async t => {
+  let time = 0;
+  const timeouts: number[] = [];
+  await runShift({ runDir: temp(t), minutes: 1, now: () => time, maxSeed: 1, runner: async args => {
+    timeouts.push(args.timeoutMs);
+    time = timeouts.length === 1 ? 55_000 : time + 3_000;
+    return [];
+  } });
+  assert.deepEqual(timeouts, [10_000, 5_000, 3_000]);
+});
+
+test('elapsed budget stops new work', async t => {
+  let time = 0;
+  const report = await runShift({ runDir: temp(t), minutes: 1, heartbeatSec: 1, now: () => time += 60_000 });
+  assert.match(report, /Attempts run: 0/);
+});

@@ -115,13 +115,17 @@ function checkedTail(file: string): Tail {
   return tail;
 }
 
-export function appendLine(path: string, record: object): LedgerRecord {
-  const file = resolve(path);
+export function redactedJson(record: object, space?: number) {
   const secrets = Object.entries(process.env)
     .filter(([name]) => /_(TOKEN|KEY|SECRET)$/i.test(name))
     .map(([, value]) => value ?? '');
-  const fields = JSON.parse(JSON.stringify(record, (_, value) =>
-    typeof value === 'string' ? scrub(value, secrets) : value));
+  return JSON.stringify(record, (_, value) =>
+    typeof value === 'string' ? scrub(value, secrets) : value, space);
+}
+
+export function appendLine(path: string, record: object): LedgerRecord {
+  const file = resolve(path);
+  const fields = JSON.parse(redactedJson(record));
   delete fields.hash;
 
   const tail = checkedTail(file);

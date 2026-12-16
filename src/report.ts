@@ -1,0 +1,100 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { classify } from './classify.ts';
+import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
+
+function timeline(runDir: string) {
+  const events = readLedger(runDir, 'events');
+  const recoveries: string[] = [];
+  let activeMs = 0;
+  let active = false;
+  let last: number | undefined;
+  for (const { action, ts } of events) {
+    const time = Date.parse(String(ts));
+    // After a crash the last event is the end of observable activity. Don't
+    // attribute the unobserved gap before the next resume to active time.
+    if (action === 'stale_lock_recovered') {
+      recoveries.push(`- stale lock recovered at ${ts}`);
+      continue; // Preserve the previous activity boundary for the resume gap.
+    }
+    if (action === 'resumed') {
+      const gap = last === undefined ? 'unknown' : `${time - last} ms`;
+      recoveries.push(`- resumed at ${ts} (gap since previous event: ${gap})`);
+    } else if (active && last !== undefined) activeMs += time - last;
+    if (action === 'shift_started' || action === 'resumed') active = true;
+    if (action === 'shift_finished' || action === 'shift_stopped') active = false;
+    last = time;
+  }
+  const start = events[0]?.ts;
+  const end = events.at(-1)?.ts;
+  const window = typeof start === 'string' && typeof end === 'string'
+    ? `UTC: ${start} to ${end}  \nIST: ${ist(start)} to ${ist(end)}  \nActive time: ${activeMs} ms`
+    : 'Window and active time unavailable (no events).';
+  const work = events.filter(row => row.action === 'attempt_done');
+  const heartbeats = events.filter(row => row.action === 'heartbeat').length;
+  return { window, work, heartbeats, recoveries, lastHash: events.at(-1)?.hash };
+}
+
+export function buildReport(runDir: string): string {
+  const rows = readAttempts(runDir);
+  const unique = new Map(rows.map(row => [row.runKey, row]));
+  const results = classify([...unique.values()]);
+  const totals = { pass: 0, fail: 0, error: 0 };
+  const verdicts = new Map<string, number>();
+  const expected = new Map(readManifest(runDir).expectedVerdicts.map(entry => [entry.testId, entry.expectedVerdict]));
+  const discrepancies: string[] = [];
+  const table: string[] = [];
+  for (const result of results) {
+    const { testId, verdict, failRate, failingSeeds, pass, fail, error } = result;
+    totals.pass += pass;
+    totals.fail += fail;
+    totals.error += error;
+    verdicts.set(verdict, (verdicts.get(verdict) ?? 0) + 1);
+    const target = expected.get(testId);
+    if (target !== verdict) discrepancies.push(`- ${testId}: expected ${target ?? 'unlisted'}, observed ${verdict}`);
+    expected.delete(testId);
+    const rate = failRate === null ? 'N/A' : `${(100 * failRate).toFixed(2)}%`;
+    table.push(`| ${testId} | ${verdict} | ${pass} | ${fail} | ${error} | ${failingSeeds.join(', ') || '—'} | ${rate} |`);
+  }
+  for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
+  const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
+    `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
+  const { window, work, heartbeats, recoveries, lastHash } = timeline(runDir);
+
+  const mismatch: string[] = [];
+  const fresh = readAttempts(runDir);
+  const recount = new Map(fresh.map(row => [row.runKey, row]));
+  if (fresh.length !== recount.size) mismatch.push(`${fresh.length - recount.size} duplicate runKeys`);
+  const done = new Set<string>();
+  for (const event of work) {
+    const key = String(event.runKey);
+    if (!recount.has(key)) mismatch.push(`attempt_done without attempt: ${key}`);
+    if (done.has(key)) mismatch.push(`duplicate attempt_done: ${key}`);
+    done.add(key);
+  }
+  for (const key of recount.keys()) {
+    if (!done.has(key)) mismatch.push(`attempt without attempt_done: ${key}`);
+  }
+  if (fresh.at(-1)?.hash !== rows.at(-1)?.hash) mismatch.push('attempts changed during report');
+  if (readLedger(runDir, 'events').at(-1)?.hash !== lastHash) mismatch.push('events changed during report');
+  for (const [outcome, count] of Object.entries(totals)) {
+    const actual = [...recount.values()].filter(row => row.outcome === outcome).length;
+    if (count !== actual) mismatch.push(`${outcome}: reported ${count}, recounted ${actual}`);
+  }
+  const reconciliation = mismatch.length ? `Ledger mismatch: ${mismatch.join('; ')}`
+    : 'Counts reconcile with a fresh recount of the ledger.';
+  const report = [
+    '# Morning report', '', window, '',
+    `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
+    `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, '',
+    '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
+    '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
+    '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
+    '## Comparison with fixture/MANIFEST.json', '', discrepancies.join('\n') || 'MATCH', '',
+    '## Errors', '', errors.join('\n') || 'None.', '',
+    '## Recovery events', '', recoveries.join('\n') || 'None.', '',
+    '## Pending approvals', '', 'None.', '', reconciliation, '',
+  ].join('\n');
+  writeFileSync(join(runDir, 'morning-report.md'), report);
+  return report;
+}

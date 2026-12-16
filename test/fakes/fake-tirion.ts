@@ -27,6 +27,11 @@ if (mode === 'hang') {
 } else if (mode === 'retry' && !existsSync(marker)) {
   writeFileSync(marker, '75');
   process.exitCode = 75;
+} else if (mode === 'repair-random') {
+  const file = data.allowedFiles[1];
+  assert.equal(file, 'fixture/flaky/random.ts');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('shuffled(titles.filter(title => title.includes(query)), random)',
+    'titles.filter(title => title.includes(query))'));
 } else if (mode === 'guards') {
   const patches = ['test.skip("disabled", () => {});', 'test("other", { retries: 2 }, () => {});', 'test.only("exclusive", () => {});'];
   const attempt = Number(prompt.match(/attempt (\d)/)?.[1]);

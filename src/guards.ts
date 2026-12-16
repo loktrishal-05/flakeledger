@@ -113,6 +113,10 @@ function code(text: string) {
   });
 }
 
+export function testInventory(source: string) {
+  return inventory(code(source));
+}
+
 function inventory(text: string) {
   return {
     tests: text.match(/\b(?:test|it)\s*\(/g)?.length ?? 0,

@@ -20,6 +20,7 @@ interface ShiftOptions {
   runDir: string;
   resume?: boolean;
   noFix?: boolean;
+  publish?: boolean;
   repoDir?: string;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
@@ -44,7 +45,7 @@ export async function runShift(options: ShiftOptions) {
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {
-    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl'].some(file => existsSync(join(runDir, file)))) {
+    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl', 'effects.jsonl', 'receipts.jsonl'].some(file => existsSync(join(runDir, file)))) {
       throw new RangeError('Run directory already contains run data; use resume');
     }
     return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart, chaos);
@@ -162,7 +163,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     recordRecovery(false);
   }
   try {
-    const slice = { runDir, model: options.model ?? 'echo', event,
+    const slice = { runDir, publish: options.publish, chaos, model: options.model ?? 'echo', event,
       fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
         signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };

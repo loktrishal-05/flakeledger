@@ -46,13 +46,16 @@ function timeline(runDir: string) {
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
   const summary = events.findLast(row => row.action === 'report_summary' ||
     row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
-  const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)));
+  const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing', 'verification_finished', 'publication_finished', 'publication_failed'].includes(String(e.action)));
   const fixes = [...Map.groupBy(repairs, e => e.testId)].map(([id, records]) => {
     const last = records.at(-1)!;
     const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
       `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
     return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
-      ...attempts, ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
+      ...attempts, ...records.filter(e => e.action === 'verification_finished').map(e =>
+        `  - Verification ${e.attempt}: ${e.verdict}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}`),
+      ...(last.receiptId ? [`  - Receipt: ${last.receiptId}${last.url ? `; draft: ${last.url}` : ''}`] : []),
+      ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
   });
   return { window, work, fixes, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }

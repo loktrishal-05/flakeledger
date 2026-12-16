@@ -1,0 +1,111 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { chaosHook } from '../chaos.ts';
+import { classify } from '../classify.ts';
+import { git } from '../fixer.ts';
+import type { LedgerRecord } from '../ledger.ts';
+import { publish } from '../publisher.ts';
+import { buildReceipt } from '../receipt.ts';
+import { readAttempts, readLedger, readManifest } from '../run-data.ts';
+import { verify, type Verified } from '../verifier.ts';
+import { verifierTarget } from './crew.ts';
+import { fixBatch, latest, repairTask, type FixControls } from './fix-batch.ts';
+
+interface Batch {
+  runDir: string;
+  fixer: FixControls;
+  event(action: string, fields: object): void;
+  publish?: boolean;
+  chaos?: ReturnType<typeof chaosHook>;
+}
+
+async function check(batch: Batch, fix: LedgerRecord, seeds: ReturnType<typeof classify>[number], maxSeed: number) {
+  const { runDir, fixer, event } = batch;
+  const { repoDir } = fixer;
+  const { testId } = seeds;
+  const attempt = Number(fix.attempt);
+  const diffHash = String(fix.diffHash);
+  const fields = { role: 'verifier', testId, attempt, diffHash };
+  const { commit, runId } = readManifest(runDir);
+  const task = repairTask(testId, commit);
+  const history = readLedger(runDir, 'events').filter(e => e.action === 'verification_sample' && e.testId === testId &&
+    e.diffHash === diffHash && e.attempt === attempt && e.commit === commit) as unknown as Parameters<typeof verify>[0]['history'];
+  try {
+    if (!/^[a-f0-9]{64}$/.test(diffHash)) throw new Error('Invalid candidate hash');
+    const diff = readFileSync(join(repoDir, '.flakeledger', 'candidates', `${diffHash}.patch`), 'utf8');
+    return await verify({ repoDir, runId, history, task, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
+      remainingMs: () => fixer.signal.aborted ? 0 : fixer.remainingMs(),
+      onSample: (stage, sample) => event('verification_sample', { ...fields, commit, stage, sample }),
+      onGuardOk: () => { if (!history?.length) event('guard_checked', { ...fields, state: 'GUARD_OK' }); } });
+  } catch {
+    return { verdict: 'ERROR', change: undefined, evidence: undefined } as const;
+  }
+}
+
+function finish(batch: Batch, history: LedgerRecord[], fix: LedgerRecord, result: Awaited<ReturnType<typeof check>>) {
+  const { verdict } = result;
+  const { testId, diffHash } = fix;
+  const attempt = Number(fix.attempt);
+  const guardRule = result.change?.guards.rulesHit.join(', ') || undefined;
+  const failed = result.evidence?.replay.at(-1);
+  const replayTail = verdict === 'REPLAY_FAILED' ? `Seed ${failed?.seed}: ${failed?.outputTail}` : undefined;
+  const retryable = verdict === 'REJECTED_BY_GUARD' || verdict === 'REPLAY_FAILED';
+  const repeated = history.some(e => e.action === 'verification_finished' && e.testId === testId &&
+    (guardRule ? e.guardRule === guardRule : e.replayTail === replayTail || e.diffHash === diffHash));
+  const retry = retryable && !repeated && verifierTarget(true, attempt) === 'fixer';
+  const state = retryable && !retry ? 'NEEDS_REVIEW' : verdict;
+  batch.event('verification_finished', { role: 'verifier', testId, diffHash, attempt, result, verdict, state, guardRule, replayTail });
+  return retry;
+}
+
+async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
+  const { runDir, fixer: { repoDir }, event } = batch;
+  const { runId, commit } = readManifest(runDir);
+  const task = repairTask(String(fix.testId), commit);
+  const receipt = buildReceipt(runId, task, fix, result);
+  const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId };
+  if ((await git(repoDir, 'rev-parse', 'HEAD')).trim() !== commit) {
+    event('publication_finished', { ...fields, state: 'STALE' });
+    return;
+  }
+  try {
+    const url = await publish({ runDir, repoDir, receipt, publish: batch.publish, chaos: batch.chaos });
+    event('publication_finished', { ...fields, state: url ? 'SONAR_PENDING' : 'NEEDS_REVIEW', url });
+  } catch {
+    // Never serialize subprocess exceptions: they can contain credentials or the whole PR body.
+    event('publication_failed', { ...fields, state: 'WAITING_EXTERNAL' });
+    throw new Error('Publication incomplete; resume to reconcile');
+  }
+}
+
+export async function verifyBatch(batch: Batch) {
+  const { runDir, event, fixer } = batch;
+  const rows = [...new Map(readAttempts(runDir).map(row => [row.runKey, row])).values()];
+  const maxSeed = rows.reduce((max, row) => Math.max(max, row.seed), 0);
+  const verdicts: string[] = [];
+  for (const seeds of classify(rows)) {
+    if (seeds.verdict !== 'intermittent') continue;
+    const id = seeds.testId;
+    for (let round = 0; round < 3 && !fixer.signal.aborted; round++) {
+      const history = readLedger(runDir, 'events');
+      const last = latest(history).get(id);
+      if (!last) break;
+      if (last.state === 'REPLAY_OK') {
+        const done = history.some(e => e.action === 'publication_finished' && e.testId === id && (!batch.publish || e.url));
+        if (!done) await deliver(batch, latest(history, false).get(id)!, last.result as Verified);
+        break;
+      }
+      if (last.state === 'PATCHED') {
+        const result = await check(batch, last, seeds, maxSeed);
+        verdicts.push(result.verdict);
+        const retry = finish(batch, history, last, result);
+        if (result.verdict === 'REPLAY_OK') await deliver(batch, last, result);
+        if (!retry) break;
+      } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state))) break;
+      const next = await fixBatch(runDir, event, fixer, id);
+      if (!next.candidates.length) break;
+      event('handoff', { role: 'fixer', from: 'fixer', to: 'verifier', testId: id });
+    }
+  }
+  return { verdicts };
+}

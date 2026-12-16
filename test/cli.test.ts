@@ -83,6 +83,8 @@ test('unknown commands and argument errors scrub and bound stderr', async t => {
 test('invalid shift options fail before starting work', async t => {
   t.mock.method(console, 'error', () => {});
   assert.equal(await main(['run']), 2);
+  assert.equal(await main(['run', '--run-dir', '../outside', '--minutes', '1']), 2);
+  assert.equal(await main(['run', '--run-dir', 'invalid', '--publish', '--no-publish']), 2);
   assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '-1']), 2);
   assert.equal(await main(['report', '--run-dir', 'invalid', '--max-seed', '1']), 2);
   assert.equal(await main(['resume', '--unknown']), 2);

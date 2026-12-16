@@ -26,13 +26,14 @@ function interrupted(attempt: number) {
 }
 
 function rejection(result: FixAttempt, allowed: string[]) {
-  if (result.changedFiles.some(file => !allowed.includes(file))) return 'outside-allowed-files';
-  if (redactedJson({ diff: result.diff }) !== JSON.stringify({ diff: result.diff })) return 'sensitive-diff';
-  return checkPatch(result).violations[0]?.rule;
+  if (result.changedFiles.some(file => !allowed.includes(file))) return ['outside-allowed-files'];
+  if (redactedJson({ diff: result.diff }) !== JSON.stringify({ diff: result.diff })) return ['sensitive-diff'];
+  return [...new Set(checkPatch(result).violations.map(v => v.rule))];
 }
 
-function latest(history: LedgerRecord[]) {
-  return new Map(history.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)))
+export function latest(history: LedgerRecord[], includeVerification = true) {
+  return new Map(history.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)) ||
+    (includeVerification && e.action === 'verification_finished'))
     .map(e => [String(e.testId), e]));
 }
 
@@ -40,7 +41,7 @@ export const fixerBudgetSec = 300;
 export const minimumFixSec = 60;
 
 function eligible(last?: LedgerRecord) {
-  return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state)));
+  return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'REPLAY_FAILED', 'INTERRUPTED', 'RETRY'].includes(String(last.state)));
 }
 
 export function awaitingFix(runDir: string) {
@@ -80,7 +81,7 @@ function validCandidate(repoDir: string, hash: unknown) {
 // Reconcile even if the saved Omega checkpoint is already past the Fixer node.
 export async function recoverFixes(runDir: string, repoDir: string, history: LedgerRecord[], event: Event) {
   const valid = new Set<string>();
-  for (const [testId, last] of latest(history)) {
+  for (const [testId, last] of latest(history, false)) {
     const attempt = Number(last.attempt);
     const fields = { testId, role: 'fixer', attempt };
     if (last.action === 'fix_started') {
@@ -95,26 +96,30 @@ export async function recoverFixes(runDir: string, repoDir: string, history: Led
   return valid;
 }
 
-export async function fixBatch(runDir: string, event: Event, controls: FixControls) {
+export function repairTask(testId: string, baseCommit: string) {
+  const entry = loadManifest().find(item => item.testId === testId);
+  if (!entry) throw new Error('Unknown fixture for repair');
+  const file = testId.split('#')[0]!;
+  const module = file.startsWith('fixture/stable/') ? 'fixture/stable/shipping.ts' : file.replace('.test.ts', '.ts');
+  return { testId, file, module, hypothesis: entry.class, baseCommit };
+}
+
+export async function fixBatch(runDir: string, event: Event, controls: FixControls, only?: string) {
   const { repoDir, signal, remainingMs, onReady } = controls;
   const rows = [...new Map(readAttempts(runDir).map(row => [row.runKey, row])).values()];
   const history = latest(readLedger(runDir, 'events'));
-  const inventory = loadManifest();
   const candidates: string[] = [];
   for (const { testId, verdict, passingSeeds } of classify(rows)) {
-    if (verdict !== 'intermittent') continue;
+    if (verdict !== 'intermittent' || (only && only !== testId)) continue;
     const last = history.get(testId);
     if (last?.state === 'PATCHED') candidates.push(String(last.diffHash));
     if (!eligible(last)) continue;
-    const entry = inventory.find(item => item.testId === testId);
-    if (!entry) throw new Error('Unknown fixture for repair');
-    const file = testId.split('#')[0]!;
-    const module = file.startsWith('fixture/stable/') ? 'fixture/stable/shipping.ts' : file.replace('.test.ts', '.ts');
-    const task = { testId, file, module, hypothesis: entry.class, baseCommit: rows[0]!.commit };
+    const task = repairTask(testId, rows[0]!.commit);
+    const { file, module } = task;
     const failingSeeds = rows.filter(row => row.testId === testId && row.outcome === 'fail')
       .map(({ seed, outputTail }) => ({ seed, outputTail }));
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
-    let failure = String(last?.status ?? last?.state);
+    let failure = String(last?.replayTail ?? last?.status ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
       if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
       if (attempt > 1 && !guardRule) {
@@ -130,7 +135,8 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
       const runId = resolve(runDir);
       const { branch } = scratch(repoDir, testId, attempt, runId);
       const fields = { role: 'fixer', testId, attempt, branch };
-      if (guardRule) event('handoff', { ...fields, role: 'verifier', from: 'verifier', to: 'fixer', guardRule });
+      if (guardRule || last?.replayTail) event('handoff', { ...fields, role: 'verifier', from: 'verifier', to: 'fixer', guardRule, replayTail: last?.replayTail });
+      const started = performance.now();
       event('fix_started', { ...fields, state: 'PATCHING', timeoutSec });
       let invocation: Invocation | undefined;
       let result: FixAttempt;
@@ -144,7 +150,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         break;
       }
       const { exitCode, status, diffHash } = result;
-      const details = { ...fields, ...unknownSession, ...invocation, status, diffHash };
+      const details = { ...fields, ...unknownSession, ...invocation, status, diffHash, durationMs: Math.round(performance.now() - started) };
       if (signal.aborted) {
         event('fix_finished', { ...details, ...interrupted(attempt) });
         break;
@@ -159,7 +165,8 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         event('fix_finished', { ...details, state: 'ERROR' });
         break;
       }
-      const rule = rejection(result, [file, module]);
+      const rulesHit = rejection(result, [file, module]);
+      const rule = rulesHit[0];
       if (!rule) {
         const dir = join(repoDir, '.flakeledger', 'candidates');
         saveCandidate(dir, diffHash, result.diff);
@@ -169,7 +176,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
       }
       event('handoff', { ...fields, from: 'fixer', to: 'verifier', diffHash });
       const retry = verifierTarget(true, attempt) === 'fixer' && guardRule !== rule;
-      event('fix_finished', { ...details, role: 'verifier', guardRule: rule,
+      event('fix_finished', { ...details, role: 'verifier', verdict: 'REJECTED_BY_GUARD', rulesHit, guardRule: rule,
         state: retry ? 'REJECTED_BY_GUARD' : 'NEEDS_REVIEW' });
       if (!retry) break;
       guardRule = rule;

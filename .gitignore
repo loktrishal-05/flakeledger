@@ -1,0 +1,31 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# local agent and checkpoint state
+.flakeledger/
+.omega/
+.scannerwork/
+.sonar/
+
+# scratch logs and media. runs/ is NOT ignored: the run log is a submission requirement
+npm-debug.log*
+tmp/
+*.mp4
+*.mov
+*.zip
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

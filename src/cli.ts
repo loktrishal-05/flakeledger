@@ -1,18 +1,54 @@
+import { parseArgs } from 'node:util';
+import { buildReport } from './report.ts';
+import { readManifest, runShift } from './shift.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
-Use either flag on its own.
+  run --run-dir runs/<id> --minutes N [--max-seed N]
+  resume --run-dir runs/<id> [--minutes N] [--max-seed N]
+  report --run-dir runs/<id>
+Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 
 Planned commands (not yet implemented):
-  run, resume, report, chaos, redteam, doctor, verify-run`;
+  chaos, redteam, doctor, verify-run`;
 
-export function main(argv: readonly string[]): number {
+async function execute(command: string, args: string[]) {
+  try {
+    const { values } = parseArgs({ args, options: {
+      'run-dir': { type: 'string' }, minutes: { type: 'string' }, 'max-seed': { type: 'string' },
+    } });
+    const runDir = values['run-dir'];
+    if (!runDir) throw new RangeError('Missing --run-dir');
+    if (command === 'report') {
+      if (values.minutes !== undefined || values['max-seed'] !== undefined) {
+        throw new RangeError('report accepts only --run-dir');
+      }
+      readManifest(runDir);
+      console.log(buildReport(runDir));
+    } else {
+      const defaults = command === 'resume' ? readManifest(runDir).config : undefined;
+      const minutes = Number(values.minutes ?? defaults?.minutes);
+      const maxSeed = values['max-seed'] === undefined ? defaults?.maxSeed : Number(values['max-seed']);
+      await runShift({ runDir, minutes, maxSeed, heartbeatSec: defaults?.heartbeatSec ?? 120 });
+    }
+    return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return error instanceof RangeError || error instanceof TypeError ? 2 : 1;
+  }
+}
+
+export function main(argv: readonly string[]): number | Promise<number> {
   const [command = '--help'] = argv;
   if (argv.length > 1 && (command === '--help' || command === '--version')) {
     console.error(`${command} does not accept extra arguments.`);
     return 2;
   }
   switch (command) {
+    case 'run':
+    case 'resume':
+    case 'report':
+      return execute(command, argv.slice(1));
     case '--version':
       console.log(pkg.version);
       return 0;

@@ -10,7 +10,7 @@ test('--version prints the package version', (t) => {
   assert.deepEqual(log.mock.calls.map((call) => call.arguments), [[pkg.version]]);
 });
 
-test('--help and no arguments identify all commands as planned', (t) => {
+test('--help and no arguments distinguish implemented and planned commands', (t) => {
   const output: string[] = [];
   t.mock.method(console, 'log', (text: string) => output.push(text));
   assert.equal(main(['--help']), 0);
@@ -18,7 +18,8 @@ test('--help and no arguments identify all commands as planned', (t) => {
   const [help] = output;
   assert.ok(help);
   assert.deepEqual(output, [help, help]);
-  assert.match(help, /not yet implemented/);
+  assert.match(help, /run --run-dir runs\/<id> --minutes N/);
+  assert.match(help, /not yet implemented\):\n  chaos, redteam, doctor, verify-run/);
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {
     assert.ok(help.split(/[\s,]+/).includes(name), `Missing command: ${name}`);
   }
@@ -60,6 +61,14 @@ test('the executable routes output and returns the CLI exit status', () => {
   assert.equal(unknown.status, 2);
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr, 'Unknown command: bogus. See --help.\n');
+});
+
+test('invalid shift options fail before starting work', async t => {
+  t.mock.method(console, 'error', () => {});
+  assert.equal(await main(['run']), 2);
+  assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '-1']), 2);
+  assert.equal(await main(['report', '--run-dir', 'invalid', '--max-seed', '1']), 2);
+  assert.equal(await main(['resume', '--unknown']), 2);
 });
 
 test('an unknown command reports an error and returns 2', (t) => {

@@ -11,6 +11,8 @@ import { createCrew, verifierTarget } from '../src/omega/crew.ts';
 import { runFile } from '../src/runner.ts';
 import { readManifest, runShift } from '../src/shift.ts';
 
+process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+
 function temp(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'hunter-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

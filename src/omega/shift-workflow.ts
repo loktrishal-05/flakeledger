@@ -10,6 +10,7 @@ import { diagnostic, type LedgerRecord } from '../ledger.ts';
 import { buildReport, isReporterNote } from '../report.ts';
 import { readAttempts, writeRunJson } from '../run-data.ts';
 import { createCrew, verifierTarget } from './crew.ts';
+import { fixBatch } from './fix-batch.ts';
 
 interface Slice {
   runDir: string;
@@ -109,10 +110,11 @@ export async function runWorkflowSlice(slice: Slice) {
         handoff('hunter', 'fixer');
         return result;
       } })),
-    toolStep('fixer', tool({ name: 'fixer', description: 'Placeholder for patch proposals.', inputSchema: {},
-      execute() {
+    toolStep('fixer', tool({ name: 'fixer', description: 'Propose bounded fixes for intermittent tests.', inputSchema: {},
+      async execute() {
+        const batch = await fixBatch(runDir, (action, fields) => event(action, { slice: input, ...fields }));
         handoff('fixer', 'verifier');
-        return 'not yet implemented';
+        return batch;
       } })),
     toolStep('verifier', tool({ name: 'verifier', description: 'Placeholder for execution checks.', inputSchema: {},
       execute() {

@@ -19,7 +19,7 @@ function node(...args: string[]) {
 
 function withModel(model: string, ...args: string[]) {
   const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL',
-    env: { ...process.env, FLAKELEDGER_MODEL: model } });
+    env: { ...process.env, FLAKELEDGER_MODEL: model, FLAKELEDGER_TIRION: 'node test/fakes/fake-tirion.ts' } });
   assert.equal(result.error, undefined);
   return result;
 }
@@ -148,7 +148,9 @@ test('Omega resumes past input and then past the durable Hunter batch without re
     [['hunter', 'fixer'], ['fixer', 'verifier'], ['verifier', 'reporter']]);
   const { nodes } = checkpoint().state;
   assert.equal(nodes.classify.content.attempts, attempts.length);
-  assert.equal(nodes.fixer.content, 'not yet implemented');
+  const patched = events.filter(e => e.action === 'fix_finished');
+  assert.ok(patched.length > 0 && patched.every(e => e.state === 'PATCHED'));
+  assert.deepEqual(nodes.fixer.content, { candidates: patched.map(e => e.diffHash) });
   assert.equal(nodes.verifier.content, 'not yet implemented');
   assert.equal(nodes.reporter.agentId, 'reporter');
   assert.deepEqual(nodes.reporter.toolResults, []);

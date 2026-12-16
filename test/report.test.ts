@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -10,10 +10,15 @@ import { buildReport } from '../src/report.ts';
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  function attempt(testId: string, seed: number, outcome: string) {
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ expectedVerdicts: loadManifest() }));
+  function attempt(testId: string, seed: number, outcome: string, completed = true) {
     const order = outcome === 'error' ? null : 0;
+    const key = runKey('abc', testId, seed, order);
     appendLine(join(dir, 'attempts.jsonl'), { testId, seed, outcome, commit: 'abc', order,
-      runKey: runKey('abc', testId, seed, order), outputTail: outcome === 'error' ? 'Timeout' : '' });
+      runKey: key, outputTail: outcome === 'error' ? 'Timeout' : '' });
+    if (completed) appendLine(join(dir, 'events.jsonl'), {
+      action: 'attempt_done', ts: new Date(0).toISOString(), runKey: key });
+    return key;
   }
   return { dir, attempt };
 }
@@ -40,6 +45,21 @@ test('frozen verdicts match; active time excludes the recovery gap and errors do
   assert.match(report, /seed 3: Timeout/);
   assert.match(report, /Pending approvals\n\nNone\./);
   assert.ok(report.endsWith('Counts reconcile with a fresh recount of the ledger.\n'));
+});
+
+test('report compares against the saved snapshot and identifies both sides of an event gap', t => {
+  const { dir, attempt } = fixture(t);
+  const testId = loadManifest()[0]!.testId;
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+    expectedVerdicts: [{ testId, expectedVerdict: 'consistently_failing' }],
+  }));
+  const key = attempt(testId, 1, 'fail', false);
+  appendLine(join(dir, 'events.jsonl'), { action: 'attempt_done', ts: new Date().toISOString(), runKey: 'orphan' });
+  const report = buildReport(dir);
+  assert.match(report, /\nMATCH\n/);
+  assert.ok(report.includes(`attempt without attempt_done: ${key}`));
+  assert.match(report, /attempt_done without attempt: orphan/);
+  assert.doesNotMatch(report, /Counts reconcile/);
 });
 
 test('missing tests, error-only evidence and duplicate keys are visible', t => {

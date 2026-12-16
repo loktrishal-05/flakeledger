@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { buildReport } from './report.ts';
-import { readManifest, runShift } from './shift.ts';
+import { RunLockedError } from './run-lock.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
@@ -23,17 +23,18 @@ async function execute(command: string, args: string[]) {
       if (values.minutes !== undefined || values['max-seed'] !== undefined) {
         throw new RangeError('report accepts only --run-dir');
       }
-      readManifest(runDir);
       console.log(buildReport(runDir));
     } else {
-      const defaults = command === 'resume' ? readManifest(runDir).config : undefined;
-      const minutes = Number(values.minutes ?? defaults?.minutes);
-      const maxSeed = values['max-seed'] === undefined ? defaults?.maxSeed : Number(values['max-seed']);
-      await runShift({ runDir, minutes, maxSeed, heartbeatSec: defaults?.heartbeatSec ?? 120 });
+      // Reporting must not require the current fixture inventory or runner.
+      const { runShift } = await import('./shift.ts');
+      const minutes = values.minutes === undefined ? undefined : Number(values.minutes);
+      const maxSeed = values['max-seed'] === undefined ? undefined : Number(values['max-seed']);
+      await runShift({ runDir, minutes, maxSeed, resume: command === 'resume' });
     }
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof RunLockedError) return 3;
     return error instanceof RangeError || error instanceof TypeError ? 2 : 1;
   }
 }

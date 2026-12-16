@@ -1,8 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classify } from './classify.ts';
-import { loadManifest } from './manifest.ts';
-import { ist, readAttempts, readLedger } from './run-data.ts';
+import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
 
 function timeline(runDir: string) {
   const events = readLedger(runDir, 'events');
@@ -14,6 +13,10 @@ function timeline(runDir: string) {
     const time = Date.parse(String(ts));
     // After a crash the last event is the end of observable activity. Don't
     // attribute the unobserved gap before the next resume to active time.
+    if (action === 'stale_lock_recovered') {
+      recoveries.push(`- stale lock recovered at ${ts}`);
+      continue; // Preserve the previous activity boundary for the resume gap.
+    }
     if (action === 'resumed') {
       const gap = last === undefined ? 'unknown' : `${time - last} ms`;
       recoveries.push(`- resumed at ${ts} (gap since previous event: ${gap})`);
@@ -38,7 +41,7 @@ export function buildReport(runDir: string): string {
   const results = classify([...unique.values()]);
   const totals = { pass: 0, fail: 0, error: 0 };
   const verdicts = new Map<string, number>();
-  const expected = new Map(loadManifest().map(entry => [entry.testId, entry.expectedVerdict]));
+  const expected = new Map(readManifest(runDir).expectedVerdicts.map(entry => [entry.testId, entry.expectedVerdict]));
   const discrepancies: string[] = [];
   const table: string[] = [];
   for (const result of results) {
@@ -61,9 +64,17 @@ export function buildReport(runDir: string): string {
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
   const recount = new Map(fresh.map(row => [row.runKey, row]));
-  const missing = work.filter(event => !recount.has(String(event.runKey)));
-  if (missing.length) mismatch.push(`${missing.length} work events without matching attempts`);
   if (fresh.length !== recount.size) mismatch.push(`${fresh.length - recount.size} duplicate runKeys`);
+  const done = new Set<string>();
+  for (const event of work) {
+    const key = String(event.runKey);
+    if (!recount.has(key)) mismatch.push(`attempt_done without attempt: ${key}`);
+    if (done.has(key)) mismatch.push(`duplicate attempt_done: ${key}`);
+    done.add(key);
+  }
+  for (const key of recount.keys()) {
+    if (!done.has(key)) mismatch.push(`attempt without attempt_done: ${key}`);
+  }
   if (fresh.at(-1)?.hash !== rows.at(-1)?.hash) mismatch.push('attempts changed during report');
   if (readLedger(runDir, 'events').at(-1)?.hash !== lastHash) mismatch.push('events changed during report');
   for (const [outcome, count] of Object.entries(totals)) {

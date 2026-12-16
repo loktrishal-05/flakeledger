@@ -1,6 +1,42 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadLines, runKey, verifyChain, type LedgerRecord } from './ledger.ts';
+import { loadLines, redactedJson, runKey, verifyChain, type LedgerRecord } from './ledger.ts';
+import type { ManifestEntry } from './manifest.ts';
 import type { AttemptResult } from './runner.ts';
+
+interface RunManifest {
+  runId: string;
+  commit: string;
+  dirty: boolean;
+  config: { minutes: number; maxSeed?: number; heartbeatSec: number; timeoutMs: number };
+  configHash: string;
+  node: string;
+  platform: string;
+  expectedVerdicts: Pick<ManifestEntry, 'testId' | 'expectedVerdict'>[];
+  startUtc: string;
+  startIst: string;
+  endedAtUtc?: string;
+  endedAtIst?: string;
+}
+
+export function readManifest(runDir: string): RunManifest {
+  const manifest = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8'));
+  if (!Array.isArray(manifest.expectedVerdicts)) throw new Error('Missing expected verdict snapshot');
+  return manifest;
+}
+
+export function writeManifest(runDir: string, manifest: RunManifest) {
+  const path = join(runDir, 'manifest.json');
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  try {
+    // flush requests fsync before closing the file, prior to atomic replacement.
+    writeFileSync(tmp, redactedJson(manifest, 2) + '\n', { flag: 'wx', flush: true });
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
 
 export function ist(utc: string) {
   return new Date(Date.parse(utc) + 330 * 60_000).toISOString().replace('Z', '+05:30');

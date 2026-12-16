@@ -89,19 +89,21 @@ export function loadLines(path: string) {
   return { records, droppedTail };
 }
 
-function recover(file: string): Tail {
+// Writer only: remove a torn suffix even if there is no new work to append.
+export function recoverLedger(file: string) {
+  tails.delete(resolve(file));
   const { records, bytes, droppedTail } = scan(file);
   const result = verifyChain(records);
   if (!result.ok) throw new Error(`Invalid ledger at line ${result.firstBadSeq}: ${result.reason}`);
   if (droppedTail) truncateSync(file, bytes);
   mkdirSync(dirname(file), { recursive: true });
-  return { seq: records.length, hash: records.at(-1)?.hash ?? genesis, bytes };
+  return { records, droppedTail, seq: records.length, hash: records.at(-1)?.hash ?? genesis, bytes };
 }
 
 // One writer per ledger. Compare the exact bytes we hashed, even on coarse timestamp filesystems.
 function checkedTail(file: string): Tail {
   const tail = tails.get(file);
-  if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) return recover(file);
+  if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) return recoverLedger(file);
   const actual = Buffer.alloc(tail.lastLine.length);
   const fd = openSync(file, 'r');
   try {
@@ -123,7 +125,7 @@ export function redactedJson(record: object, space?: number) {
     typeof value === 'string' ? scrub(value, secrets) : value, space);
 }
 
-export function appendLine(path: string, record: object): LedgerRecord {
+export function appendLine(path: string, record: object, afterSync?: () => void): LedgerRecord {
   const file = resolve(path);
   const fields = JSON.parse(redactedJson(record));
   delete fields.hash;
@@ -142,6 +144,7 @@ export function appendLine(path: string, record: object): LedgerRecord {
       offset += written;
     }
     fsyncSync(fd);
+    afterSync?.();
   } finally {
     closeSync(fd);
   }

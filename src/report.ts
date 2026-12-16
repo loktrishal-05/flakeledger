@@ -9,7 +9,13 @@ function timeline(runDir: string) {
   let activeMs = 0;
   let active = false;
   let last: number | undefined;
-  for (const { action, ts } of events) {
+  for (const event of events) {
+    const { action, ts } = event;
+    if (action === 'recovery') {
+      const latency = event.restartToFirstAttemptMs === null ? 'no new attempt' : `${event.restartToFirstAttemptMs} ms`;
+      recoveries.push(`- recovery at ${ts}: attempt seq ${event.lastSeq}, hash ${event.lastHash}; ` +
+        `${event.completedRunKeys} completed runKeys; dropped tail: ${event.droppedTail}; restart to first attempt: ${latency}`);
+    }
     const time = Date.parse(String(ts));
     // After a crash the last event is the end of observable activity. Don't
     // attribute the unobserved gap before the next resume to active time.

@@ -52,7 +52,11 @@ export function readLedger(runDir: string, name: 'attempts' | 'events') {
 type Attempt = LedgerRecord & AttemptResult & { commit: string; runKey: string };
 
 export function readAttempts(runDir: string) {
-  const rows = readLedger(runDir, 'attempts') as Attempt[];
+  return validateAttempts(readLedger(runDir, 'attempts'));
+}
+
+export function validateAttempts(records: LedgerRecord[]) {
+  const rows = records as Attempt[];
   for (const row of rows) {
     if (typeof row.commit !== 'string' || typeof row.testId !== 'string' || !Number.isSafeInteger(row.seed) ||
         !(row.order === null || Number.isSafeInteger(row.order)) ||

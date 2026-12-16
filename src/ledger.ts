@@ -28,7 +28,7 @@ const home = new RegExp(
 );
 const token = /\bsk-[A-Za-z0-9_-]{16,}|(?:ghp_|github_pat_|AKIA|squ_|sqp_)[A-Za-z0-9_-]+/g;
 
-export function scrub(text: string, secrets: string[]) {
+export function scrub(text: string, secrets: string[] = environmentSecrets()) {
   const values = secrets.filter(Boolean).sort((a, b) => b.length - a.length);
   for (const value of values) text = text.replaceAll(value, '[REDACTED]');
   return text.replace(home, '~').replace(token, '[REDACTED]');

@@ -111,7 +111,7 @@ export function metadata(stdout: string) {
     const { session_id, outcome, usage, effective_model, final_text } = JSON.parse(stdout.trimEnd().split('\n').at(-1)!);
     if (typeof session_id !== 'string' || typeof outcome?.status !== 'string') return;
     const bytes = Buffer.alloc(1024);
-    const length = typeof final_text === 'string' ? bytes.write(final_text) : 0;
+    const length = typeof final_text === 'string' ? bytes.write(scrub(final_text)) : 0;
     return { sessionId: session_id, outcome: outcome.status as string,
       effectiveModel: typeof effective_model === 'string' ? effective_model : undefined,
       finalText: bytes.toString('utf8', 0, length),

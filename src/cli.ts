@@ -6,11 +6,12 @@ import { RunLockedError } from './run-lock.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
-  run --run-dir runs/<id> --minutes N [--max-seed N] [--no-fix] [--chaos-kill-at <point>] [--chaos-kill-after N]
-  resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--no-fix] [--chaos-kill-at <point>] [--chaos-kill-after N]
+  run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--chaos-kill-at <point>] [--chaos-kill-after N]
+  resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--chaos-kill-at <point>] [--chaos-kill-after N]
   report --run-dir runs/<id>
   redteam [--out runs/redteam.json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
+--slice-seeds sets the maximum new seeds per Hunter batch (default 20).
 --no-fix runs a Hunter-only shift without launching Tirion.
 Recovery testing only: --chaos-kill-at selects ${chaosPoints.join(' or ')} (default ${chaosPoints[0]}).
 --chaos-kill-after N selects the Nth occurrence of the selected point (default 1). Omit both to run normally.
@@ -29,7 +30,7 @@ async function execute(command: string, args: string[]) {
     }
     const { values } = parseArgs({ args, options: {
       'run-dir': { type: 'string' }, minutes: { type: 'string' }, 'max-seed': { type: 'string' },
-      'no-fix': { type: 'boolean' },
+      'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
     const runDir = values['run-dir'];
@@ -44,8 +45,9 @@ async function execute(command: string, args: string[]) {
       const { runShift } = await import('./shift.ts');
       const minutes = values.minutes === undefined ? undefined : Number(values.minutes);
       const maxSeed = values['max-seed'] === undefined ? undefined : Number(values['max-seed']);
+      const sliceSeeds = values['slice-seeds'] === undefined ? undefined : Number(values['slice-seeds']);
       const chaosKillAfter = values['chaos-kill-after'] === undefined ? undefined : Number(values['chaos-kill-after']);
-      await runShift({ runDir, minutes, maxSeed, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      await runShift({ runDir, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

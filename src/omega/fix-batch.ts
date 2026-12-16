@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { classify } from '../classify.ts';
@@ -34,6 +34,37 @@ function rejection(result: FixAttempt, allowed: string[]) {
 function latest(history: LedgerRecord[]) {
   return new Map(history.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)))
     .map(e => [String(e.testId), e]));
+}
+
+export const fixerBudgetSec = 300;
+export const minimumFixSec = 60;
+
+function eligible(last?: LedgerRecord) {
+  return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state)));
+}
+
+export function awaitingFix(runDir: string) {
+  const history = latest(readLedger(runDir, 'events'));
+  return classify(readAttempts(runDir)).some(({ testId, verdict }) =>
+    verdict === 'intermittent' && eligible(history.get(testId)));
+}
+
+function saveCandidate(dir: string, hash: string, diff: string) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `${hash}.${randomUUID()}.tmp`);
+  try {
+    writeFileSync(tmp, diff, { flag: 'wx', mode: 0o600, flush: true });
+    renameSync(tmp, join(dir, `${hash}.patch`));
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  try {
+    const fd = openSync(dir, 'r');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EISDIR')) throw error;
+  }
 }
 
 function validCandidate(repoDir: string, hash: unknown) {
@@ -74,7 +105,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     if (verdict !== 'intermittent') continue;
     const last = history.get(testId);
     if (last?.state === 'PATCHED') candidates.push(String(last.diffHash));
-    if (last && !['REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state))) continue;
+    if (!eligible(last)) continue;
     const entry = inventory.find(item => item.testId === testId);
     if (!entry) throw new Error('Unknown fixture for repair');
     const file = testId.split('#')[0]!;
@@ -85,7 +116,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
     let failure = String(last?.status ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
-      if (signal.aborted || remainingMs() < 60_000) break;
+      if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
       if (attempt > 1 && !guardRule) {
         try {
           await delay(500 * (attempt - 1), undefined, { signal });
@@ -94,8 +125,8 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
           throw error;
         }
       }
-      const timeoutSec = Math.min(300, Math.floor(remainingMs() / 1000));
-      if (signal.aborted || timeoutSec < 60) break;
+      const timeoutSec = Math.min(fixerBudgetSec, Math.floor(remainingMs() / 1000));
+      if (signal.aborted || timeoutSec < minimumFixSec) break;
       const runId = resolve(runDir);
       const { branch } = scratch(repoDir, testId, attempt, runId);
       const fields = { role: 'fixer', testId, attempt, branch };
@@ -131,8 +162,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
       const rule = rejection(result, [file, module]);
       if (!rule) {
         const dir = join(repoDir, '.flakeledger', 'candidates');
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, `${diffHash}.patch`), result.diff, { mode: 0o600 });
+        saveCandidate(dir, diffHash, result.diff);
         candidates.push(diffHash);
         event('fix_finished', { ...details, state: 'PATCHED' });
         break;

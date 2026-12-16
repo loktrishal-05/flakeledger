@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { metadata, proposeFix, scratch } from '../src/fixer.ts';
 import { loadLines } from '../src/ledger.ts';
 import { runShift } from '../src/shift.ts';
@@ -35,6 +36,9 @@ test('real result-json takes the last nonempty line, session tokens and at most 
   assert.deepEqual(metadata(`log\n{}\n${JSON.stringify(sample)}\r\n \n`), { sessionId: 's-123', outcome: 'completed',
     effectiveModel: 'model', finalText: '€'.repeat(341), usage: sample.usage.session });
   assert.equal(metadata(`${JSON.stringify(sample)}\nnot JSON`), undefined);
+  const prefix = 'x'.repeat(1012) + ' ';
+  const final_text = prefix + 'sk-' + 'y'.repeat(30);
+  assert.equal(metadata(JSON.stringify({ ...sample, final_text }))?.finalText, prefix + '[REDACTED]');
 });
 
 test('fresh branch, confined argv, filtered environment, bounded prompt and real diff', async t => {
@@ -103,6 +107,48 @@ function shift(t: TestContext, mode: string) {
   return { runDir, repoDir, minutes: 2, maxSeed: 2, runner: results };
 }
 
+test('a short uncapped shift fixes between Hunter slices and never repeats the patch', async t => {
+  const { maxSeed, ...config } = shift(t, 'incomplete');
+  let time = 0;
+  const events = () => loadLines(join(config.runDir, 'events.jsonl')).records;
+  await runShift({ ...config, sliceSeeds: 2, now: () => time, runner: async args => {
+    if (args.seed === 3) {
+      assert.ok(events().some(e => e.state === 'PATCHED' && e.sessionId === 'fake-session'));
+    }
+    if (args.seed === 5) time = 120_000;
+    return config.runner(args);
+  } });
+  const attempts = loadLines(join(config.runDir, 'attempts.jsonl')).records;
+  assert.deepEqual(attempts.map(a => a.seed), [1, 2, 3, 4]);
+  assert.equal(events().filter(e => e.action === 'fix_started').length, 1);
+  const patch = events().find(e => e.state === 'PATCHED')!;
+  const dir = join(config.repoDir, '.flakeledger', 'candidates');
+  assert.deepEqual(readdirSync(dir), [`${patch.diffHash}.patch`]);
+  assert.equal(createHash('sha256').update(readFileSync(join(dir, `${patch.diffHash}.patch`))).digest('hex'), patch.diffHash);
+});
+
+test('the default Hunter slice hands off after 20 seeds and stops at the requested limit', async t => {
+  const config = shift(t, 'incomplete');
+  await runShift({ ...config, minutes: 3, maxSeed: 21, now: () => 0 });
+  const events = loadLines(join(config.runDir, 'events.jsonl')).records;
+  const patch = events.find(e => e.state === 'PATCHED')!;
+  const done = events.filter(e => e.action === 'attempt_done');
+  assert.equal(done.length, 21);
+  assert.ok(done[19]!.seq < patch.seq && patch.seq < done[20]!.seq);
+  assert.equal(events.filter(e => e.action === 'fix_started').length, 1);
+});
+
+test('resume reserves a short budget for pending fixes before extending Hunter', async t => {
+  const config = shift(t, 'incomplete');
+  await runShift({ ...config, noFix: true });
+  await runShift({ ...config, resume: true, maxSeed: 3 });
+  const events = loadLines(join(config.runDir, 'events.jsonl')).records;
+  const rows = loadLines(join(config.runDir, 'attempts.jsonl')).records;
+  assert.deepEqual(rows.map(row => row.seed), [1, 2, 3]);
+  assert.ok(events.findIndex(e => e.state === 'PATCHED') > 0);
+  assert.ok(events.findIndex(e => e.state === 'PATCHED') < events.findIndex(e => e.runKey === rows[2]!.runKey));
+});
+
 test('Omega hands back guard evidence twice, then stops even on resume', async t => {
   const config = shift(t, 'guards');
   const { runDir } = config;
@@ -126,7 +172,22 @@ test('timeout kills a sleeping process and descendant before removing the worktr
   assert.equal(result.exitCode, 143);
   assert.deepEqual(readdirSync(join(dir, '.flakeledger', 'worktrees')), []);
   const pid = Number(readFileSync(join(dir, 'prompt.md.retry.pid'), 'utf8'));
-  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  const deadline = performance.now() + 5000;
+  do {
+    try {
+      process.kill(pid, 0);
+      if (process.platform === 'linux') {
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+        if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z ')) return;
+      }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ESRCH') return;
+      if (code !== 'ENOENT') throw error; // Exited between kill(0) and reading /proc.
+    }
+    await delay(50);
+  } while (performance.now() < deadline);
+  assert.fail(`Descendant ${pid} still running after 5 seconds`);
 });
 
 test('a stop during PATCHING cancels the child and resume uses the next reservation', async t => {

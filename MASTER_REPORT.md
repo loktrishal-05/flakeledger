@@ -730,7 +730,7 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 |---|---|---|---|---|
 | T01 | Scaffold, CLI entry, CI (Ubuntu+Windows, gitleaks), AGENTS.md, license | done (6/6 tests local) | #1 | dev-log/T01.json, T01-fix.json; Codex review: 5 findings, 4 fixed, 1 not applicable (squash merges) |
 | T02 | Seeded flaky fixture + runner | done (19/19 tests) | #2 | dev-log/T02.json, T02-fix.json; Codex2 review: 6 findings, 4 fixed, 2 deferred (scrubbing lives in the T03 ledger; taskkill fallback) |
-| T03 | Hash-chained append-only ledger + scrubber | queued | | |
+| T03 | Hash-chained append-only ledger + scrubber | done (31/31 tests, ledger 100% lines) | (this PR) | dev-log/T03.json, T03-fix.json; OpenCode review (free non-GPT model): 10 findings, 9 fixed (runKey now includes order) |
 | T04 | Hunter shift, verdicts, morning report, CLI | queued | | |
 | T05 | Chaos kill + resume recovery test | queued | | |
 | T06 | Anti-cheat guards + redteam | queued | | |

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  closeSync, fsyncSync, mkdirSync, openSync, readFileSync, statSync, truncateSync, writeSync,
+  closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, statSync, truncateSync, writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -8,25 +8,25 @@ import { dirname, resolve } from 'node:path';
 const genesis = '0'.repeat(64);
 export type LedgerRecord = Record<string, unknown> & { seq: number; prevHash: string; hash: string };
 type Tail = { seq: number; hash: string; bytes: number };
-const tails = new Map<string, Tail>();
+const tails = new Map<string, Tail & { lastLine: Buffer }>();
 
 function sha256(text: string) {
   return createHash('sha256').update(text).digest('hex');
 }
 
-export function runKey(commit: string, testId: string, seed: number | string) {
-  return sha256(`${commit}|${testId}|${seed}`);
+export function runKey(commit: string, testId: string, seed: number | string, order: number | null) {
+  return sha256(JSON.stringify([commit, testId, seed, order]));
 }
 
 export function effectKey(taskId: string, kind: string, candidateSha: string) {
-  return sha256(`${taskId}|${kind}|${candidateSha}`);
+  return sha256(JSON.stringify([taskId, kind, candidateSha]));
 }
 
 const home = new RegExp(
-  homedir().split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]'),
+  homedir().split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]+'),
   process.platform === 'win32' ? 'gi' : 'g',
 );
-const token = /(?:ghp_|github_pat_|sk-|AKIA|squ_|sqp_)[A-Za-z0-9_-]+/g;
+const token = /\bsk-[A-Za-z0-9_-]{16,}|(?:ghp_|github_pat_|AKIA|squ_|sqp_)[A-Za-z0-9_-]+/g;
 
 export function scrub(text: string, secrets: string[]) {
   const values = secrets.filter(Boolean).sort((a, b) => b.length - a.length);
@@ -75,7 +75,6 @@ function scan(path: string) {
     try {
       records.push(JSON.parse(data.toString('utf8', bytes, end)));
     } catch {
-      if (end === data.length - 1) break;
       throw new SyntaxError(`Invalid ledger JSON at line ${records.length + 1}`);
     }
     bytes = end + 1;
@@ -99,7 +98,23 @@ function recover(file: string): Tail {
   return { seq: records.length, hash: records.at(-1)?.hash ?? genesis, bytes };
 }
 
-// One writer per ledger. A size change invalidates the cache even without a load.
+// One writer per ledger. Compare the exact bytes we hashed, even on coarse timestamp filesystems.
+function checkedTail(file: string): Tail {
+  const tail = tails.get(file);
+  if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) return recover(file);
+  const actual = Buffer.alloc(tail.lastLine.length);
+  const fd = openSync(file, 'r');
+  try {
+    const count = readSync(fd, actual, 0, actual.length, tail.bytes - actual.length);
+    if (count !== actual.length || !actual.equals(tail.lastLine)) {
+      throw new Error(`Invalid ledger at line ${tail.seq}: cached tail mismatch`);
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return tail;
+}
+
 export function appendLine(path: string, record: object): LedgerRecord {
   const file = resolve(path);
   const secrets = Object.entries(process.env)
@@ -109,10 +124,7 @@ export function appendLine(path: string, record: object): LedgerRecord {
     typeof value === 'string' ? scrub(value, secrets) : value));
   delete fields.hash;
 
-  let tail = tails.get(file);
-  if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) {
-    tail = recover(file);
-  }
+  const tail = checkedTail(file);
   const line = { ...fields, seq: tail.seq + 1, prevHash: tail.hash };
   const hash = sha256(tail.hash + canonicalJson(line));
   const entry = { ...line, hash };
@@ -129,6 +141,6 @@ export function appendLine(path: string, record: object): LedgerRecord {
   } finally {
     closeSync(fd);
   }
-  tails.set(file, { seq: entry.seq, hash, bytes: tail.bytes + data.length });
+  tails.set(file, { seq: entry.seq, hash, bytes: tail.bytes + data.length, lastLine: data });
   return entry;
 }

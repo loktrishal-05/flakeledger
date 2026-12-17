@@ -57,6 +57,10 @@ export function publicationCommands(repoDir: string, signal?: AbortSignal, runDi
   };
 }
 
+export function draftTitle(testId: string) {
+  return Array.from(`Fix flaky test: ${testId}`).slice(0, 100).join('');
+}
+
 export async function publish(options: Options) {
   const { receipt, runDir, repoDir, chaos } = options;
   const { taskId, change: { branch, candidateSha } } = receipt;
@@ -91,7 +95,7 @@ export async function publish(options: Options) {
     return match.url;
   }
   return withEffect(effectKey(taskId, 'pr', candidateSha), 'pr', async () => {
-    const url = await gh('pr', 'create', '--draft', '--head', branch, '--title', `Repair ${taskId}`, '--body', body);
+    const url = await gh('pr', 'create', '--draft', '--head', branch, '--title', draftTitle(receipt.test.id), '--body', body);
     if (!url) throw new Error('Missing PR URL');
     if (!await findPr(url)) throw new Error('Cannot confirm created PR');
     return url;

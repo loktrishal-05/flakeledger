@@ -3,6 +3,7 @@ import {
   agent, createOmega, streamRun, tool, type JsonObject, type Message, type ModelProvider, type ModelStreamEvent,
   type RunOutput, type RunStreamEvent, type ToolApprovalRequest,
 } from '@future-agi/omega-core';
+import { compactHistory, estimate, generateTitle, pruneToolOutputs, shouldCompact } from './compact.ts';
 import { scrub } from '../ledger.ts';
 import type { SessionStore } from '../session/store.ts';
 import type { EventBus } from './event-bus.ts';
@@ -21,6 +22,8 @@ export type SessionOptions = {
   sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
+  compaction?: { auto?: boolean; threshold?: number };
+  onTitle?: (title: string) => void;
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
   store?: Pick<SessionStore, 'verify' | 'load'>;
 };
@@ -214,6 +217,27 @@ export class AgentSession {
     this.#options.modelRef = ref;
   }
 
+  #contextTokens?: number;
+
+  #overLimit(contextTokens: number) {
+    const { contextWindow, compaction } = this.#options;
+    return shouldCompact({ contextTokens, contextWindow, threshold: compaction?.threshold });
+  }
+
+  async compact(signal?: AbortSignal) {
+    const { model, bus, sessionId } = this.#options;
+    const before = estimate(this.#history);
+    const pruned = pruneToolOutputs(this.#history);
+    const result = this.#overLimit(estimate(pruned))
+      ? await compactHistory({ model, history: pruned, signal }) : undefined;
+    const summarized = !!result && result.after < result.before;
+    this.#history = summarized ? result.history : pruned;
+    const after = estimate(this.#history);
+    this.#contextTokens = after;
+    bus.emit(makeEvent('session.compacted', { sessionId, turn: this.#turn, at: new Date().toISOString() },
+      { before, after, summarized }));
+  }
+
   async turn(prompt: string, { files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
     const options = { ...this.#options };
     const { sessionId, cwd, bus, store } = options;
@@ -245,6 +269,16 @@ export class AgentSession {
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
     }
     emit('turn.end', { reason: result.reason, durationMs: performance.now() - start });
+    if (result.reason === 'done' || result.reason === 'max-turns') {
+      if (options.compaction?.auto !== false && this.#overLimit(this.#contextTokens ?? estimate(this.#history))) {
+        try {
+          await this.compact(signal);
+        } catch (error) {
+          emit('error', { message: scrub(String(error)) });
+        }
+      }
+      if (turn === 1 && options.onTitle) void generateTitle(options.model, prompt).then(options.onTitle);
+    }
     return result;
   }
 
@@ -270,6 +304,7 @@ export class AgentSession {
         this.#totals.inputTokens += counts.inputTokens;
         this.#totals.outputTokens += counts.outputTokens;
         this.#totals.costUsd += counts.costUsd ?? 0;
+        this.#contextTokens = counts.contextTokens;
         run.emit('usage', counts);
         return { reason: output.stopReason === 'turn_limit' ? 'max-turns' : 'done', text };
       }

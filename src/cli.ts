@@ -28,6 +28,7 @@ const help = `Usage: flakeledger [--help | --version]
   sessions import <file>
   sessions delete <id>
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
+  commands [--json]
   models [--remote] [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
@@ -68,9 +69,24 @@ async function printModels(cwd: string, args: string[]) {
   return errors.length ? 1 : 0;
 }
 
+async function printCommands(cwd: string, args: string[]) {
+  const { values } = parseArgs({ args, options: { json: { type: 'boolean' } } });
+  const { loadCommands } = await import('./agent/commands.ts');
+  const { loadConfig } = await import('./config/load.ts');
+  const { configDir } = await import('./config/paths.ts');
+  const { config, errors } = loadConfig({ cwd });
+  const rows = (await loadCommands({ cwd, configDir: configDir(), config }))
+    .map(({ name, source, description, warning }) => ({ name, source, description, warning }));
+  if (values.json) console.log(redactedJson(rows));
+  else for (const row of rows) console.log(diagnostic([`/${row.name}`, row.source, row.description, row.warning].filter(Boolean).join('  ')));
+  for (const error of errors) console.error(diagnostic(error.message));
+  return errors.length ? 1 : 0;
+}
+
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
+    if (command === 'commands') return await printCommands(cwd, args);
     if (command === 'models') return await printModels(cwd, args);
     if (command === 'stats') {
       const { statsCommand } = await import('./session/stats.ts');
@@ -222,6 +238,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'run':
     case 'resume':
     case 'config':
+    case 'commands':
     case 'models':
     case 'doctor':
     case 'verify-run':

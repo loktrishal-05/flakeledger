@@ -1,0 +1,15 @@
+{
+  "task": "T15",
+  "tool": "tirion",
+  "session_id": "sess_b1038ac7e65b313b",
+  "outcome": "completed",
+  "exit_code": 0,
+  "model": "gpt-6.3-astra",
+  "billing": "subscription",
+  "input_tokens": 372887,
+  "output_tokens": 5236,
+  "tool_calls": 21,
+  "wall_seconds": 781,
+  "finished_at": "2026-12-17T06:11:20.639Z",
+  "note": "summary written by the orchestrator after the wrapper shell was reaped (host memory pressure); Tirion itself completed"
+}

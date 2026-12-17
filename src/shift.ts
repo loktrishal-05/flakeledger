@@ -1,10 +1,11 @@
 import { git } from './fixer.ts';
-import { cleanOrigin, loadTarget, repositoryRoot } from './target.ts';
+import { checkOrigin, pushOrigin } from './remote.ts';
+import { loadTarget, repositoryRoot } from './target.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import type { PublicationOptions } from './publisher.ts';
 import { existsSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, relative, resolve, sep } from 'node:path';
 import { safePath } from './safe-path.ts';
 import { chaosHook } from './chaos.ts';
 import { callBudget } from './budget.ts';
@@ -23,6 +24,7 @@ interface ShiftOptions extends PublicationOptions {
   runDir: string;
   resume?: boolean;
   noFix?: boolean;
+  allowDirty?: boolean;
   repoDir?: string;
   target?: boolean;
   model?: string | import('@future-agi/omega-core').ModelProvider;
@@ -38,6 +40,15 @@ interface ShiftOptions extends PublicationOptions {
   runner?: typeof runFile;
 }
 
+async function checkoutState(repoDir: string, outputDir?: string) {
+  const [head, status] = await Promise.all([git(repoDir, 'rev-parse', 'HEAD'),
+    git(repoDir, 'status', '--porcelain', '-z', '--untracked-files=all', '--no-renames')]);
+  // Ignore only untracked run artifacts, never edits to tracked files.
+  const output = outputDir && relative(repoDir, outputDir).split(sep).join('/');
+  const dirty = status.split('\0').some(row => row && !(output && row.startsWith(`?? ${output}/`)));
+  return { commit: head.trim(), dirty };
+}
+
 export async function runShift(options: ShiftOptions) {
   const restart = performance.now();
   const { runDir, minutes, resume } = options;
@@ -51,14 +62,13 @@ export async function runShift(options: ShiftOptions) {
   const target = options.target ?? Boolean(options.repoDir && (existsSync(safePath(repoDir, 'flakeledger.json')) ||
     !existsSync(safePath(repoDir, 'fixture/MANIFEST.json'))));
   const inventory = target ? loadTarget(repoDir) : undefined;
-  const [head, status, origin] = await Promise.all([git(repoDir, 'rev-parse', 'HEAD'), git(repoDir, 'status', '--porcelain'),
-    git(repoDir, 'remote', 'get-url', 'origin').then(cleanOrigin, () => null)]);
+  const [state, remote] = await Promise.all([checkoutState(repoDir, target && resume ? runDir : undefined), pushOrigin(repoDir)]);
   const lock = acquireLock(runDir);
   try {
     if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl', 'effects.jsonl', 'receipts.jsonl'].some(file => existsSync(safePath(runDir, file)))) {
       throw new RangeError('Run directory already contains run data; use resume');
     }
-    return await runLocked({ ...options, repoDir }, { commit: head.trim(), dirty: Boolean(status), origin, inventory },
+    return await runLocked({ ...options, repoDir }, { ...state, ...remote, inventory },
       lock.recovered, restart, chaos);
   } finally {
     lock.release();
@@ -69,12 +79,13 @@ interface Checkout {
   commit: string;
   dirty: boolean;
   origin: string | null;
+  originFingerprint: string | null;
   inventory?: ReturnType<typeof loadTarget>;
 }
 
 async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: Checkout, recovered: boolean,
     restart: number, chaos: ReturnType<typeof chaosHook>) {
-  const { commit, dirty, origin, inventory } = checkout;
+  const { commit, dirty, origin, originFingerprint, inventory } = checkout;
   const { runDir, resume, now = () => performance.now(), runner = runFile } = options;
   const previous = resume ? readManifest(runDir) : undefined;
   const defaults = previous?.config;
@@ -94,14 +105,27 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
       (maxSeed !== undefined && (!Number.isSafeInteger(maxSeed) || maxSeed < 1))) {
     throw new RangeError('Invalid shift configuration');
   }
-  if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
   const runId = previous?.runId ?? basename(resolve(runDir));
+  const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
+  function checkTarget(state: { commit: string; dirty: boolean }) {
+    if (state.commit !== commit || state.dirty !== dirty) {
+      event('target_changed');
+      throw new Error('Target changed; start a new run directory');
+    }
+  }
+  if (previous && (previous.target || previous.originFingerprint !== undefined)) {
+    checkOrigin(runDir, runId, previous.originFingerprint, originFingerprint);
+  }
+  if (previous?.target) checkTarget(previous);
+  if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
   const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000 };
   if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
-      (previous.origin !== origin || previous.sonarProjectKey !== inventory.sonarProjectKey ||
+      (previous.sonarProjectKey !== inventory.sonarProjectKey ||
        !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
+    event('target_changed');
     throw new Error('Target changed; start a new run directory');
   }
+  if (inventory && dirty && !options.allowDirty) throw new Error('Target working tree is dirty; use --allow-dirty to proceed');
   const expectedVerdicts = previous?.expectedVerdicts ?? inventory?.entries ?? loadManifest().map(({ testId, expectedVerdict }) =>
     ({ testId, expectedVerdict }));
   const files = Map.groupBy(expectedVerdicts, entry => entry.testId.split('#')[0]!);
@@ -119,7 +143,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   const deadline = now() + minutes * 60_000;
   const startUtc = new Date().toISOString();
-  const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, origin, expectedVerdicts,
+  const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, origin, originFingerprint, expectedVerdicts,
     target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey,
     node: process.version, platform: process.platform, config,
     configHash: createHash('sha256').update(JSON.stringify(config)).digest('hex') };
@@ -127,7 +151,6 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   function event(action: string, fields = {}, ts = new Date().toISOString()) {
     appendLine(safePath(runDir, 'events.jsonl'), { ts, runId, role: 'hunter', action, ...fields });
   }
-  const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
   if (recovered) event('stale_lock_recovered', {}, startUtc);
   event(previous ? 'resumed' : 'shift_started', { config, dirty }, startUtc);
   let recoveryPending = resume;
@@ -209,6 +232,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;
     let history = events?.records;
     while (!stopRequested()) {
+      if (inventory) checkTarget(await checkoutState(repoDir, runDir));
       const limit = Math.min(end, nextSeed + sliceSeeds - 1);
       await runWorkflowSlice({ ...slice, firstSeed: nextSeed, maxSeed: limit, history });
       history = undefined; // Only the first workflow can resume an existing checkpoint.

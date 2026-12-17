@@ -24,6 +24,7 @@ Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lo
 --heartbeat-sec N (default 300). Create STOP in the run directory, current directory or repo .flakeledger/ to drain.
 --slice-seeds sets the maximum new seeds per Hunter batch (default 20).
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
+--allow-dirty permits a dirty target checkout and records it in the report.
 --no-fix runs a Hunter-only shift without launching Tirion.
 Recovery testing only: --chaos-kill-at selects ${chaosPoints.join(' or ')} (default ${chaosPoints[0]}).
 --chaos-kill-after N selects the Nth occurrence of the selected point (default 1). Omit both to run normally.
@@ -56,7 +57,7 @@ async function execute(command: string, args: string[]) {
       minutes: { type: 'string' }, 'max-seed': { type: 'string' },
       publish: { type: 'boolean' }, 'no-publish': { type: 'boolean' },
       'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' }, 'fix-timeout-sec': { type: 'string' },
-      'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
+      'allow-dirty': { type: 'boolean' }, 'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
     const input = values['run-dir'];
@@ -85,7 +86,7 @@ async function execute(command: string, args: string[]) {
         const result = verifyRun(runDir, { official: values.official === true, maxGapMin });
         if (values.online && result.heads) {
           const { publicationCommands } = await import('./publisher.ts');
-          if (!await verifyHeads(result.heads, publicationCommands(repoDir ?? cwd).gh)) {
+          if (!await verifyHeads(result.heads, publicationCommands(repoDir ?? cwd, undefined, runDir).gh)) {
             console.log(result.summary.replace('PASS verified', 'FAIL GitHub PR head check; locally verified'));
             return 1;
           }
@@ -106,7 +107,7 @@ async function execute(command: string, args: string[]) {
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
       const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
-      await runShift({ runDir, repoDir, target: !!repoDir, maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      await runShift({ runDir, repoDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

@@ -4,6 +4,7 @@ import type { chaosHook } from '../chaos.ts';
 import { classify } from '../classify.ts';
 import { git } from '../fixer.ts';
 import { effectKey, scrub, type LedgerRecord } from '../ledger.ts';
+import { RemoteChanged } from '../remote.ts';
 import { HeadMismatch, publish, publicationCommands, type PublicationOptions } from '../publisher.ts';
 import { buildReceipt, savedGate, writeReceipt, type Receipt } from '../receipt.ts';
 import { pollGate } from '../sonar.ts';
@@ -64,7 +65,7 @@ function finish(batch: Batch, history: LedgerRecord[], fix: LedgerRecord, result
 
 export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
   const { runDir, fixer, publisher } = batch;
-  const { gh } = publicationCommands(fixer.repoDir, fixer.signal);
+  const { gh } = publicationCommands(fixer.repoDir, fixer.signal, runDir);
   const headSha = receipt.change.candidateSha;
   async function view() {
     const pr = JSON.parse(await gh('pr', 'view', url, '--json', 'number,headRefOid,body'));
@@ -81,7 +82,7 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
   const projectKey = fixer.inventory?.sonarProjectKey;
   if (fixer.inventory && !projectKey) return;
   const draft = await view();
-  const result = savedGate(runDir, receipt) ?? await pollGate({ projectKey, headSha, pullRequest: draft.number, repoDir: fixer.repoDir,
+  const result = savedGate(runDir, receipt) ?? await pollGate({ projectKey, headSha, gh, pullRequest: draft.number, repoDir: fixer.repoDir,
     fetch: publisher.sonarFetch, signal: fixer.signal, timeoutMs: Math.min(60_000, fixer.remainingMs()) });
   if (stopped() || result.gate === 'unknown') return;
   const current = await view();
@@ -98,7 +99,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const { runDir, fixer: { repoDir }, event } = batch;
   const { runId, commit } = readManifest(runDir);
   const task = repairTask(String(fix.testId), commit, batch.fixer.inventory);
-  const receipt = buildReceipt(runId, task, fix, result);
+  const receipt = buildReceipt(runId, task, fix, result, batch.fixer.inventory?.sonarProjectKey);
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
     candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
   if (batch.publisher.suspended) return;
@@ -121,6 +122,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
     const review = await reviewDraft(batch, receipt, url);
     if (review) event('publication_finished', { ...fields, url, ...review });
   } catch (error) {
+    if (error instanceof RemoteChanged) throw error;
     if (error instanceof HeadMismatch) {
       event('publication_finished', { ...fields, state: 'NEEDS_REVIEW', reason: error.message });
       return;

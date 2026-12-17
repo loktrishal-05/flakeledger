@@ -1,0 +1,49 @@
+{
+  "runId": "official-6h-2026-12-17",
+  "startUtc": "2026-12-17T03:10:37.638Z",
+  "startIst": "2026-12-17T08:40:37.638+05:30",
+  "commit": "9ad94ea35fcc0b30f6bcdde6ede0df95b2cf4b83",
+  "dirty": false,
+  "expectedVerdicts": [
+    {
+      "testId": "fixture/flaky/order.test.ts#adding a product updates the cart",
+      "expectedVerdict": "not_reproduced"
+    },
+    {
+      "testId": "fixture/flaky/order.test.ts#checkout includes the product price",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/timing.test.ts#uploads finish in submission order",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/random.test.ts#search returns both matching titles",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/clock.test.ts#receipt uses the customer calendar day",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/stable/broken.test.ts#free shipping includes the threshold",
+      "expectedVerdict": "consistently_failing"
+    },
+    {
+      "testId": "fixture/stable/control.test.ts#shipping is charged below the threshold",
+      "expectedVerdict": "not_reproduced"
+    }
+  ],
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 369.999732933333,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "maxTirionCalls": 12,
+    "timeoutMs": 10000
+  },
+  "configHash": "9ca0c5f6df88205dee1956223db408986f7859520bc936a4a705e68c505eefc2",
+  "endedAtUtc": "2026-12-17T09:35:39.586Z",
+  "endedAtIst": "2026-12-17T15:05:39.586+05:30"
+}

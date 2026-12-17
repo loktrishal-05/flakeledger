@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import test, { type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { functionModel, scriptedModel, type ScriptedTurn } from '@future-agi/omega-core/testing';
+import { decodeEvents } from '../src/agent/events.ts';
+import { runExec } from '../src/exec.ts';
+import { SessionStore } from '../src/session/store.ts';
+
+function setup(t: TestContext) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'exec-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const path = (name: string) => join(cwd, name);
+  const store = new SessionStore(path('data'));
+  const env = { FLAKELEDGER_CONFIG_DIR: path('global') };
+  async function run(args: string[], input = '', turns: ScriptedTurn[] = ['answer'], io: Parameters<typeof runExec>[1] = {}) {
+    const model = scriptedModel({ turns, stream: true });
+    let out = '', err = '';
+    const code = await runExec(args, { cwd, env, store, model, stdin: Readable.from([input]),
+      stdout: { write(s) { out += s; } }, stderr: { write(s) { err += s; } }, ...io });
+    return { code, out, err, messages: model.requests[0]?.messages };
+  }
+  return { path, store, run, cwd };
+}
+
+function call(name: string, args: Record<string, string>) {
+  return { toolCalls: [{ name, arguments: args, id: 'call' }] };
+}
+
+const question = 'explain';
+const note = 'note.txt';
+const read = call('read', { path: note });
+
+for (const [args, input, expected] of [
+  [[question], '', question], [[], 'piped', 'piped'], [['-'], 'explicit', 'explicit'],
+  [[question], 'more', `${question}\n\n\`\`\`\nmore\n\`\`\``],
+] as const) {
+  test(`exec prompt ${args.join()} with stdin '${input}'`, async t => {
+    const { run, path } = setup(t);
+    const { messages, out, code, err } = await run([...args, '--no-session'], input);
+    assert.equal(code, 0, err);
+    assert.equal(messages?.at(-1)?.content, expected);
+    assert.equal(out, 'answer\n');
+    assert.equal(existsSync(path('data')), false);
+  });
+}
+
+test('JSONL mirrors the session in order and the last message goes to a separate file', async t => {
+  const { run, path, store } = setup(t);
+  const file = 'answer.md';
+  const { out, err, code } = await run([question, '--json', '--output-last-message', file]);
+  assert.equal(code, 0, err);
+  assert.equal(err, '');
+  const { events, errors } = decodeEvents(out);
+  assert.deepEqual(errors, []);
+  const types = events.map(e => e.type);
+  assert.deepEqual(types, ['session.start', 'turn.start', 'text.delta', 'message.end', 'usage', 'turn.end']);
+  const saved = await store.load(events[0]!.sessionId);
+  assert.ok(saved.integrity.ok);
+  assert.deepEqual(saved.events.map(e => e.type), types);
+  assert.equal(readFileSync(path(file), 'utf8'), 'answer');
+});
+
+test('instructions, environment, selected agent and multiple attachments reach the model', async t => {
+  const { run, path } = setup(t);
+  const instructions = 'Follow local conventions';
+  writeFileSync(path('AGENTS.md'), instructions);
+  writeFileSync(path(note), 'attachment');
+  const { messages, code, err } = await run([question, '--agent', 'explore', '-f', note, '--file', 'AGENTS.md']);
+  assert.equal(code, 0, err);
+  const system = String(messages?.[0]?.content);
+  for (const part of [instructions, '<environment>', 'Read-only subagent']) assert.ok(system.includes(part));
+  assert.match(String(messages?.at(-1)?.content), /attachment[\s\S]*AGENTS.md/);
+});
+
+test('invalid flags, missing prompt and escaping paths are usage errors', async t => {
+  const { run } = setup(t);
+  for (const args of [[], ['--timeout', '0'], ['--max-turns', '1.5'], ['--no-session', '-c'],
+    ['-f', '../other'], ['--output-last-message', '.env'], ['--bad'], ['--agent', 'unknown'], ['--mode', 'bad']]) {
+    const { code, err } = await run(args.length ? [question, ...args] : []);
+    assert.equal(code, 2, args.join(' '));
+    assert.ok(err);
+  }
+});
+
+for (const [flags, pathName, allowed] of [
+  [[], note, false], [['--yes'], note, true], [['--mode', 'auto'], note, true], [['--yes'], '.env', false],
+] as const) {
+  test(`write ${pathName} with ${flags.join(' ') || 'default permissions'}`, async t => {
+    const { run, path } = setup(t);
+    const write = call('write', { path: pathName, content: 'new' });
+    const { code, err } = await run([question, ...flags], '', [write, 'finished']);
+    assert.equal(code, 0, err);
+    assert.equal(existsSync(path(pathName)), allowed);
+    if (!allowed) assert.match(err, flags.length ? /protected target/ : /approval required \(headless\)/);
+  });
+}
+
+test('JSON tool results redact secrets and human progress stays on stderr', async t => {
+  const { run, path } = setup(t);
+  const marker = crypto.randomUUID();
+  const env = { EXEC_TEST_SECRET: marker, FLAKELEDGER_CONFIG_DIR: path('global') };
+  writeFileSync(path(note), marker);
+  const json = await run([question, '--json'], '', [read, 'ok'], { env });
+  assert.ok(!json.out.includes(marker));
+  assert.match(decodeEvents(json.out).events.find(e => e.type === 'tool.result')!.output, /REDACTED/);
+  const { out, err } = await run([question], '', [read, { content: 'ok', usage: { inputTokens: 5611, outputTokens: 288 } }]);
+  assert.equal(out, 'ok\n');
+  assert.match(err, /● read note.txt/);
+  assert.match(err, /tokens 5,611 in · 288 out · \$0.0000 · \d+\.\ds/);
+});
+
+test('continue and explicit session restore history and advance the turn number', async t => {
+  const { run, store, cwd } = setup(t);
+  await run([question]);
+  const { id } = (await store.latest(cwd))!;
+  const next = await run(['-c', 'next']);
+  assert.deepEqual(next.messages?.slice(1).map(m => m.content), [question, 'answer', 'next']);
+  assert.equal((await run(['--session', id, 'last'])).code, 0);
+  const { events, integrity } = await store.load(id);
+  assert.ok(integrity.ok);
+  assert.deepEqual(events.filter(e => e.type === 'turn.end').map(e => e.turn), [1, 2, 3]);
+});
+
+test('--yes cannot grant protected shell commands or a protected section of a patch', async t => {
+  const { run, path } = setup(t);
+  const patch = '*** Begin Patch\n*** Add File: normal\n+ok\n*** Add File: .env\n+blocked\n*** End Patch';
+  for (const request of [call('apply_patch', { patch }), call('bash', { command: 'git push --force' })]) {
+    const { err } = await run([question, '--yes'], '', [request, 'done']);
+    assert.match(err, /denied: .*protected target/);
+  }
+  assert.ok(!existsSync(path('normal')) && !existsSync(path('.env')));
+});
+
+test('timeout interrupts an open stdin pipe', async t => {
+  const { run } = setup(t);
+  const stdin = new Readable({ read() {} });
+  assert.equal((await run(['--timeout', '0.01'], '', ['unused'], { stdin })).code, 124);
+});
+
+test('approved shell progress records the duration and successful result', async t => {
+  const { run } = setup(t);
+  const { err } = await run([question, '--yes'], '', [call('bash', { command: 'echo ok' }), 'done']);
+  assert.match(err, /● bash echo ok \(\d+\.\ds\) ✓/);
+});
+
+test('scripted preset works without injection and remains available on resume', async t => {
+  const { run } = setup(t);
+  for (const args of [['--model', 'scripted/demo'], ['-c']]) {
+    const { code, out, err } = await run([question, ...args], '', ['unused'], { model: undefined });
+    assert.equal(code, 0, err);
+    assert.match(out, /scripted provider/);
+  }
+});
+
+for (const code of [1, 3, 124, 130]) {
+  test(`exit ${code} preserves the failed session`, async t => {
+    const { run, store, cwd } = setup(t);
+    const args = [question];
+    if (code === 3) args.push('--max-turns', '1');
+    if (code === 124) args.push('--timeout', '0.5');
+    const slow = functionModel({ stream: true, respond: async () => {
+      if (code === 130) process.emit('SIGINT');
+      await sleep(650);
+      return 'late';
+    } });
+    const result = await run(args, '', code === 1 ? [new Error('offline')] : [read, 'forced'], code >= 124 ? { model: slow } : {});
+    assert.equal(result.code, code, result.err);
+    const { id } = (await store.latest(cwd))!;
+    assert.ok(result.err.includes(id));
+    const { events, integrity } = await store.load(id);
+    assert.ok(integrity.ok);
+    assert.equal(events.find(e => e.type === 'turn.end')?.reason, code >= 124 ? 'cancelled' : code === 3 ? 'max-turns' : 'error');
+  });
+}

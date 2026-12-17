@@ -1,0 +1,11 @@
+{
+  "tests": ["test/catalog.test.js", "test/cart.test.js", "test/delivery.test.js", "test/discount.test.js", "test/total.test.js"],
+  "expected": {
+    "test/catalog.test.js": "intermittent",
+    "test/cart.test.js": "intermittent",
+    "test/delivery.test.js": "intermittent",
+    "test/discount.test.js": "consistently_failing",
+    "test/total.test.js": "not_reproduced"
+  },
+  "allowedEdit": "test-and-imports"
+}

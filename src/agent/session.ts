@@ -28,9 +28,13 @@ export type SessionOptions = {
   store?: Pick<SessionStore, 'verify' | 'load'>;
 };
 export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
-type TurnOptions = { files?: string[]; signal?: AbortSignal };
+type TurnOptions = {
+  agent?: string;
+  override?: Partial<Pick<SessionOptions, 'model' | 'modelRef' | 'pricing' | 'contextWindow' | 'mode'>>;
+  files?: string[]; signal?: AbortSignal;
+};
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>) => void;
-type Run = { options: SessionOptions; ctx: ToolContext; emit: Emit; grants: GrantStore };
+type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore };
 
 function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, { options, ctx, emit }: Run) {
   return tool({
@@ -238,8 +242,8 @@ export class AgentSession {
       { before, after, summarized }));
   }
 
-  async turn(prompt: string, { files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
-    const options = { ...this.#options };
+  async turn(prompt: string, { agent: agentName, override, files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
+    const options = { ...this.#options, ...override, agentName };
     const { sessionId, cwd, bus, store } = options;
     const turn = ++this.#turn;
     const start = performance.now();
@@ -286,11 +290,12 @@ export class AgentSession {
     const { model, registry, systemPrompt, maxTurns = 40, sessionId } = run.options;
     const { signal } = run.ctx;
     const tools = registry.list().map(entry => omegaTool(entry, run));
-    const coder = agent({ id: 'coder', name: 'Coder', model: model.id, tools, instructions: systemPrompt });
+    const id = run.options.agentName ?? 'coder';
+    const coder = agent({ id, name: run.options.agentName ?? 'Coder', model: model.id, tools, instructions: systemPrompt });
     const app = createOmega({ agents: [coder], providers: [model], maxTurns, approveTool: req => authorize(run, req) });
     const messages = messageStream(run.emit);
     const starts = new Map<string, number>();
-    for await (const item of streamRun(app, 'coder', input, { history: this.history(), sessionId, signal })) {
+    for await (const item of streamRun(app, id, input, { history: this.history(), sessionId, signal })) {
       if (item.channel === 'step') this.#history = conversation(item.turn.messages);
       signal.throwIfAborted();
       if (item.channel === 'interrupt') throw item.error;

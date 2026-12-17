@@ -33,6 +33,15 @@ function setup(t: TestContext, turns: ScriptedTurn[], options: Partial<SessionOp
   return { session, model, events, bus, file, approvals, feedback };
 }
 
+test('command agent and provider apply to one turn only', async t => {
+  const { session, events } = setup(t, ['default']);
+  const model = scriptedModel({ turns: ['custom'], stream: true });
+  const override = { model, modelRef: 'mock/custom' };
+  assert.equal((await session.turn('review', { agent: 'plan', override })).text, 'custom');
+  assert.equal((await session.turn('continue')).text, 'default');
+  assert.deepEqual(events.filter(e => e.type === 'usage').map(e => e.model), ['mock/custom', 'mock/test']);
+});
+
 function call(name: string, args: Record<string, string>, id = 'first') {
   return { toolCalls: [{ id, name, arguments: args }] };
 }

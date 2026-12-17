@@ -8,13 +8,17 @@ FlakeLedger finds intermittent tests overnight, asks Tirion for fixes and gives 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Hunter detection | 4 intermittent tests out of 7 across 140 attempts; 1 consistently failing, 2 not reproduced | [Verdicts and failing seeds](dev-log/e2e-pipeline-2026-12-17.md#verdicts) |
-| Patched by Tirion | 4/4 intermittent tests | [Sessions and attempts](dev-log/e2e-pipeline-2026-12-17.md#fixer) |
-| Verified by replay | 4/4 `REPLAY_OK` | [Replay results and receipt](dev-log/e2e-pipeline-2026-12-17.md) |
-| Cheat patches blocked | 14/14; the legitimate sorting fix passed | [Separate redteam run](runs/redteam.json) |
-| Duplicate publishing effects | 0 by construction: publishing was off, so no pushes or PRs | [Local-only pipeline run](dev-log/e2e-pipeline-2026-12-17.md) |
+| Official unattended run (R06) | 17 Dec 2026, 08:40:37 → 15:05:39 IST (6 h 25 min). 71,098 attempts; verdicts matched the fixture manifest. | [Run log](runs/official-6h-2026-12-17/README.md) · [PR #20](https://github.com/loktrishal-05/flakeledger/pull/20) |
+| `verify-run --official` | PASS. Largest work gap: 5 min; 1 clock regression of 3 ms. | [Audit](runs/official-6h-2026-12-17/README.md) |
+| Recovery | Memory pressure killed the process tree at 11:37:43 IST. The build orchestrator (no human) ran `resume` at 11:40:19 IST, which recovered the stale lock and kept 30,352 completed `runKeys`; 0 duplicates. | [Restart timeline](runs/official-6h-2026-12-17/README.md) |
+| Tirion on the official run | 3/4 flakes `PATCHED` and `REPLAY_OK`. The order flake ended in `ERROR`: attempt 2 diagnosed it but made no edit. Publishing was off. | [Fixer outcomes](runs/official-6h-2026-12-17/README.md) |
+| Live publishing | Tirion patched 3/3 flakes; 3/3 `REPLAY_OK`. SonarQube gate OK, receipts `READY_FOR_REVIEW`, PR bodies `VERIFIED`. | [Demo run](runs/demo-publish-2026-12-17/README.md) · [PR #17](https://github.com/loktrishal-05/flakeledger/pull/17) |
+| Duplicate publishing effects | 0 in the live demo. Nothing merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
+| `npm run acceptance` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-2026-12-17.md) · [PR #20](https://github.com/loktrishal-05/flakeledger/pull/20) |
+| Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
 
-This was a development run on the bundled fixture. For example, the [checkout receipt](dev-log/e2e-pipeline-2026-12-17.md#example-receipt-order-flake) shows all 8 previously failing seeds and 20 fresh seeds passing. It still says `NEEDS_REVIEW`: there was no PR gate result. Duplicate effects during live publishing and the official unattended run: **not measured yet**.
+The [live demo](runs/demo-publish-2026-12-17/README.md) opened draft PRs [#1](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1), [#2](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2) and [#3](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3) on `loktrishal-05/flakeledger-demo-shop` and exposed a [Sonar gate recognition bug fixed in #16](https://github.com/loktrishal-05/flakeledger/pull/16).
+The [official run](runs/official-6h-2026-12-17/README.md) led to fixes for [no-change retries (#14)](https://github.com/loktrishal-05/flakeledger/pull/14) and [clock-step tolerance (#19)](https://github.com/loktrishal-05/flakeledger/pull/19). A flaky test in our own suite exposed a [run-lock bug under PID reuse (#21)](https://github.com/loktrishal-05/flakeledger/pull/21).
 
 ## How it works
 
@@ -39,6 +43,8 @@ npm ci
 npm test
 node bin/flakeledger.ts doctor
 ```
+
+Run `npm run acceptance` to check the [acceptance checklist](ACCEPTANCE.md). Review any `MANUAL` items separately.
 
 **Try Hunter first.** If `doctor` reports a missing Tirion executable, you can still run this block. It needs neither a model account nor GitHub publishing access. Use a fresh run directory each time. The seed and time limits below follow the [recorded pipeline command](dev-log/e2e-pipeline-2026-12-17.md).
 

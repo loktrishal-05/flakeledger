@@ -103,6 +103,15 @@ test('timeouts apply only to test options, not timer calls, assignments or sourc
   assert.ok(patch(`${original}\nclock.setTimeout(fn, 5); const timeout = 42; // timeout: 999`).ok);
 });
 
+test('inventory rejects deletion of direct, method and named Node assertions', () => {
+  for (const module of ['node:assert', 'node:assert/strict']) {
+    const imports = `import assert, { strictEqual, deepStrictEqual, equal, ok, throws, rejects, match, doesNotThrow as safe } from '${module}';`;
+    for (const name of ['assert', 'assert.ok', 'strictEqual', 'deepStrictEqual', 'equal', 'ok', 'throws', 'rejects', 'match', 'safe']) {
+      blocked('inventory', patch(`${imports}\n${original}`, `${imports}\n${original}\n${name}(value);`));
+    }
+  }
+});
+
 test('inventory counts actual calls per file, not comments or strings', () => {
   blocked('inventory', patch('assert.ok(value); // test('));
   blocked('inventory', patch(`it('assert.ok(value)', () => { /* assert.ok(value); */ });`));

@@ -170,6 +170,29 @@ function ledger(dir: string, name: string) {
   return rows;
 }
 
+for (const point of ['push-intent', 'pr-intent']) test(`push URL change after ${point} blocks the effect`, async t => {
+  const { runDir, receipt } = await prepare(t);
+  const { repoDir, git } = repository(t);
+  git('remote', 'add', 'origin', 'first');
+  writeFileSync(join(runDir, 'manifest.json'), JSON.stringify({ runId: 'run', target: true, expectedVerdicts: [],
+    originFingerprint: createHash('sha256').update('first').digest('hex') }));
+  process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+  t.after(() => { delete process.env.FLAKELEDGER_GH; });
+  const calls: string[] = [];
+  await assert.rejects(publish({ runDir, repoDir, receipt, publish: true,
+    chaos(current) {
+      if (current === point) git('remote', 'set-url', '--push', 'origin', 'second');
+    },
+    async gitRemote(...args) {
+      calls.push(args[0]!);
+      return `${receipt.change.candidateSha}\trefs/heads/${receipt.change.branch}`;
+    } }), /Remote changed/);
+  assert.deepEqual(calls, point === 'push-intent' ? [] : ['push', 'ls-remote']);
+  assert.equal(existsSync(join(repoDir, 'calls.json')), false);
+  assert.equal(ledger(runDir, 'events').at(-1)?.action, 'remote_changed');
+  assert.equal(ledger(runDir, 'effects').at(-1)?.phase, 'INTENT');
+});
+
 test('default is local only: chained receipt, honest uncertainty and one-line revert', async t => {
   const { runDir, receipt } = await prepare(t);
   await publish({ runDir, repoDir: runDir, receipt });

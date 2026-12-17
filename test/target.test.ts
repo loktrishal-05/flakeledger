@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { main } from '../src/cli.ts';
 import { allowedEdits } from '../src/fixer.ts';
 import { readAttempts, readLedger, readManifest } from '../src/run-data.ts';
-import { fileReport } from '../src/runner.ts';
+import reporter from '../src/reporter.ts';
+import { fileReport, runFile } from '../src/runner.ts';
 import { runShift } from '../src/shift.ts';
 import { cleanOrigin, loadTarget, repositoryRoot } from '../src/target.ts';
 import { repository } from './fakes/repository.ts';
@@ -26,7 +28,7 @@ for (const key of [undefined, 'demo_shop']) test(`demo checkout: hunt, replay an
   git('remote', 'add', 'origin', 'git@example.invalid:demo/shop.git');
   let refLine = '';
   const polls: (string | null)[] = [];
-  const report = await runShift({ repoDir, runDir, minutes: 3, maxSeed: 2, maxTirionCalls: 1, publish: true,
+  const report = await runShift({ repoDir, runDir, allowDirty: Boolean(key), minutes: 3, maxSeed: 2, maxTirionCalls: 1, publish: true,
     sonarFetch: async url => {
       polls.push(new URL(String(url)).searchParams.get('projectKey'));
       return Response.json({ projectStatus: { status: 'OK', revision: readFileSync(remote, 'utf8') } });
@@ -54,7 +56,14 @@ for (const key of [undefined, 'demo_shop']) test(`demo checkout: hunt, replay an
   assert.equal(published?.state, key ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW');
   assert.deepEqual(polls, key ? [key] : []);
   const calls = JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8'));
-  assert.ok(calls.some((args: string[]) => args[1] === 'create'));
+  const create = calls.find((args: string[]) => args[1] === 'create');
+  assert.ok(create);
+  const body = create[create.indexOf('--body') + 1];
+  if (key) assert.match(body, /awaiting SonarQube/);
+  else {
+    assert.ok(body.includes('SonarQube gate: unknown (not configured for this repository)'));
+    assert.doesNotMatch(body, /awaiting/i);
+  }
   assert.equal(await main(['verify-run', '--repo', repoDir, '--run-dir', runDir]), 0);
 });
 
@@ -65,14 +74,18 @@ test('CLI uses file IDs, reports unknown seeding and preserves unscored evidence
   const config = join(repoDir, 'flakeledger.json');
   const data = { tests: ['test/total.test.js'], allowedEdit: 'test-and-imports', sonarProjectKey: 'demo_shop' };
   writeFileSync(config, JSON.stringify(data));
-  assert.equal(await main(['run', ...args, '--max-seed', '1', '--minutes', '1', '--no-fix']), 0);
-  assert.equal(await main(['resume', ...args, '--no-fix']), 0);
+  const run = ['run', ...args, '--max-seed', '1', '--minutes', '1', '--no-fix'];
+  assert.equal(await main(run), 1);
+  assert.equal(existsSync(join(runDir, 'manifest.json')), false);
+  assert.equal(await main([...run, '--allow-dirty']), 0);
+  assert.equal(await main(['resume', ...args, '--no-fix', '--allow-dirty']), 0);
   assert.equal(readManifest(runDir).dirty, true);
   assert.equal(readManifest(runDir).origin, null);
   assert.equal(readAttempts(runDir).length, 1);
   t.mock.method(console, 'log', () => {});
   assert.equal(await main(['report', ...args]), 0);
   const report = readFileSync(join(runDir, 'morning-report.md'), 'utf8');
+  assert.match(report, /dirty/);
   assert.match(report, /seeded: unknown/);
   assert.match(report, /No expected verdicts/);
   assert.match(report, /not_reproduced/);
@@ -114,9 +127,61 @@ test('only actual one-level local imports expand the edit set', t => {
     [file, 'src/cart.js', 'src/catalog.js']);
 });
 
+test('empty files and failed workers are errors, not observations', async t => {
+  const { repoDir } = repository(t, false, true);
+  const file = 'test/empty.test.js';
+  writeFileSync(join(repoDir, file), 'export {};');
+  const results = await runFile({ file, worktree: repoDir, seed: 1, target: true, timeoutMs: 10000 });
+  assert.equal(results[0]?.outcome, 'error');
+  process.env.FLAKELEDGER_FILE_MODE = '1';
+  t.after(() => { delete process.env.FLAKELEDGER_FILE_MODE; });
+  for (const [name, failureType] of [[file, 'testCodeFailure'], ['timeout', 'testTimeoutFailure']] as const) {
+    const error = Object.assign(new Error('spawn EPERM'), { failureType });
+    async function* events() {
+      yield { type: 'test:fail', data: { file, name, details: { error } } };
+    }
+    let output = '';
+    for await (const line of reporter(events())) output += line;
+    assert.equal(JSON.parse(output).outcome, 'error');
+    assert.equal(fileReport(output, 1).outcome, 'error');
+  }
+});
+
+for (const change of ['head', 'dirty']) test(`Hunter stops before another slice after ${change} changes`, async t => {
+  const { repoDir, git, baseCommit } = repository(t, false, true);
+  const runDir = join(repoDir, 'results');
+  let changed = false;
+  await assert.rejects(runShift({ repoDir, runDir, minutes: 1, maxSeed: 2, sliceSeeds: 1, noFix: true,
+    async runner(options) {
+      if (!changed) {
+        changed = true;
+        if (change === 'dirty') writeFileSync(join(repoDir, 'new.txt'), 'changed');
+        else git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-p', baseCommit, '-m', 'next'));
+      }
+      return runFile(options);
+    } }), /Target changed/);
+  assert.equal(readLedger(runDir, 'events').at(-1)?.action, 'target_changed');
+  assert.equal(readAttempts(runDir).length, 5);
+});
+
+test('resume compares effective push URLs even when both displays are private', async t => {
+  const { repoDir, git } = repository(t, false, true);
+  const runDir = join(repoDir, 'results');
+  git('remote', 'add', 'origin', 'fetch-only');
+  git('remote', 'set-url', '--push', 'origin', 'first');
+  await runShift({ repoDir, runDir, minutes: 1, maxSeed: 1, noFix: true });
+  const manifest = readManifest(runDir);
+  assert.equal(manifest.origin, '[local or private remote]');
+  assert.equal(manifest.originFingerprint, createHash('sha256').update('first').digest('hex'));
+  git('remote', 'set-url', '--push', 'origin', 'second');
+  await assert.rejects(runShift({ repoDir, runDir, resume: true }), /Remote changed/);
+  assert.equal(readLedger(runDir, 'events').at(-1)?.action, 'remote_changed');
+});
+
 test('target files aggregate sibling failures but never count broken runs as passes', () => {
-  const pass = JSON.stringify({ outcome: 'pass', message: '' });
-  const fail = JSON.stringify({ outcome: 'fail', message: 'broken' });
+  const pass = JSON.stringify({ outcome: 'pass', testLevel: true, message: '' });
+  const fail = JSON.stringify({ outcome: 'fail', testLevel: true, message: 'broken' });
+  assert.equal(fileReport(JSON.stringify({ outcome: 'pass', testLevel: false, message: '' }), 0).outcome, 'error');
   assert.equal(fileReport(`${pass}\n${fail}`, 1).outcome, 'fail');
   for (const output of ['', pass, '{', '{}', JSON.stringify({ harnessError: true })]) {
     assert.equal(fileReport(output, 1).outcome, 'error');

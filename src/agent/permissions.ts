@@ -1,11 +1,10 @@
 import { posix } from 'node:path';
+import type { ToolKind as Kind } from './tools/types.ts';
 
 export type Action = 'allow' | 'ask' | 'deny';
 export type Rule = { tool: string; pattern?: string; action: Action; source?: string };
 export type Mode = 'plan' | 'build' | 'auto';
 export type Decision = { action: Action; rule?: Rule; reason: string };
-
-type Kind = 'read' | 'edit' | 'execute' | 'other';
 
 const dangerousRules: readonly Rule[] = [
   ...[
@@ -17,7 +16,7 @@ const dangerousRules: readonly Rule[] = [
     .map((pattern): Rule => ({ tool: 'kind:edit', pattern, action: 'deny' })),
 ];
 
-export function BUILTIN_RULES(mode: Mode): Rule[] {
+export function BUILTIN_RULES(mode: Mode, readOnlyHint = false): Rule[] {
   return [
     ...dangerousRules.map(rule => ({ ...rule })),
     { tool: 'kind:edit', pattern: '**/package-lock.json', action: 'ask' },
@@ -25,6 +24,7 @@ export function BUILTIN_RULES(mode: Mode): Rule[] {
     { tool: 'kind:edit', action: mode === 'plan' ? 'deny' : mode === 'build' ? 'ask' : 'allow' },
     { tool: 'kind:execute', action: mode === 'auto' ? 'allow' : 'ask' },
     { tool: 'kind:other', action: 'allow' },
+    { tool: 'kind:mcp', action: mode === 'auto' || mode === 'plan' && readOnlyHint ? 'allow' : mode === 'build' ? 'ask' : 'deny' },
     ...(mode === 'plan' ? [{ tool: 'webfetch', action: 'ask' as const }] : []),
   ];
 }
@@ -100,7 +100,7 @@ function matches(rule: Rule, tool: string, target: string, kind?: Kind): boolean
   if (rule.tool !== '*' && rule.tool !== tool && rule.tool !== `kind:${kind}`) return false;
   if (rule.pattern === undefined) return true;
   if (tool === 'bash') return matchGlob(commandText(rule.pattern), commandText(target), true);
-  if (kind === 'execute' || kind === 'other' || tool === 'webfetch') {
+  if (kind === 'execute' || kind === 'other' || kind === 'mcp' || tool === 'webfetch') {
     return wildcardMatch(rule.pattern, target);
   }
   return wildcardMatch(pathText(rule.pattern).replace(/^\.\//, ''), posix.normalize(pathText(target)));
@@ -119,11 +119,12 @@ function strictest(rules: readonly Rule[], tool: string, target: string, kind?: 
 }
 
 export function evaluate({
-  tool, kind, target, mode, configRules = [], sessionGrants = [],
+  tool, kind, target, mode, readOnlyHint = false, configRules = [], sessionGrants = [],
 }: {
   tool: string; kind: Kind; target: string; mode: Mode;
-  configRules?: readonly Rule[]; sessionGrants?: readonly Rule[];
+  readOnlyHint?: boolean; configRules?: readonly Rule[]; sessionGrants?: readonly Rule[];
 }): Decision {
+  if (kind === 'mcp' && mode === 'plan' && !readOnlyHint) return { action: 'deny', reason: 'plan mode is read-only' };
   for (const rule of dangerousRules) {
     if (matches(rule, tool, target, kind) && !configRules.some(config =>
       config.action === 'allow' && config.pattern === rule.pattern && matches(config, tool, target, kind),
@@ -135,7 +136,7 @@ export function evaluate({
   const layers = [
     { rules: sessionGrants, label: 'session grant' },
     { rules: configRules, label: 'config rule' },
-    { rules: BUILTIN_RULES(mode).slice(dangerousRules.length), label: `${mode} mode` },
+    { rules: BUILTIN_RULES(mode, readOnlyHint).slice(dangerousRules.length), label: `${mode} mode` },
   ];
   for (const { rules, label } of layers) {
     const rule = strictest(rules, tool, target, kind);

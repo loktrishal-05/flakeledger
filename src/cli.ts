@@ -18,6 +18,7 @@ const help = `Usage: flakeledger [--help | --version]
   report --run-dir runs/<id> [--repo <dir>]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
+  config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
 --fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
@@ -35,6 +36,14 @@ Planned commands (not yet implemented):
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
+    if (command === 'config') {
+      const { values: { json, ...flags } } = parseArgs({ args, options: {
+        json: { type: 'boolean' }, model: { type: 'string' }, theme: { type: 'string' },
+        motion: { type: 'string' }, mode: { type: 'string' }, agent: { type: 'string' },
+      } });
+      const { printConfig } = await import('./config/print.ts');
+      return printConfig(cwd, json === true, flags);
+    }
     if (command === 'doctor') {
       if (args.length) throw new RangeError('doctor does not accept arguments');
       const { doctor } = await import('./doctor.ts');
@@ -127,6 +136,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
   switch (command) {
     case 'run':
     case 'resume':
+    case 'config':
     case 'doctor':
     case 'verify-run':
     case 'report':

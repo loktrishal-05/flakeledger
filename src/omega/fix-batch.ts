@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { classify } from '../classify.ts';
 import { cleanupWorktree, proposeFix, scratch, type FixAttempt, type Invocation } from '../fixer.ts';
 import { checkPatch } from '../guards.ts';
-import { redactedJson, type LedgerRecord } from '../ledger.ts';
+import { redactedJson, scrub, type LedgerRecord } from '../ledger.ts';
 import { loadManifest } from '../manifest.ts';
 import { readAttempts, readLedger } from '../run-data.ts';
 import { verifierTarget } from './crew.ts';
@@ -16,6 +16,7 @@ export interface FixControls {
   signal: AbortSignal;
   onReady(): void;
   noFix?: boolean;
+  fixTimeoutSec?: number;
   stopRequested?: () => boolean;
   budget?: ReturnType<typeof import('../budget.ts').callBudget>;
 }
@@ -39,7 +40,13 @@ export function latest(history: LedgerRecord[], includeVerification = true) {
     .map(e => [String(e.testId), e]));
 }
 
-export const fixerBudgetSec = 300;
+function retryEvidence(previous: FixAttempt | LedgerRecord) {
+  if (previous.status !== 'no_change') return `Tirion exited ${previous.exitCode}`;
+  const message = scrub(String(previous.finalText ?? '')).slice(0, 500);
+  return `the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`;
+}
+
+export const fixerBudgetSec = 600;
 export const minimumFixSec = 60;
 
 function eligible(last?: LedgerRecord) {
@@ -121,7 +128,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     const failingSeeds = rows.filter(row => row.testId === testId && row.outcome === 'fail')
       .map(({ seed, outputTail }) => ({ seed, outputTail }));
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
-    let failure = String(last?.replayTail ?? last?.status ?? last?.state);
+    let failure = last?.state === 'RETRY' ? retryEvidence(last) : String(last?.replayTail ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
       if (controls.stopRequested?.() || controls.budget?.available() === false) break;
       if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
@@ -133,7 +140,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
           throw error;
         }
       }
-      const timeoutSec = Math.min(fixerBudgetSec, Math.floor(remainingMs() / 1000));
+      const timeoutSec = Math.min(controls.fixTimeoutSec ?? fixerBudgetSec, Math.floor(remainingMs() / 1000));
       if (controls.stopRequested?.() || signal.aborted || timeoutSec < minimumFixSec) break;
       const runId = resolve(runDir);
       const { branch } = scratch(repoDir, testId, attempt, runId);
@@ -165,10 +172,10 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         event('fix_finished', { ...details, ...interrupted(attempt) });
         break;
       }
-      if (exitCode === 143 || exitCode === 75) {
+      if (status === 'no_change' || exitCode === 143 || exitCode === 75) {
         event('fix_finished', { ...details, state: attempt < 3 ? 'RETRY' : 'NEEDS_REVIEW' });
         guardRule = undefined;
-        failure = `Tirion exited ${exitCode}`;
+        failure = retryEvidence(result);
         continue;
       }
       if (status !== 'ok' && status !== 'incomplete') {

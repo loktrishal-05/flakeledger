@@ -31,6 +31,7 @@ interface ShiftOptions extends PublicationOptions {
   chaosKillAt?: string;
   chaosKillAfter?: number;
   heartbeatSec?: number;
+  fixTimeoutSec?: number;
   maxTirionCalls?: number;
   now?: () => number;
   runner?: typeof runFile;
@@ -66,6 +67,10 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   const maxSeed = options.maxSeed ?? defaults?.maxSeed;
   const sliceSeeds = options.sliceSeeds ?? defaults?.sliceSeeds ?? 20;
   const heartbeatSec = options.heartbeatSec ?? defaults?.heartbeatSec ?? 300;
+  const fixTimeoutSec = options.fixTimeoutSec ?? defaults?.fixTimeoutSec ?? fixerBudgetSec;
+  if (!Number.isSafeInteger(fixTimeoutSec) || fixTimeoutSec < minimumFixSec || fixTimeoutSec > 2_147_482) {
+    throw new RangeError('Invalid --fix-timeout-sec: expected 60 to 2147482 whole seconds');
+  }
   const maxTirionCalls = options.maxTirionCalls ?? defaults?.maxTirionCalls ?? 12;
   if (!minutes || !Number.isFinite(minutes * 60_000) || minutes <= 0 ||
       !Number.isSafeInteger(maxTirionCalls) || maxTirionCalls < 0 ||
@@ -76,7 +81,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   }
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
   const runId = previous?.runId ?? basename(resolve(runDir));
-  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, maxTirionCalls, timeoutMs: 10_000 };
+  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000 };
   const expectedVerdicts = previous?.expectedVerdicts ?? loadManifest().map(({ testId, expectedVerdict }) =>
     ({ testId, expectedVerdict }));
   const files = Map.groupBy(expectedVerdicts, entry => entry.testId.split('#')[0]!);
@@ -141,7 +146,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   async function runAttempts(firstSeed: number, limit?: number) {
     // A resumed shift can already have work for the Fixer. Leave the cursor
     // untouched so a fix-only pass cannot skip an unfinished Hunter seed.
-    if (nextSeed > (limit ?? Infinity) || (deadline - now() < (fixerBudgetSec + 60) * 1000 && pending())) {
+    if (nextSeed > (limit ?? Infinity) || (deadline - now() < (fixTimeoutSec + 60) * 1000 && pending())) {
       recordRecovery(false);
       return;
     }
@@ -177,7 +182,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, noFix: options.noFix,
+      fixer: { repoDir, fixTimeoutSec, noFix: options.noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

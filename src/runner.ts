@@ -91,7 +91,8 @@ export async function runFile({
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
-    env: { FLAKE_SEED: String(seed), SystemRoot: process.env.SystemRoot },
+    env: { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
+      FLAKE_SEED: String(seed), SystemRoot: process.env.SystemRoot },
   });
   let child;
   try {

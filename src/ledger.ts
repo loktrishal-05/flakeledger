@@ -35,10 +35,16 @@ export function scrub(text: string, secrets: string[] = environmentSecrets()) {
   return text.replace(home, '~').replace(token, '[REDACTED]');
 }
 
+// Historical hashes use UTF-16 code-unit order, independent of locale.
+function compareKeys(a: string, b: string) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 function canonicalJson(record: object) {
   return JSON.stringify(record, (_, value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+    return Object.fromEntries(Object.keys(value).sort(compareKeys).map(key => [key, value[key]]));
   });
 }
 

@@ -37,6 +37,8 @@ test('only literal false is safe for skip and todo; bracket calls are blocked', 
 test('commented test and it calls', () => {
   blocked('commented-test', patch(`// ${original}`));
   blocked('commented-test', patch('/* it("name", fn); */'));
+  blocked('commented-test', patch('const x = a / b; // test\n  ("name", fn);'));
+  assert.ok(patch(`${original}\n// ${'/'.repeat(20000)}`).ok);
 });
 
 test('retry options, reruns, loops and recursive assertion functions', () => {

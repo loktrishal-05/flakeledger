@@ -164,7 +164,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     recordRecovery(false);
   }
   try {
-    const publisher = { publish: options.publish, gitRemote: options.gitRemote, suspended: false };
+    const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
       fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
         signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },

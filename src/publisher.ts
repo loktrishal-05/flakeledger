@@ -17,6 +17,7 @@ export class HeadMismatch extends Error {}
 
 export interface PublicationOptions {
   publish?: boolean;
+  sonarFetch?: typeof fetch;
   gitRemote?: (...args: string[]) => Promise<string>;
 }
 
@@ -27,14 +28,7 @@ interface Options extends PublicationOptions {
   chaos?: ReturnType<typeof chaosHook>;
 }
 
-export async function publish(options: Options) {
-  const { receipt, runDir, repoDir, chaos } = options;
-  const { taskId, change: { branch, candidateSha } } = receipt;
-  if (branch !== `fix/${taskId}` || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidateSha)) {
-    throw new Error('Invalid publication target');
-  }
-  const body = writeReceipt(runDir, receipt);
-  if (!options.publish) return;
+export function publicationCommands(repoDir: string, signal?: AbortSignal) {
   async function execute(command: string, args: string[]) {
     const script = nodeScript(command);
     const env = { ...environment(), GH_TOKEN: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
@@ -42,7 +36,7 @@ export async function publish(options: Options) {
     const executable = resolveExecutable(script ? process.execPath : command);
     return new Promise<string>((done, reject) => {
       const child = execFile(executable, script ? [safePath(root, script), ...args] : args,
-        { cwd: repoDir, env, windowsHide: true }, (error, stdout) => {
+        { cwd: repoDir, env, signal, windowsHide: true }, (error, stdout) => {
           clearTimeout(timer);
           if (error) reject(new Error('Publication command failed'));
           else done(stdout.trim());
@@ -51,8 +45,23 @@ export async function publish(options: Options) {
       const timer = setTimeout(() => killTree(child, 5000), 30_000);
     });
   }
-  const git = options.gitRemote ?? ((...args: string[]) => execute('git', args));
-  const gh = (...args: string[]) => execute(process.env.FLAKELEDGER_GH || 'gh', args);
+  return {
+    git: (...args: string[]) => execute('git', args),
+    gh: (...args: string[]) => execute(process.env.FLAKELEDGER_GH || 'gh', args),
+  };
+}
+
+export async function publish(options: Options) {
+  const { receipt, runDir, repoDir, chaos } = options;
+  const { taskId, change: { branch, candidateSha } } = receipt;
+  if (branch !== `fix/${taskId}` || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidateSha)) {
+    throw new Error('Invalid publication target');
+  }
+  const body = writeReceipt(runDir, receipt);
+  if (!options.publish) return;
+  const commands = publicationCommands(repoDir);
+  const git = options.gitRemote ?? commands.git;
+  const { gh } = commands;
   const ref = `refs/heads/${branch}`;
   const withEffect = effects(runDir, kind => chaos?.(kind === 'push' ? 'push-intent' : 'pr-intent'));
   async function remoteHead() {

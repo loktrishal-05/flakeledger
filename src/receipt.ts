@@ -4,6 +4,7 @@ import { safePath } from './safe-path.ts';
 import type { FixTask } from './fixer.ts';
 import { appendLine, recoverLedger, type LedgerRecord } from './ledger.ts';
 import { writeRunJson } from './run-data.ts';
+import type { pollGate } from './sonar.ts';
 import type { Verified } from './verifier.ts';
 
 export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified) {
@@ -30,15 +31,44 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
 
 export type Receipt = ReturnType<typeof buildReceipt>;
 
-export function writeReceipt(runDir: string, receipt: Receipt) {
+type Result = Awaited<ReturnType<typeof pollGate>>;
+
+function latestReceipt(runDir: string, receipt: Receipt) {
+  return recoverLedger(safePath(runDir, 'receipts.jsonl')).records.findLast(r => r.receiptId === receipt.receiptId);
+}
+
+export function savedGate(runDir: string, receipt: Receipt) {
+  return recordedGate(latestReceipt(runDir, receipt));
+}
+
+function recordedGate(row?: LedgerRecord) {
+  const sonar = row?.sonar as Result | undefined;
+  if (sonar?.gate === 'pass' || sonar?.gate === 'fail') return sonar;
+}
+
+export function writeReceipt(runDir: string, receipt: Receipt, result?: Result) {
   if (!/^[a-zA-Z0-9_-]+$/.test(receipt.taskId)) throw new Error('Invalid receipt id');
   const path = safePath(runDir, 'receipts.jsonl');
-  const existing = recoverLedger(path).records.find(r => r.receiptId === receipt.receiptId);
-  const row = existing ?? appendLine(path, receipt);
+  const existing = latestReceipt(runDir, receipt);
+  const saved = recordedGate(existing);
+  const gate = saved ?? result;
+  const passed = gate?.gate === 'pass';
+  const complete = gate && gate.gate !== 'unknown';
+  const updated = complete ? { ...receipt, sonar: { ...receipt.sonar, ...gate },
+    status: passed ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW',
+    notVerified: receipt.notVerified.filter(item => item !== 'SonarQube Cloud gate') } : receipt;
+  // Render canonical ledger order on the first edit as well as after recovery.
+  let row = existing;
+  if (!row || (complete && !saved)) {
+    appendLine(path, updated);
+    row = latestReceipt(runDir, receipt)!;
+  }
   const dir = safePath(runDir, 'receipts');
   mkdirSync(dir, { recursive: true });
   writeRunJson(safePath(dir, `${receipt.taskId}.json`), row);
-  const body = ['## UNVERIFIED: awaiting SonarQube', '', 'AI-authored by Tirion. Human review required.', '',
+  let title = '## UNVERIFIED: awaiting SonarQube';
+  if (complete) title = `## ${passed ? 'VERIFIED' : 'NEEDS_REVIEW'}: [SonarQube gate](${gate.link})`;
+  const body = [title, '', 'AI-authored by Tirion. Human review required.', '',
     `Rollback: \`${receipt.revert}\``, '', '```json', JSON.stringify(row, null, 2).replaceAll('`', '\\u0060'), '```', ''].join('\n');
   writeFileSync(safePath(dir, `${receipt.taskId}.md`), body, { flush: true });
   return body;

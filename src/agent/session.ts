@@ -4,6 +4,7 @@ import {
   type RunOutput, type RunStreamEvent, type ToolApprovalRequest,
 } from '@future-agi/omega-core';
 import { scrub } from '../ledger.ts';
+import type { SessionStore } from '../session/store.ts';
 import type { EventBus } from './event-bus.ts';
 import { makeEvent, type EventPayload, type EventType } from './events.ts';
 import { evaluate, failClosed, GrantStore, type Mode, type Rule } from './permissions.ts';
@@ -21,6 +22,7 @@ export type SessionOptions = {
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
+  store?: Pick<SessionStore, 'verify' | 'load'>;
 };
 export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
 type TurnOptions = { files?: string[]; signal?: AbortSignal };
@@ -60,7 +62,8 @@ async function ask(run: Run, request: ApprovalRequest): Promise<Choice> {
   }
 }
 
-async function authorize(run: Run, { callId, toolName: tool, arguments: input }: ToolApprovalRequest) {
+async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
+  Pick<ToolApprovalRequest, 'callId' | 'toolName' | 'arguments'>) {
   const { options, grants } = run;
   const { registry, mode, configRules, interactive } = options;
   const entry = registry.get(tool);
@@ -91,6 +94,30 @@ async function confirmTool(run: Run, request: ApprovalRequest) {
   emit('tool.approval', { callId, tool, reason, decision: choice });
   return choice === 'allow-once' || choice === 'allow-session' || choice === 'allow-always'
     ? { approved: true } : { approved: false, reason: 'Approval denied' };
+}
+
+async function verifyCommand(run: Run, args: string): Promise<TurnResult> {
+  const { registry } = run.options;
+  const start = performance.now();
+  let input: JsonObject;
+  try {
+    input = JSON.parse(args);
+  } catch {
+    throw new Error('Usage: /verify {"file":"path.test.ts","failingSeeds":[1,3],"passingSeeds":[2,4]}');
+  }
+  const callId = crypto.randomUUID();
+  const tool = 'verify';
+  run.emit('tool.call', { callId, tool, input });
+  const approval = await authorize(run, { callId, toolName: tool, arguments: input });
+  const result = approval.approved ? await registry.run(tool, input, run.ctx)
+    : { ok: false, output: approval.reason ?? 'Approval denied' };
+  const text = result.output;
+  run.emit('tool.result', { callId, ok: result.ok, output: text.slice(0, 4000), truncated: text.length > 4000,
+    durationMs: performance.now() - start });
+  run.emit('message.end', { messageId: crypto.randomUUID(), role: 'assistant', text });
+  if (run.ctx.signal.aborted) return { reason: 'cancelled', text };
+  if (!approval.approved) return { reason: 'approval-denied', text };
+  return { reason: result.ok ? 'done' : 'error', text };
 }
 
 async function attach(run: Run, files: string[], prompt: string) {
@@ -189,17 +216,30 @@ export class AgentSession {
 
   async turn(prompt: string, { files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
     const options = { ...this.#options };
-    const { sessionId, cwd, bus } = options;
+    const { sessionId, cwd, bus, store } = options;
     const turn = ++this.#turn;
     const start = performance.now();
     const emit: Emit = (type, payload) => bus.emit(makeEvent(type, { sessionId, turn, at: new Date().toISOString() }, payload));
-    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles };
+    const ledger = store && {
+      verify: () => store.verify(sessionId),
+      async recent(n: number) {
+        const { events } = await store.load(sessionId);
+        return events.slice(-n).map(event => `#${event.seq} turn ${event.turn} ${event.type}`);
+      },
+    };
+    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit };
     const run = { options, ctx, emit, grants: this.#grants };
     emit('turn.start', { prompt, files: [...files] });
     let result: TurnResult;
     try {
       signal.throwIfAborted();
-      result = await this.#run(run, await attach(run, files, prompt));
+      const command = prompt.trim().match(/^\/verify(?:\s|$)/);
+      if (command) {
+        result = await verifyCommand(run, prompt.trim().slice(command[0].length));
+        this.#history.push({ role: 'user', content: prompt }, { role: 'assistant', content: result.text });
+      } else {
+        result = await this.#run(run, await attach(run, files, prompt));
+      }
     } catch (error) {
       if (!signal.aborted) emit('error', { message: scrub(error instanceof Error ? error.message : String(error)) });
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };

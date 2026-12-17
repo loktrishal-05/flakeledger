@@ -8,6 +8,10 @@ import { glob } from './glob.ts';
 import { grep } from './grep.ts';
 import { list } from './list.ts';
 import { read } from './read.ts';
+import { hunt } from './hunt.ts';
+import { replay } from './replay.ts';
+import { ledger } from './ledger.ts';
+import { verify } from './verify.ts';
 import type { Tool, ToolContext, ToolResult } from './types.ts';
 
 export function readOnlyTools(): Tool[] {
@@ -15,7 +19,7 @@ export function readOnlyTools(): Tool[] {
 }
 
 export function allTools(): Tool[] {
-  return [...readOnlyTools(), write, edit, applyPatch, bash, todo];
+  return [...readOnlyTools(), write, edit, applyPatch, bash, todo, hunt, replay, ledger, verify];
 }
 
 export class ToolRegistry {

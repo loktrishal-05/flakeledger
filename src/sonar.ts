@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { RemoteChanged } from './remote.ts';
 import { publicationCommands } from './publisher.ts';
 
 const project = 'loktrishal-05_flakeledger';
@@ -64,7 +65,8 @@ export async function prCheckConclusion(headSha: string, gh: Gh = publicationCom
         check.app?.slug !== 'sonarcloud') return 'unknown';
     if (check.conclusion === 'success') return 'pass';
     if (check.conclusion === 'failure') return 'fail';
-  } catch {
+  } catch (error) {
+    if (error instanceof RemoteChanged) throw error;
     // Missing CLI, credentials, permissions or malformed GitHub data.
   }
   return 'unknown';

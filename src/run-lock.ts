@@ -75,7 +75,7 @@ function maintain(path: string, guard: string, token: string, refreshMs: number)
   };
 }
 
-export async function acquireLock(runDir: string, { resume = true, refreshMs = LOCK_REFRESH_MS } = {}) {
+export async function acquireLock(runDir: string, { resume = true, refreshMs = LOCK_REFRESH_MS, recoverExpired = true } = {}) {
   mkdirSync(runDir, { recursive: true });
   const path = safePath(runDir, '.lock');
   const guard = safePath(runDir, '.lock.recover');
@@ -92,7 +92,7 @@ export async function acquireLock(runDir: string, { resume = true, refreshMs = L
     const current = previous?.owner;
     if (!previous || current?.hostname !== hostname() || !Number.isSafeInteger(current.pid) || current.pid <= 0) throw busy;
     const refreshed = Date.parse(current.refreshedAt);
-    if (isDead(current.pid) || Date.now() - refreshed > staleMs) {
+    if (isDead(current.pid) || (recoverExpired && Date.now() - refreshed > staleMs)) {
       recover(path, guard, previous.original, owner, busy);
       return { release: maintain(path, guard, token, refreshMs), recovered: true };
     }

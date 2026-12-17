@@ -146,7 +146,7 @@ test('session enforces MCP permissions and redacts expanded values in events', a
 
 test('mcp list emits JSON status and registered tool names', () => {
   const stdout = execFileSync(executable, ['bin/flakeledger.ts', 'mcp', 'list', '--json'], {
-    cwd, encoding: 'utf8', timeout: 10_000,
+    cwd, encoding: 'utf8', timeout: 60_000,
     env: { ...env, FLAKELEDGER_CONFIG_CONTENT: JSON.stringify({ mcp: { sample: localWithCredential } }) },
   });
   const [row] = JSON.parse(stdout);

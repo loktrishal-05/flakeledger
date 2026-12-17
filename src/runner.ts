@@ -58,10 +58,12 @@ export function parseReports(ids: string[], stdout: string, code: number | null)
 // even for duplicate titles and nested suites. Never infer a pass from exit alone.
 export function fileReport(stdout: string, code: number | null): Report {
   const invalid = errorReport('Incomplete or invalid target test run');
+  let completed = false;
   let failure: string | undefined;
   try {
     for (const line of stdout.trimEnd().split('\n')) {
-      const { harnessError, outcome, message } = JSON.parse(line);
+      const { harnessError, outcome, message, testLevel } = JSON.parse(line);
+      completed ||= testLevel === true;
       if (harnessError || typeof message !== 'string' || !['pass', 'fail'].includes(outcome)) return invalid;
       if (outcome === 'fail') failure ??= message;
     }
@@ -69,7 +71,7 @@ export function fileReport(stdout: string, code: number | null): Report {
     return invalid;
   }
   const failed = failure !== undefined;
-  if (code !== (failed ? 1 : 0)) return invalid;
+  if (!completed || code !== (failed ? 1 : 0)) return invalid;
   return { order: 0, outcome: failed ? 'fail' : 'pass', outputTail: tail(failure ?? '') };
 }
 

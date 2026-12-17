@@ -21,6 +21,14 @@ function providerSettings(id: string, config: FlakeConfig, env: NodeJS.ProcessEn
   return { ...settings, apiKeyEnv, apiKey, baseUrl };
 }
 
+export function isGeminiEndpoint(baseUrl: string) {
+  try {
+    return new URL(baseUrl).hostname === "generativelanguage.googleapis.com";
+  } catch {
+    return false;
+  }
+}
+
 function splitRef(ref: string) {
   const slash = ref.indexOf('/');
   const providerId = ref.slice(0, slash);
@@ -85,7 +93,9 @@ export function createProvider(resolved: ReturnType<typeof resolveModel>): Model
   let provider: ModelProvider;
   switch (type) {
     case 'openai-compatible':
-      provider = new ChatCompletionsCompatibleProvider({ id, model, baseUrl, apiKey, defaultHeaders });
+      // Gemini thinking models reject replayed tool calls without a thought signature; Omega supplies Google's placeholder.
+      provider = new ChatCompletionsCompatibleProvider({ id, model, baseUrl, apiKey, defaultHeaders,
+        thoughtSignatureFallback: isGeminiEndpoint(baseUrl) });
       break;
     case 'anthropic':
       if (!apiKey) throw new Error('Anthropic requires an API key');

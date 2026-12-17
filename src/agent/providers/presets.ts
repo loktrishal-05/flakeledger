@@ -8,7 +8,7 @@ type Preset = {
 
 export const PRESETS: Readonly<Record<string, Preset>> = {
   gemini: { type: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    apiKeyEnv: 'GEMINI_API_KEY', label: 'Gemini', model: 'gemini-2.5-flash' },
+    apiKeyEnv: 'GEMINI_API_KEY', label: 'Gemini', model: 'gemini-flash-latest' },
   groq: { type: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1',
     apiKeyEnv: 'GROQ_API_KEY', label: 'Groq', model: 'llama-3.3-70b-versatile' },
   openrouter: { type: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1',

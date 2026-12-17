@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { isRetryingModelProvider, runAgent } from '@future-agi/omega-core';
-import { PRESETS, createProvider, listModels, pickDefaultModel, resolveModel } from '../src/agent/providers.ts';
+import { PRESETS, createProvider, isGeminiEndpoint, listModels, pickDefaultModel, resolveModel } from '../src/agent/providers.ts';
 import { main } from '../src/cli.ts';
 
 function tempDir(t: TestContext) {
@@ -81,7 +81,7 @@ test('default selection honors config and the full preset priority order', () =>
   }
   assert.equal(pickDefaultModel({}, env), null);
   assert.equal(pickDefaultModel({ providers: { gemini: { apiKeyEnv: 'CUSTOM_KEY' } } },
-    { CUSTOM_KEY: 'example', GROQ_API_KEY: 'example' }), 'gemini/gemini-2.5-flash');
+    { CUSTOM_KEY: 'example', GROQ_API_KEY: 'example' }), 'gemini/gemini-flash-latest');
 });
 
 test('scripted models stream through Omega, and Tirion is deferred', async t => {
@@ -204,4 +204,10 @@ test('models CLI loads a temp config, prints JSON and text, and shows guidance w
   delete process.env.GROQ_API_KEY;
   writeFileSync(config, '{}');
   assert.match((await run('models')).stdout, /Default model: none\. Set a provider API key/);
+});
+
+test('Gemini endpoints get the thought-signature fallback, other hosts do not', () => {
+  assert.equal(isGeminiEndpoint('https://generativelanguage.googleapis.com/v1beta/openai'), true);
+  assert.equal(isGeminiEndpoint('https://api.groq.com/openai/v1'), false);
+  assert.equal(isGeminiEndpoint('not a url'), false);
 });

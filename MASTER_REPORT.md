@@ -746,7 +746,8 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T15 | Live-demo fixes: real Sonar gate recognition, readable PR names | done (181/181 tests) | (this PR) | dev-log/T15.json; found by the live demo run (3 real draft PRs stuck in SONAR_PENDING with gate OK) |
 | DEMO | Live publishing demo on loktrishal-05/flakeledger-demo-shop | queued | | |
 | T16 | Acceptance runner (executes ACCEPTANCE.md, saves output) | done (183/183 tests; orchestrator run: 9 PASS, 0 FAIL, 4 MANUAL/PENDING) | #18 | dev-log/T16.json; acceptance evidence is saved with the official run |
-| T17 | verify-run clock-step tolerance (from official-run evidence) | done (188/188 tests; official run verify-run --official PASS) | (this PR) | dev-log/T17.json |
+| T17 | verify-run clock-step tolerance (from official-run evidence) | done (188/188 tests; official run verify-run --official PASS) | #19 | dev-log/T17.json |
+| T18 | Run lock survives PID reuse (flaky own test, found in CI) | done (194/194 tests) | (this PR) | dev-log/T18.json; trigger: intermittent CI failure on PR #19 (windows, 'locked by active pid 1744') |
 | RUN6H | Official 6-hour unattended run (R06), publishing on | queued | | |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

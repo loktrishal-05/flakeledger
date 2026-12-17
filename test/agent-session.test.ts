@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { functionModel, scriptedModel, type ScriptedTurn } from '@future-agi/omega-core/testing';
+import { EventBus } from '../src/agent/event-bus.ts';
+import { isAgentEvent, type AgentEvent } from '../src/agent/events.ts';
+import { AgentSession, type SessionOptions } from '../src/agent/session.ts';
+import { allTools, ToolRegistry } from '../src/agent/tools/registry.ts';
+
+const path = 'note.txt';
+const files = [path];
+function setup(t: TestContext, turns: ScriptedTurn[], options: Partial<SessionOptions> = {}) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'session-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const file = join(cwd, path);
+  writeFileSync(file, 'before');
+  const model = scriptedModel({ turns, stream: true });
+  const registry = new ToolRegistry();
+  for (const entry of allTools()) registry.register(entry);
+  const bus = new EventBus();
+  const events: AgentEvent[] = [];
+  bus.on(event => events.push(event));
+  t.after(() => {
+    assert.ok(events.every(isAgentEvent));
+    assert.equal(events.at(-1)?.type, 'turn.end');
+  });
+  const session = new AgentSession({ sessionId: 'one', cwd, model, modelRef: 'mock/test', registry, bus,
+    mode: 'build', configRules: [], interactive: true, systemPrompt: 'Help with code.', ...options });
+  const approvals = () => events.filter(e => e.type === 'tool.approval').map(e => e.decision);
+  const feedback = () => JSON.stringify(model.requests[1]?.messages.filter(m => m.role === 'tool'));
+  return { session, model, events, bus, file, approvals, feedback };
+}
+
+function call(name: string, args: Record<string, string>, id = 'first') {
+  return { toolCalls: [{ id, name, arguments: args }] };
+}
+const edit = call('edit', { path, oldString: 'before', newString: 'after' });
+const read = call('read', { path });
+
+test('streams words, commits the answer and carries a private history across model switches', async t => {
+  const { session, events } = setup(t, ['hello world']);
+  assert.equal((await session.turn('start')).reason, 'done');
+  assert.equal(events.filter(e => e.type === 'text.delta').map(e => e.text).join(''), 'hello world');
+  assert.deepEqual(events.slice(-3).map(e => e.type), ['message.end', 'usage', 'turn.end']);
+  assert.equal(events.find(e => e.type === 'message.end')?.text, 'hello world');
+  assert.equal(events.find(e => e.type === 'turn.end')?.reason, 'done');
+  const next = functionModel({ stream: true, respond: () => 'again' });
+  session.history().pop();
+  session.setModel(next, 'mock/next');
+  await session.turn('continue');
+  assert.deepEqual(next.requests[0]?.messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
+  assert.equal(next.requests[0]?.messages[2]?.content, 'hello world');
+  assert.equal(events.find(e => e.turn === 2 && e.type === 'usage' && e.model === 'mock/next')?.turn, 2);
+});
+
+test('read delivers full output to Omega, clips only the event and prices aggregate usage', async t => {
+  const usage = { inputTokens: 100, outputTokens: 20 };
+  const { file, feedback, session, events } = setup(t, [{ ...read, usage },
+    { content: 'ok', usage: { ...usage, inputTokens: 200 } }], {
+    pricing: { inputCostPerMTok: 2, outputCostPerMTok: 5 }, contextWindow: 8192,
+  });
+  writeFileSync(file, 'a'.repeat(999).concat('\n').repeat(6) + 'last line');
+  await session.turn('inspect');
+  assert.match(feedback(), /last line/);
+  assert.equal(events.find(e => e.type === 'tool.call')?.title, 'Read note.txt:1-2000');
+  const result = events.find(e => e.type === 'tool.result');
+  assert.ok(result?.ok && result.truncated && result.durationMs >= 0);
+  assert.equal(result.output.length, 4000);
+  assert.deepEqual(session.usageTotals(), { inputTokens: 300, outputTokens: 40, costUsd: 0.0008 });
+  const counts = events.find(e => e.type === 'usage');
+  assert.equal(counts?.contextTokens, 200);
+  assert.equal(counts.contextWindow, 8192);
+});
+
+for (const scenario of ['allow-once', 'deny', 'plan', 'headless', 'missing'] as const) {
+  test(`edit with attachment: ${scenario}`, async t => {
+    const allowed = scenario === 'allow-once';
+    const { session, events, file, model, approvals, feedback } = setup(t, [edit, 'finished'], {
+      mode: scenario === 'plan' ? 'plan' : 'build', interactive: scenario !== 'headless',
+      approve: scenario === 'missing' ? undefined : async () => scenario === 'deny' ? 'deny' : 'allow-once',
+    });
+    await session.turn('change it', { files });
+    assert.match(String(model.requests[0]?.messages.at(-1)?.content), /```note.txt\n1\tbefore\n```\n\nchange it/);
+    const automatic = scenario === 'plan' || scenario === 'headless';
+    assert.deepEqual(approvals(), automatic ? [] : ['pending', allowed ? 'allow-once' : 'deny']);
+    assert.equal(readFileSync(file, 'utf8'), allowed ? 'after' : 'before');
+    assert.equal(events.some(e => e.type === 'file.changed' && e.path === path), allowed);
+    assert.equal(events.find(e => e.type === 'tool.result')?.ok, allowed);
+    if (!allowed) assert.match(feedback(), /denied|read-only|headless/i);
+  });
+}
+
+for (const decision of ['allow-session', 'allow-always'] as const) {
+  test(`${decision} skips another ask for the same target but cannot bypass plan mode`, async t => {
+    const undo = call('edit', { path, oldString: 'after', newString: 'before' }, 'second');
+    const { session, approvals, file, events } = setup(t, [edit, undo, 'ok', edit, 'no'], { approve: async () => decision });
+    await session.turn('both', { files });
+    assert.equal(readFileSync(file, 'utf8'), 'before');
+    assert.equal(events.filter(e => e.type === 'file.changed').length, 2);
+    session.setMode('plan');
+    await session.turn('try again');
+    assert.deepEqual(approvals(), ['pending', decision]);
+    assert.equal(readFileSync(file, 'utf8'), 'before');
+  });
+}
+
+test('auto refuses protected bash commands before execution', async t => {
+  const { session, feedback, approvals } = setup(t, [call('bash', { command: 'git reset --hard' }), 'no'], { mode: 'auto' });
+  await session.turn('run');
+  assert.match(feedback(), /protected target/);
+  assert.deepEqual(approvals(), []);
+});
+
+test('abort on a delta leaves only previously committed history', async t => {
+  const { session, bus, events } = setup(t, ['first answer', 'not yet finished']);
+  await session.turn('first');
+  const committed = session.history();
+  const controller = new AbortController();
+  bus.on(event => { if (event.type === 'text.delta') controller.abort(); });
+  await session.turn('second', { signal: controller.signal });
+  assert.equal(events.find(e => e.type === 'turn.end' && e.turn === 2 && e.reason === 'cancelled')?.turn, 2);
+  assert.deepEqual(session.history(), committed);
+  assert.equal(events.filter(e => e.type === 'message.end').length, 1);
+});
+
+test('tool failures reach the model and forced finalization reports the turn limit', async t => {
+  const { session, events, feedback } = setup(t, [edit, 'forced'], { maxTurns: 1, mode: 'auto' });
+  await session.turn('change without reading');
+  assert.match(feedback(), /Read the file/);
+  assert.equal(events.find(e => e.type === 'tool.result')?.ok, false);
+  assert.equal(events.find(e => e.type === 'turn.end')?.reason, 'max-turns');
+});
+
+test('a retracted draft is not committed with the final message', async t => {
+  const { session, events } = setup(t, ['unused']);
+  session.setModel({
+    ...functionModel({ stream: true, respond: () => 'final' }),
+    async *stream() {
+      yield { kind: 'model.stream.reasoning', content: 'thinking' };
+      yield { kind: 'model.stream.delta', content: 'draft' };
+      yield { kind: 'model.stream.retracted' };
+      yield { kind: 'model.stream.delta', content: [{ type: 'text', text: 'final' }] };
+      yield { kind: 'model.stream.completed', response: { content: 'final' } };
+    },
+  }, 'mock/drafts');
+  await session.turn('answer');
+  assert.equal(events.find(e => e.type === 'reasoning.delta')?.text, 'thinking');
+  const end = events.find(e => e.type === 'message.end');
+  assert.equal(end?.text, 'final');
+  const deltas = events.filter(e => e.type === 'text.delta');
+  assert.deepEqual(deltas.filter(e => e.messageId === end.messageId).map(e => e.text), ['final']);
+});
+
+test('abort while waiting for approval does not execute the edit', async t => {
+  const controller = new AbortController();
+  const { session, file } = setup(t, [edit], { approve: async () => {
+    controller.abort();
+    return 'allow-session';
+  } });
+  assert.equal((await session.turn('stop', { files, signal: controller.signal })).reason, 'cancelled');
+  assert.equal(readFileSync(file, 'utf8'), 'before');
+});
+
+for (const failure of ['attachment', 'provider', 'approval'] as const) {
+  test(`${failure} errors close the turn instead of rejecting`, async t => {
+    const { session, events } = setup(t, [failure === 'approval' ? edit : new Error('offline')], {
+      approve: async () => { throw new Error('interrupted'); },
+    });
+    await session.turn('try', { files: failure === 'attachment' ? ['../outside'] : [] });
+    assert.deepEqual(events.slice(-2).map(e => e.type), ['error', 'turn.end']);
+    assert.equal(events.find(e => e.type === 'turn.end')?.reason, 'error');
+  });
+}

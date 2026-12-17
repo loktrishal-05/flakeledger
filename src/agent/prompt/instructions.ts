@@ -12,7 +12,7 @@ const totalLimit = 96 * 1024;
 const fileNote = '\n[Instructions truncated at 32 KB.]';
 const totalNote = '\n[Remaining instructions truncated at 96 KB total.]';
 
-function projectDirectories(cwd: string) {
+export function projectDirectories(cwd: string) {
   const dirs = [cwd];
   let dir = cwd;
   while (!existsSync(resolve(dir, '.git'))) {

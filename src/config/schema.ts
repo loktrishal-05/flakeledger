@@ -35,7 +35,7 @@ export type FlakeConfig = {
   instructions?: string[];
   mcp?: Record<string, Server>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
-  compaction?: { auto?: boolean; reserveTokens?: number };
+  compaction?: { auto?: boolean; threshold?: number; reserveTokens?: number };
 };
 
 export type ConfigError = { path: string; message: string };
@@ -118,7 +118,7 @@ const root = shape({
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
   keybinds: strings, instructions: list(text), mcp: dictionary(server),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
-  compaction: shape({ auto: bool, reserveTokens: numeric }),
+  compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
 } satisfies Record<keyof FlakeConfig, Check>);
 
 export function validateConfig(value: unknown, source: string) {

@@ -1,0 +1,32 @@
+{
+  "id": "night-shift",
+  "name": "Night Shift",
+  "variant": "dark",
+  "colors": {
+    "canvas": "#101619",
+    "surface": "#172126",
+    "surfaceRaised": "#203036",
+    "textPrimary": "#E6EEEF",
+    "textSecondary": "#A7BAC0",
+    "textMuted": "#879DA5",
+    "rule": "#34474F",
+    "accent": "#72D6C1",
+    "focus": "#ABDFFF",
+    "running": "#82C5FF",
+    "pass": "#8BD6A1",
+    "failure": "#FF948B",
+    "unstable": "#F2C879",
+    "runnerError": "#D8ACFF",
+    "blocked": "#FFB477",
+    "receipt": "#9CC9E8",
+    "proposed": "#C0B4E9",
+    "diffAdded": "#91D6AA",
+    "diffRemoved": "#FA9C94",
+    "synKeyword": "#D8ACFF",
+    "synString": "#91D6AA",
+    "synNumber": "#FFB477",
+    "synComment": "#879DA5",
+    "synFunction": "#82C5FF",
+    "synType": "#72D6C1"
+  }
+}

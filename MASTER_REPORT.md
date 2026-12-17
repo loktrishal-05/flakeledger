@@ -747,7 +747,8 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | DEMO | Live publishing demo on loktrishal-05/flakeledger-demo-shop | queued | | |
 | T16 | Acceptance runner (executes ACCEPTANCE.md, saves output) | done (183/183 tests; orchestrator run: 9 PASS, 0 FAIL, 4 MANUAL/PENDING) | #18 | dev-log/T16.json; acceptance evidence is saved with the official run |
 | T17 | verify-run clock-step tolerance (from official-run evidence) | done (188/188 tests; official run verify-run --official PASS) | #19 | dev-log/T17.json |
-| T18 | Run lock survives PID reuse (flaky own test, found in CI) | done (194/194 tests) | (this PR) | dev-log/T18.json; trigger: intermittent CI failure on PR #19 (windows, 'locked by active pid 1744') |
-| RUN6H | Official 6-hour unattended run (R06), publishing on | queued | | |
+| T18 | Run lock survives PID reuse (flaky own test, found in CI) | done (194/194 tests) | #21 | dev-log/T18.json; trigger: intermittent CI failure on PR #19 (windows, 'locked by active pid 1744') |
+| T19 | README results: official run, live demo, acceptance | done | (this PR) | dev-log/T19.json |
+| RUN6H | Official 6-hour unattended run (R06) | done: 08:40→15:05 IST, 71,098 attempts, verify-run --official PASS | #20 (pending gitleaks decision) | runs/official-6h-2026-12-17 |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

@@ -749,6 +749,6 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T17 | verify-run clock-step tolerance (from official-run evidence) | done (188/188 tests; official run verify-run --official PASS) | #19 | dev-log/T17.json |
 | T18 | Run lock survives PID reuse (flaky own test, found in CI) | done (194/194 tests) | #21 | dev-log/T18.json; trigger: intermittent CI failure on PR #19 (windows, 'locked by active pid 1744') |
 | T19 | README results: official run, live demo, acceptance | done | #22 | dev-log/T19.json |
-| RUN6H | Official 6-hour unattended run (R06) | done: 08:40→15:05 IST, 71,098 attempts, verify-run --official PASS | #20 (pending gitleaks decision) | runs/official-6h-2026-12-17 |
+| RUN6H | Official 6-hour unattended run (R06) | done: 08:40→15:05 IST, 71,098 attempts, verify-run --official PASS | #20 | runs/official-6h-2026-12-17 |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

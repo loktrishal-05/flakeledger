@@ -7,6 +7,7 @@ import { scrub } from '../ledger.ts';
 import type { EventBus } from './event-bus.ts';
 import { makeEvent, type EventPayload, type EventType } from './events.ts';
 import { evaluate, failClosed, GrantStore, type Mode, type Rule } from './permissions.ts';
+import { todoStore } from './tools/todo.ts';
 import type { ToolRegistry } from './tools/registry.ts';
 import type { Tool, ToolContext } from './tools/types.ts';
 import { relativeLabel, resolveInside } from './tools/util.ts';
@@ -38,6 +39,8 @@ function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, {
       });
       for (const change of result.changes ?? []) emit('file.changed', change);
       if (!result.ok) throw new Error(result.output);
+      const items = name === 'todo' && todoStore.get(ctx.sessionId);
+      if (items) emit('todo.update', { items });
       return result.output;
     },
   });
@@ -164,12 +167,22 @@ export class AgentSession {
   #turn = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
-  constructor(options: SessionOptions) { this.#options = { ...options }; }
+  constructor(options: SessionOptions, resume?: { history: Message[]; turn: number }) {
+    this.#options = { ...options };
+    if (resume) {
+      this.#turn = resume.turn;
+      this.#history = structuredClone(resume.history);
+    }
+  }
 
   history() { return structuredClone(this.#history); }
   usageTotals() { return { ...this.#totals }; }
   setMode(mode: Mode) { this.#options.mode = mode; }
-  setModel(model: ModelProvider, ref: string) {
+  setModel(model: ModelProvider, ref: string, info?: Pick<SessionOptions, 'pricing' | 'contextWindow'>) {
+    if (info) {
+      this.#options.pricing = info.pricing;
+      this.#options.contextWindow = info.contextWindow;
+    }
     this.#options.model = model;
     this.#options.modelRef = ref;
   }

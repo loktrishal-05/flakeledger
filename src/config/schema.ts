@@ -28,6 +28,7 @@ export type FlakeConfig = {
   smallModel?: string;
   defaultAgent?: string;
   providers?: Record<string, Provider>;
+  webfetch?: { allowPrivate?: boolean };
   permissions?: { tool: string; pattern?: string; action: 'allow' | 'ask' | 'deny' }[];
   mode?: 'plan' | 'build' | 'auto';
   theme?: string;
@@ -135,6 +136,7 @@ const root = shape({
   model: scalar('provider/model', v => typeof v === 'string' && v.includes('/') &&
     v.split('/').every(part => part.trim().length > 0)),
   providers,
+  webfetch: shape({ allowPrivate: bool }),
   permissions: list(shape({ tool: text, pattern: text, action: choice('allow', 'ask', 'deny') }, 'tool', 'action')),
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
   command: dictionary(shape({ template: text, description: text, agent: text, model: text }, 'template')),

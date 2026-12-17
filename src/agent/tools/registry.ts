@@ -1,5 +1,7 @@
 import { scrub } from '../../ledger.ts';
 import { applyPatch } from './apply-patch.ts';
+import { question } from './question.ts';
+import { webfetch } from './webfetch.ts';
 import { bash } from './bash.ts';
 import { edit } from './edit.ts';
 import { todo } from './todo.ts';
@@ -19,7 +21,7 @@ export function readOnlyTools(): Tool[] {
 }
 
 export function allTools(): Tool[] {
-  return [...readOnlyTools(), write, edit, applyPatch, bash, todo, hunt, replay, ledger, verify];
+  return [...readOnlyTools(), write, edit, applyPatch, bash, todo, hunt, replay, ledger, verify, webfetch, question];
 }
 
 export class ToolRegistry {

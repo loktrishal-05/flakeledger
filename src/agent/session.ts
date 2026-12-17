@@ -24,6 +24,7 @@ export type SessionOptions = {
   sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   env?: NodeJS.ProcessEnv;
+  ask?: ToolContext['ask']; webfetch?: ToolContext['webfetch'];
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   compaction?: { auto?: boolean; threshold?: number };
   onTitle?: (title: string) => void;
@@ -279,7 +280,12 @@ export class AgentSession {
         return events.slice(-n).map(event => `#${event.seq} turn ${event.turn} ${event.type}`);
       },
     };
-    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit, env: options.env };
+    const ctx: ToolContext = {
+      sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit, env: options.env,
+      ask: options.ask, webfetch: options.webfetch,
+      allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
+        mode: options.mode, configRules: options.configRules }).action === 'allow',
+    };
     const run = { options, ctx, emit, grants: this.#grants };
     emit('turn.start', { prompt, files: [...files] });
     let result: TurnResult;

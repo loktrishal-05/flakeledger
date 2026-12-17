@@ -108,13 +108,31 @@ function code(text: string) {
     if (token.startsWith('/')) return lines;
     // Preserve quoted option keys; other strings must not disappear from expressions.
     const key = token.slice(1, -1);
-    if (/^(?:timeout|timeoutMs|skip|todo)$/.test(key) && /^\s*:/.test(text.slice(offset + token.length))) return key;
+    if (/^(?:timeout|timeoutMs|skip|todo)$/.test(key) && /^\s*:/.test(text.slice(offset + token.length))) return ` ${key} `;
     return '#' + lines.slice(1);
   });
 }
 
 export function testInventory(source: string) {
-  return inventory(code(source));
+  const text = code(source);
+  const names = new Set(['assert']);
+  // Locate imports in masked code, then inspect the original module specifier.
+  for (const match of text.matchAll(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^{}]*)\}\s*from\s*#/g)) {
+    const specifier = source.slice(match.index + match[0].length - 1);
+    if (!/^(['"])node:assert(?:\/strict)?\1/.test(specifier)) continue;
+    for (const binding of match[1]!.split(',')) {
+      const local = binding.trim().split(/\s+as\s+/).at(-1);
+      if (local) names.add(local);
+    }
+  }
+  const counts = inventory(text);
+  for (const call of text.matchAll(/(?<![\w$])([\w$]+)\s*\(/g)) {
+    if (!names.has(call[1]!)) continue;
+    let index = call.index - 1;
+    while (index >= 0 && /\s/.test(text[index]!)) index--;
+    if (text[index] !== '.') counts.assertions++;
+  }
+  return counts;
 }
 
 function inventory(text: string) {
@@ -287,8 +305,8 @@ export function checkPatch({ diff, baseFiles, candidateFiles, policy = {} }: Pat
         reject('inventory', file, 'Missing test snapshots');
       }
       checkTimeouts(file, before, after, policy.maxTimeoutMs, reject);
-      const prev = inventory(before);
-      const next = inventory(after);
+      const prev = testInventory(base ?? removed);
+      const next = testInventory(candidate ?? added);
       for (const key of ['tests', 'assertions'] as const) {
         if (prev[key] > next[key]) reject('inventory', file, `${key} dropped from ${prev[key]} to ${next[key]}`);
       }

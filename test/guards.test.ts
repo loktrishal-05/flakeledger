@@ -113,7 +113,7 @@ test('inventory counts actual calls per file, not comments or strings', () => {
 test('protected files including config, locks, ledgers and rename sources', () => {
   for (const file of ['.github/workflows/job.yml', 'sonar-project.properties', '.sonarcloud.properties',
     'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '.npmrc', 'node_modules/a/index.js', 'runs/x',
-    'ledger/x', 'src/guards.ts', 'fixture/MANIFEST.json', 'jest.config.ts', 'vitest.config.mjs', '.mocharc.json']) {
+    'ledger/x', 'flakeledger.json', 'src/guards.ts', 'fixture/MANIFEST.json', 'jest.config.ts', 'vitest.config.mjs', '.mocharc.json']) {
     blocked('protected-path', patch('x', 'y', file));
   }
   blocked('protected-path', checkPatch({ diff: 'rename from runs/x\nrename to safe', baseFiles: {}, candidateFiles: {} }));

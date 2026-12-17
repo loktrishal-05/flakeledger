@@ -30,6 +30,10 @@ if (mode === 'hang') {
 } else if (mode === 'retry' && !existsSync(marker)) {
   writeFileSync(marker, '75');
   process.exitCode = 75;
+} else if (mode === 'repair-shop') {
+  const file = 'src/catalog.js';
+  assert.deepEqual(data.allowedFiles, ['test/catalog.test.js', file]);
+  writeFileSync(file, readFileSync(file, 'utf8').replace('a.price - b.price', 'a.price - b.price || a.sku.localeCompare(b.sku)'));
 } else if (mode === 'repair-random') {
   const file = data.allowedFiles[1];
   assert.equal(file, 'fixture/flaky/random.ts');

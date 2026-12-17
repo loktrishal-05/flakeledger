@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { main } from '../src/cli.ts';
+import { allowedEdits } from '../src/fixer.ts';
+import { readAttempts, readLedger, readManifest } from '../src/run-data.ts';
+import { fileReport } from '../src/runner.ts';
+import { runShift } from '../src/shift.ts';
+import { cleanOrigin, loadTarget, repositoryRoot } from '../src/target.ts';
+import { repository } from './fakes/repository.ts';
+
+process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR = '1';
+process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+process.env.TIRION_FAKE_EXIT = 'repair-shop';
+process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+
+for (const key of [undefined, 'demo_shop']) test(`demo checkout: hunt, replay and publish in target cwd (Sonar: ${key ?? 'missing'})`, async t => {
+  const { repoDir, baseCommit, git } = repository(t, false, true);
+  if (key) {
+    const path = join(repoDir, 'flakeledger.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), sonarProjectKey: key }));
+  }
+  const runDir = join(repoDir, 'run');
+  const remote = join(repoDir, 'remote');
+  git('remote', 'add', 'origin', 'git@example.invalid:demo/shop.git');
+  let refLine = '';
+  const polls: (string | null)[] = [];
+  const report = await runShift({ repoDir, runDir, minutes: 3, maxSeed: 2, maxTirionCalls: 1, publish: true,
+    sonarFetch: async url => {
+      polls.push(new URL(String(url)).searchParams.get('projectKey'));
+      return Response.json({ projectStatus: { status: 'OK', revision: readFileSync(remote, 'utf8') } });
+    },
+    async gitRemote(...args) {
+      if (args[0] === 'ls-remote') return refLine;
+      assert.equal(args[0], 'push');
+      const [sha, ref] = args[2]!.split(':');
+      writeFileSync(remote, sha!, { flag: 'wx' });
+      refLine = `${sha}\t${ref}`;
+      return '';
+    } });
+  const manifest = readManifest(runDir);
+  assert.equal(manifest.commit, baseCommit);
+  assert.equal(manifest.dirty, Boolean(key));
+  assert.equal(manifest.origin, 'git@example.invalid:demo/shop.git');
+  assert.equal(git('rev-parse', 'HEAD'), baseCommit);
+  assert.equal(readAttempts(runDir).length, 10);
+  assert.match(report, /intermittent: 3, consistently_failing: 1, not_reproduced: 1/);
+  assert.match(report, /\nMATCH\n/);
+  const events = readLedger(runDir, 'events');
+  assert.equal(events.filter(e => e.action === 'verification_sample').length, 22);
+  const published = events.findLast(e => e.action === 'publication_finished');
+  assert.equal(published?.gate, key ? 'pass' : 'unknown');
+  assert.equal(published?.state, key ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW');
+  assert.deepEqual(polls, key ? [key] : []);
+  const calls = JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8'));
+  assert.ok(calls.some((args: string[]) => args[1] === 'create'));
+  assert.equal(await main(['verify-run', '--repo', repoDir, '--run-dir', runDir]), 0);
+});
+
+test('CLI uses file IDs, reports unknown seeding and preserves unscored evidence on resume', async t => {
+  const { repoDir } = repository(t, false, true);
+  const runDir = join(repoDir, 'results');
+  const args = ['--repo', repoDir, '--run-dir', runDir];
+  const config = join(repoDir, 'flakeledger.json');
+  const data = { tests: ['test/total.test.js'], allowedEdit: 'test-and-imports', sonarProjectKey: 'demo_shop' };
+  writeFileSync(config, JSON.stringify(data));
+  assert.equal(await main(['run', ...args, '--max-seed', '1', '--minutes', '1', '--no-fix']), 0);
+  assert.equal(await main(['resume', ...args, '--no-fix']), 0);
+  assert.equal(readManifest(runDir).dirty, true);
+  assert.equal(readManifest(runDir).origin, null);
+  assert.equal(readAttempts(runDir).length, 1);
+  t.mock.method(console, 'log', () => {});
+  assert.equal(await main(['report', ...args]), 0);
+  const report = readFileSync(join(runDir, 'morning-report.md'), 'utf8');
+  assert.match(report, /seeded: unknown/);
+  assert.match(report, /No expected verdicts/);
+  assert.match(report, /not_reproduced/);
+  assert.doesNotMatch(report, /MATCH/);
+  writeFileSync(config, JSON.stringify({ ...data, sonarProjectKey: 'other' }));
+  await assert.rejects(runShift({ repoDir, runDir, resume: true }), /Target changed/);
+});
+
+test('invalid inventories, paths and policies fail closed', t => {
+  const { repoDir } = repository(t, false, true);
+  const file = 'test/cart.test.js';
+  const valid = { tests: [file], allowedEdit: 'test-and-imports' };
+  assert.throws(() => repositoryRoot(''));
+  assert.throws(() => repositoryRoot(join(repoDir, 'test')));
+  for (const bad of [null, [], {}, { ...valid, overrides: true }, { ...valid, allowedEdit: 'any' },
+    ...[[], [null], [file, file], ['../cart.test.js'], ['./' + file], [join(repoDir, file)], ['test/missing.test.js'],
+      ['src/cart.js'], ['test/*.test.js']].map(tests => ({ ...valid, tests })),
+    ...[null, [], {}, { other: 'intermittent' }, { [file]: 'pass' }].map(expected => ({ ...valid, expected })),
+    ...[false, '', 'project&x'].map(sonarProjectKey => ({ ...valid, sonarProjectKey }))]) {
+    writeFileSync(join(repoDir, 'flakeledger.json'), JSON.stringify(bad));
+    assert.throws(() => loadTarget(repoDir), RangeError);
+  }
+  writeFileSync(join(repoDir, 'flakeledger.json'), '{');
+  assert.throws(() => loadTarget(repoDir), /Cannot parse/);
+  assert.throws(() => loadTarget(join(repoDir, 'src')), /Missing/);
+  assert.equal(cleanOrigin('https://user:password@example.invalid/demo.git?key=hidden'), 'https://example.invalid/demo.git');
+  assert.equal(cleanOrigin(repoDir), '[local or private remote]');
+});
+
+test('only actual one-level local imports expand the edit set', t => {
+  const { repoDir, baseCommit } = repository(t, false, true);
+  const file = 'test/imports.test.ts';
+  writeFileSync(join(repoDir, file), `import {\n newCart\n} from '../src/cart.js';
+    import '../src/catalog.js'; import 'node:test'; import '../../outside.js';
+    import '../flakeledger.json' with { type: 'json' };
+    // import '../src/delivery.js';
+    const label: string = "import '../test/cart.test.js'";`);
+  assert.deepEqual(allowedEdits(repoDir, { file, testId: file, baseCommit, hypothesis: 'unknown' }),
+    [file, 'src/cart.js', 'src/catalog.js']);
+});
+
+test('target files aggregate sibling failures but never count broken runs as passes', () => {
+  const pass = JSON.stringify({ outcome: 'pass', message: '' });
+  const fail = JSON.stringify({ outcome: 'fail', message: 'broken' });
+  assert.equal(fileReport(`${pass}\n${fail}`, 1).outcome, 'fail');
+  for (const output of ['', pass, '{', '{}', JSON.stringify({ harnessError: true })]) {
+    assert.equal(fileReport(output, 1).outcome, 'error');
+  }
+});

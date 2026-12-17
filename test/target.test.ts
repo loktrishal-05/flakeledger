@@ -127,6 +127,21 @@ test('only actual one-level local imports expand the edit set', t => {
     [file, 'src/cart.js', 'src/catalog.js']);
 });
 
+test('only literal imports and re-exports grant edits, not lookalikes in comments or strings', t => {
+  const { repoDir, baseCommit } = repository(t, false, true);
+  const file = 'test/imports.test.js';
+  writeFileSync(join(repoDir, file), `/* import('../src/delivery.js') */
+    const label = "escaped \\" export * from '../src/delivery.js'";
+    const example = \`import '../src/delivery.js'\`;
+    obj.import('../src/delivery.js'); import('../src/delivery.js' + suffix);
+    import(variable); import.meta.url;
+    export * as cart from '../src/cart.js';
+    export { item } from '../src/catalog.js';
+    import(/* literal */ '../test/cart.test.js');`);
+  assert.deepEqual(allowedEdits(repoDir, { file, testId: file, baseCommit, hypothesis: 'unknown' }),
+    [file, 'src/cart.js', 'src/catalog.js', 'test/cart.test.js']);
+});
+
 test('empty files and failed workers are errors, not observations', async t => {
   const { repoDir } = repository(t, false, true);
   const file = 'test/empty.test.js';

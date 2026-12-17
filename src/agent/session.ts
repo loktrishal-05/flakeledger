@@ -1,0 +1,226 @@
+import { addAbortListener } from 'node:events';
+import {
+  agent, createOmega, streamRun, tool, type JsonObject, type Message, type ModelProvider, type ModelStreamEvent,
+  type RunOutput, type RunStreamEvent, type ToolApprovalRequest,
+} from '@future-agi/omega-core';
+import { scrub } from '../ledger.ts';
+import type { EventBus } from './event-bus.ts';
+import { makeEvent, type EventPayload, type EventType } from './events.ts';
+import { evaluate, failClosed, GrantStore, type Mode, type Rule } from './permissions.ts';
+import type { ToolRegistry } from './tools/registry.ts';
+import type { Tool, ToolContext } from './tools/types.ts';
+import { relativeLabel, resolveInside } from './tools/util.ts';
+
+export type ApprovalRequest = {
+  callId: string; tool: string; input: unknown; target: string; title: string; reason: string;
+};
+type Choice = Exclude<EventPayload<'tool.approval'>['decision'], 'pending'>;
+export type SessionOptions = {
+  sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
+  bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
+  maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
+  pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
+};
+export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
+type TurnOptions = { files?: string[]; signal?: AbortSignal };
+type Emit = <K extends EventType>(type: K, payload: EventPayload<K>) => void;
+type Run = { options: SessionOptions; ctx: ToolContext; emit: Emit; grants: GrantStore };
+
+function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, { options, ctx, emit }: Run) {
+  return tool({
+    name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
+    mutating: kind === 'edit' || kind === 'execute',
+    // Omega adds a transport callId, not part of the tool's validated arguments.
+    async execute({ callId, ...input }: JsonObject, context) {
+      const result = await options.registry.run(name, input, {
+        ...ctx, signal: context.signal ?? ctx.signal,
+        progress: text => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }),
+      });
+      for (const change of result.changes ?? []) emit('file.changed', change);
+      if (!result.ok) throw new Error(result.output);
+      return result.output;
+    },
+  });
+}
+
+async function ask(run: Run, request: ApprovalRequest): Promise<Choice> {
+  const { signal } = run.ctx;
+  signal.throwIfAborted();
+  const { approve } = run.options;
+  if (!approve) return 'deny';
+  const cancelled = Promise.withResolvers<never>();
+  const subscription = addAbortListener(signal, () => cancelled.reject(signal.reason));
+  try {
+    return await Promise.race([approve(request), cancelled.promise]);
+  } finally {
+    subscription[Symbol.dispose]();
+  }
+}
+
+async function authorize(run: Run, { callId, toolName: tool, arguments: input }: ToolApprovalRequest) {
+  const { options, grants } = run;
+  const { registry, mode, configRules, interactive } = options;
+  const entry = registry.get(tool);
+  if (!entry) return { approved: false, reason: 'Unknown tool' };
+  const parsed = entry.validate(input);
+  if (!parsed.ok) return { approved: false, reason: parsed.error };
+  const { kind } = entry;
+  const target = entry.target(parsed.value);
+  // A literal target containing glob characters must not grant access to other targets.
+  const sessionGrants = [...grants.toSessionGrants(), ...grants.toConfigRules()]
+    .filter(rule => rule.tool === tool && rule.pattern === target);
+  const decision = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants }), interactive);
+  if (mode === 'plan' && kind === 'edit') return { approved: false, reason: 'plan mode is read-only' };
+  const { action, reason } = decision;
+  if (action !== 'ask') return { approved: action === 'allow', reason };
+  return confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
+}
+
+async function confirmTool(run: Run, request: ApprovalRequest) {
+  const { grants, emit } = run;
+  const { callId, tool, target, reason } = request;
+  emit('tool.approval', { callId, tool, reason, decision: 'pending' });
+  const choice = await ask(run, request);
+  run.ctx.signal.throwIfAborted();
+  if (choice === 'allow-session' || choice === 'allow-always') {
+    grants.grant({ tool, pattern: target, action: 'allow' }, choice === 'allow-session' ? 'session' : 'always');
+  }
+  emit('tool.approval', { callId, tool, reason, decision: choice });
+  return choice === 'allow-once' || choice === 'allow-session' || choice === 'allow-always'
+    ? { approved: true } : { approved: false, reason: 'Approval denied' };
+}
+
+async function attach(run: Run, files: string[], prompt: string) {
+  const blocks: string[] = [];
+  for (const file of files) {
+    const { cwd } = run.ctx;
+    const path = relativeLabel(cwd, resolveInside(cwd, file));
+    const result = await run.options.registry.run('read', { path }, run.ctx);
+    if (!result.ok) throw new Error(result.output);
+    const bytes = Buffer.from(result.output);
+    const body = new TextDecoder().decode(bytes.subarray(0, 50_000), { stream: bytes.length > 50_000 });
+    const fence = '`'.repeat(Math.max(3, ...Array.from(body.matchAll(/`+/g), m => m[0].length + 1)));
+    blocks.push(`${fence}${path}\n${body}\n${fence}`);
+  }
+  return [...blocks, prompt].join('\n\n');
+}
+
+function usage({ modelRef: model, pricing, contextWindow }: SessionOptions, output: RunOutput, contextTokens?: number) {
+  const { inputTokens = 0, outputTokens = 0, cacheReadInputTokens: cacheReadTokens } = output.usage ?? {};
+  const costUsd = pricing && (inputTokens * (pricing.inputCostPerMTok ?? 0)
+    + outputTokens * (pricing.outputCostPerMTok ?? 0)) / 1_000_000;
+  return { model, inputTokens, outputTokens, cacheReadTokens, contextTokens, contextWindow, costUsd };
+}
+
+function presentTool(run: Run, starts: Map<string, number>, item: Extract<RunStreamEvent, { channel: 'tool' }>) {
+  if (item.kind === 'call') {
+    const { id: callId, name: tool, arguments: input } = item.call;
+    starts.set(callId, performance.now());
+    const entry = run.options.registry.get(tool);
+    const parsed = entry?.validate(input);
+    const title = parsed?.ok ? entry?.title(parsed.value) : tool;
+    run.emit('tool.call', { callId, tool, input: structuredClone(input), title });
+  } else if (item.kind === 'result') {
+    const { id: callId, ok, content, error } = item.result;
+    const output = error ?? (typeof content === 'string' ? content : JSON.stringify(content));
+    const start = starts.get(callId);
+    const durationMs = start === undefined ? 0 : performance.now() - start;
+    run.emit('tool.result', { callId, ok, output: output.slice(0, 4000), truncated: output.length > 4000, durationMs });
+  }
+}
+
+function textOf(content: Message['content']) {
+  return typeof content === 'string' ? content : content.map(p => p.type === 'text' ? p.text : '').join('');
+}
+
+function messageStream(emit: Emit) {
+  let messageId = crypto.randomUUID();
+  let contextTokens: number | undefined;
+  return {
+    accept({ kind, content, response }: ModelStreamEvent) {
+      // Deltas are provisional. Only the surviving draft gets a matching message.end.
+      if (kind === 'model.stream.retracted') messageId = crypto.randomUUID();
+      if (kind === 'model.stream.completed') contextTokens = response?.usage?.inputTokens;
+      if (kind !== 'model.stream.delta' && kind !== 'model.stream.reasoning') return;
+      const text = textOf(content ?? '');
+      if (text) emit(kind === 'model.stream.delta' ? 'text.delta' : 'reasoning.delta', { messageId, text });
+    },
+    finish(text: string) {
+      emit('message.end', { messageId, role: 'assistant', text });
+      return contextTokens;
+    },
+  };
+}
+
+function conversation(messages: readonly Message[]) {
+  return messages.slice(messages[0]?.role === 'system' ? 1 : 0);
+}
+
+export class AgentSession {
+  #options: SessionOptions;
+  #history: Message[] = [];
+  #readFiles = new Set<string>();
+  #grants = new GrantStore();
+  #turn = 0;
+  #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+
+  constructor(options: SessionOptions) { this.#options = { ...options }; }
+
+  history() { return structuredClone(this.#history); }
+  usageTotals() { return { ...this.#totals }; }
+  setMode(mode: Mode) { this.#options.mode = mode; }
+  setModel(model: ModelProvider, ref: string) {
+    this.#options.model = model;
+    this.#options.modelRef = ref;
+  }
+
+  async turn(prompt: string, { files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
+    const options = { ...this.#options };
+    const { sessionId, cwd, bus } = options;
+    const turn = ++this.#turn;
+    const start = performance.now();
+    const emit: Emit = (type, payload) => bus.emit(makeEvent(type, { sessionId, turn, at: new Date().toISOString() }, payload));
+    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles };
+    const run = { options, ctx, emit, grants: this.#grants };
+    emit('turn.start', { prompt, files: [...files] });
+    let result: TurnResult;
+    try {
+      signal.throwIfAborted();
+      result = await this.#run(run, await attach(run, files, prompt));
+    } catch (error) {
+      if (!signal.aborted) emit('error', { message: scrub(error instanceof Error ? error.message : String(error)) });
+      result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
+    }
+    emit('turn.end', { reason: result.reason, durationMs: performance.now() - start });
+    return result;
+  }
+
+  async #run(run: Run, input: string): Promise<TurnResult> {
+    const { model, registry, systemPrompt, maxTurns = 40, sessionId } = run.options;
+    const { signal } = run.ctx;
+    const tools = registry.list().map(entry => omegaTool(entry, run));
+    const coder = agent({ id: 'coder', name: 'Coder', model: model.id, tools, instructions: systemPrompt });
+    const app = createOmega({ agents: [coder], providers: [model], maxTurns, approveTool: req => authorize(run, req) });
+    const messages = messageStream(run.emit);
+    const starts = new Map<string, number>();
+    for await (const item of streamRun(app, 'coder', input, { history: this.history(), sessionId, signal })) {
+      if (item.channel === 'step') this.#history = conversation(item.turn.messages);
+      signal.throwIfAborted();
+      if (item.channel === 'interrupt') throw item.error;
+      if (item.channel === 'message') messages.accept(item.event);
+      if (item.channel === 'tool') presentTool(run, starts, item);
+      if (item.channel === 'final') {
+        const { output } = item;
+        this.#history = conversation(output.messages);
+        const text = textOf(output.content);
+        const counts = usage(run.options, output, messages.finish(text));
+        this.#totals.inputTokens += counts.inputTokens;
+        this.#totals.outputTokens += counts.outputTokens;
+        this.#totals.costUsd += counts.costUsd ?? 0;
+        run.emit('usage', counts);
+        return { reason: output.stopReason === 'turn_limit' ? 'max-turns' : 'done', text };
+      }
+    }
+    throw new Error('Omega ended without a final answer');
+  }
+}

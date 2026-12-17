@@ -18,7 +18,10 @@ for (const key of ['GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_
 const prompt = readFileSync(path.slice(1), 'utf8');
 const data = JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
 if (process.env.TIRION_FAKE_PROMPT) writeFileSync(process.env.TIRION_FAKE_PROMPT, prompt);
-const mode = process.env.TIRION_FAKE_EXIT;
+const requested = process.env.TIRION_FAKE_EXIT;
+const mode = requested === 'empty-once' ? (prompt.includes('(attempt 1)') ? 'empty' : undefined) : requested;
+if (requested === 'empty-once') assert.equal(args[10], '600');
+const finalText = mode === 'empty' ? 'Awaiting confirmation. sk-' + 'y'.repeat(30) + ' ' + 'x'.repeat(600) : 'Fixed!';
 const marker = `${process.env.TIRION_FAKE_PROMPT}.retry`;
 if (mode === 'hang') {
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
@@ -46,7 +49,7 @@ if (mode !== 'hang') {
   console.log('Tirion starting');
   console.log(JSON.stringify({ schema_version: 1, session_id: 'fake-session',
     outcome: { status: mode === 'incomplete' ? 'incomplete' : 'completed' }, exit_code: process.exitCode ?? 0,
-    exit_classification: process.exitCode ? 'error' : 'success', final_text: 'Fixed!', stop_reason: 'end_turn',
+    exit_classification: process.exitCode ? 'error' : 'success', final_text: finalText, stop_reason: 'end_turn',
     tools: { calls: 1, successes: 1, errors: 0, denials: 0 }, permissions: {},
     usage: { turn: { input_tokens: 3 }, session: { input_tokens: 42, output_tokens: 9 } },
     provider: 'fake', effective_model: 'fixture-model' }));

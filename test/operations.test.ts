@@ -103,6 +103,36 @@ test('six hours requires continuous activity, with exact gap threshold allowed',
   assert.match(verifyRun(idle.dir).summary, /^FAIL.*largest gap: 900001 ms/);
 });
 
+function heartbeat(ms: number) {
+  return { action: 'heartbeat', ts: new Date(ms).toISOString() };
+}
+
+test('verify-run reports a 3 ms clock step in ledger order', t => {
+  const { dir, finish, done } = fixture(t);
+  finish([heartbeat(3), done]);
+  assert.match(verifyRun(dir).summary, /^PASS.*clock regressions: 1 \(max 3 ms\)/);
+});
+
+test('clock steps are measured between consecutive work events up to 2000 ms inclusive', t => {
+  const { dir, finish, done } = fixture(t);
+  finish([heartbeat(2003), heartbeat(3), done]);
+  assert.match(verifyRun(dir).summary, /^PASS.*clock regressions: 2 \(max 2000 ms\)/);
+});
+
+test('verify-run identifies the shift timing failure and seq for a 5 s regression', t => {
+  const { dir, finish, done } = fixture(t);
+  finish([heartbeat(5000), done]);
+  assert.equal(verifyRun(dir).summary, 'FAIL verify-run: shift timing: clock regression of 5000 ms at seq 3');
+});
+
+for (const [ms, reason] of [[-1, 'before manifest start'], [5001, 'after manifest end']] as const) {
+  test(`verify-run rejects work ${reason} even by 1 ms`, t => {
+    const { dir, finish, done } = fixture(t);
+    finish([heartbeat(ms), done]);
+    assert.equal(verifyRun(dir).summary, `FAIL verify-run: shift timing: work event ${reason} at seq 2`);
+  });
+}
+
 for (const field of ['startedAt', 'endedAt', 'invalid', 'reversed']) {
   test(`attempt timestamps: reject ${field}`, t => {
     const { dir, attempt, finish } = fixture(t);

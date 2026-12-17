@@ -93,7 +93,8 @@ Keep the machine plugged in and awake. Run `doctor`, then start **one** supervis
 sh scripts/overnight.sh night
 ```
 
-- **Deadline:** override the duration in minutes with `-Minutes` in PowerShell or a trailing argument in `sh`. Both supervisors retry failures with `resume` using only the time left. After a clean exit they continue Hunter-only until the deadline. Neither enables publishing.
+- **Deadline:** override the duration in minutes with `-Minutes` in PowerShell or a trailing argument in `sh`. Both supervisors retry failures with `resume` using only the time left. After a clean exit they continue Hunter-only until the deadline.
+- **Options:** Publishing is off by default. Add `-Publish` (PowerShell) or `--publish` (sh) to enable draft PRs. Optionally cap seeds with `-MaxSeed 20` or `--max-seed 20`. Both options apply to `run` and every `resume`.
 - **Stop:** create `runs/night/STOP`, `.flakeledger/STOP` or `STOP` at the checkout root. Let the current step drain and the report finish. Remove the file before resuming.
 - **Budget:** direct `run` and `resume` accept `--max-tirion-calls N`. Reservations survive crashes; resume can lower but not raise the cap. Hunting can continue after exhaustion. `--heartbeat-sec N` controls liveness signals, not evidence of completed work. See `node bin/flakeledger.ts --help` for defaults.
 - **Schedule:** initialize `runs/nightly` with `run` first. [Windows](scripts/schedule-windows.ps1) prints a Task Scheduler command for review; on Unix adapt the [cron example](scripts/schedule-cron.txt) to your checkout and `PATH`. Both schedule `resume`, not a fresh budget. Avoid concurrent writers.

@@ -22,6 +22,9 @@ const help = `Usage: flakeledger [--help | --version]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
   stats [--days N] [--project] [--json]
+  exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes]
+    [--file|-f path] [--json] [--output-last-message file] [--max-turns N] [--timeout seconds]
+    [--continue|-c | --session id | --no-session]
   sessions list [--json]
   sessions show|verify <id> [--json]
   sessions export <id> [--out file]
@@ -87,6 +90,10 @@ async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
     if (command === 'commands') return await printCommands(cwd, args);
+    if (command === 'exec') {
+      const { runExec } = await import('./exec.ts');
+      return await runExec(args, { cwd });
+    }
     if (command === 'models') return await printModels(cwd, args);
     if (command === 'stats') {
       const { statsCommand } = await import('./session/stats.ts');
@@ -245,6 +252,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'report':
     case 'redteam':
     case 'stats':
+    case 'exec':
     case 'sessions':
       return execute(command, argv.slice(1));
     case '--version':

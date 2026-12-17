@@ -63,7 +63,8 @@ export class TuiApp {
     const { stdin, stdout, clock, caps } = this.#options;
     if (this.#cleanup) return this.#done.promise;
     if (root) this.#options.root = root;
-    const restore = clock ? () => this.#renderer.stop() : installRestore(this.#renderer, { process });
+    const restore = clock ? () => this.#renderer.stop() :
+      installRestore(this.#renderer, { process, onSignal: code => this.stop(code) });
     const resize = () => {
       caps.width = stdout.columns;
       caps.height = stdout.rows;

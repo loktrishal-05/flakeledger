@@ -120,6 +120,20 @@ test('resize reflows, sidebar toggles, short status retains badge and dialogs di
   assert.doesNotMatch(screen('/clear\r'), /last/);
 });
 
+test('shows MCP health and opens the status dialog', () => {
+  const { screen } = setup({ getMcpStatus: () => [
+    { name: 'echo', type: 'local', status: 'connected', tools: 2 },
+    { name: 'offline', type: 'remote', status: 'failed', tools: 0, error: 'Connection timed out' },
+    { name: 'paused', type: 'local', status: 'disabled', tools: 0 },
+  ] });
+  const rendered = screen();
+  assert.match(rendered, /● echo  2 tools/);
+  assert.match(rendered, /× offline/);
+  assert.match(rendered, /paused  disabled/);
+  assert.doesNotMatch(rendered, /none configured/);
+  assert.match(screen('/mcp\r'), /Connection timed out/);
+});
+
 for (const [key, decision] of [['y', 'allow-once'], ['n', 'deny'], ['a', 'allow-session'], ['A', 'allow-always']] as const) {
   test(`pending approval previews changes and resolves ${decision}`, async () => {
     const { view, screen } = setup();

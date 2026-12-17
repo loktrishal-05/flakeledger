@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import type { Message } from '@future-agi/omega-core';
 import { EventBus } from '../../agent/event-bus.ts';
 import { makeEvent, type AgentEvent } from '../../agent/events.ts';
+import { McpManager } from '../../agent/mcp.ts';
 import { createProvider, DEFAULT_MODEL_GUIDANCE, pickDefaultModel, resolveModel } from '../../agent/providers.ts';
 import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
@@ -75,6 +76,8 @@ export async function startTui(options: Options) {
   if (flags.continue && !latest) throw new Error('No session for this project');
   const registry = new ToolRegistry();
   for (const entry of allTools()) registry.register(entry);
+  const mcp = new McpManager({ config: config.mcp, cwd, env: process.env, reserved: registry.list().map(t => t.name) });
+  const startup = new AbortController();
   let agent: AgentSession | undefined;
   let controller: AbortController | undefined;
   let writing = Promise.resolve();
@@ -87,6 +90,7 @@ export async function startTui(options: Options) {
     agent: config.defaultAgent, model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
     hidden: config.tui?.sidebar === 'hide', scrollSpeed: config.tui?.scrollSpeed,
     cwd, commands: await loadCommands({ cwd, configDir: configDir(), config }),
+    getMcpStatus: () => Object.keys(config.mcp ?? {}).length ? mcp.status() : undefined,
     runTurn(prompt, files, turn) { active = run(prompt, files, turn); return active; },
     interrupt: () => controller?.abort(),
     onMode: mode => agent?.setMode(mode),
@@ -179,9 +183,18 @@ export async function startTui(options: Options) {
     view.apply(event);
   });
   await open(id);
-  const code = await app.start();
-  await active?.catch(() => undefined);
-  await writing;
-  if (failure) throw failure;
-  return code;
+  try {
+    void mcp.connectAll(startup.signal, tools => {
+      for (const entry of tools) registry.register(entry);
+      app.ctx.requestRender();
+    });
+    return await app.start();
+  } finally {
+    controller?.abort();
+    startup.abort();
+    await mcp.closeAll();
+    await active?.catch(() => undefined);
+    await writing;
+    if (failure) throw failure;
+  }
 }

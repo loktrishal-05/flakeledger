@@ -1,8 +1,13 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { safePath } from './safe-path.ts';
 
 export class RunLockedError extends Error {}
+
+const LOCK_REFRESH_MS = 5000;
+const localOwners = new Set<string>();
 
 function create(path: string, owner: string) {
   try {
@@ -14,42 +19,89 @@ function create(path: string, owner: string) {
   }
 }
 
-export function acquireLock(runDir: string) {
-  mkdirSync(runDir, { recursive: true });
-  const path = safePath(runDir, '.lock');
-  const owner = JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt: new Date().toISOString() });
-  const release = () => unlinkSync(path);
-  if (create(path, owner)) return { release, recovered: false };
-
-  const busy = new RunLockedError('Run directory is locked; another shift may be active');
-  let original: string;
-  let previous;
+function readOwner(path: string) {
   try {
-    original = readFileSync(path, 'utf8');
-    previous = JSON.parse(original);
+    const original = readFileSync(path, 'utf8');
+    return { original, owner: JSON.parse(original) };
   } catch {
     // A concurrent writer may not have finished publishing its identity yet.
-    throw busy;
+    return undefined;
   }
-  if (previous?.hostname !== hostname() || !Number.isSafeInteger(previous.pid) || previous.pid <= 0) throw busy;
-  try {
-    process.kill(previous.pid, 0);
-    throw new RunLockedError(`Run directory is locked by active pid ${previous.pid} on this host`);
-  } catch (error) {
-    if (error instanceof RunLockedError) throw error;
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw busy;
-  }
+}
 
-  // Serialize stale-owner removal and recheck identity: two contenders may
-  // have observed the same dead pid before either got here.
-  const guard = safePath(runDir, '.lock.recover');
+function isDead(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+function recover(path: string, guard: string, original: string, owner: string, busy: RunLockedError) {
+  // Two contenders may have observed the same stale owner.
   if (!create(guard, owner)) throw busy;
   try {
-    if (readFileSync(path, 'utf8') !== original) throw busy;
+    if (readOwner(path)?.original !== original) throw busy;
     unlinkSync(path);
     if (!create(path, owner)) throw busy;
-    return { release, recovered: true };
   } finally {
     unlinkSync(guard);
+  }
+}
+
+function maintain(path: string, guard: string, token: string, refreshMs: number) {
+  localOwners.add(token);
+  const timer = setInterval(() => {
+    // Share the recovery guard so a takeover cannot race the token check and rename.
+    if (!create(guard, token)) return;
+    try {
+      const current = readOwner(path)?.owner;
+      if (current?.token !== token) {
+        clearInterval(timer);
+        return;
+      }
+      const temp = `${path}.${token}.tmp`;
+      writeFileSync(temp, JSON.stringify({ ...current, refreshedAt: new Date().toISOString() }), { flag: 'wx' });
+      renameSync(temp, path);
+    } finally {
+      unlinkSync(guard);
+    }
+  }, refreshMs);
+  return () => {
+    clearInterval(timer);
+    localOwners.delete(token);
+    if (readOwner(path)?.owner?.token === token) unlinkSync(path);
+  };
+}
+
+export async function acquireLock(runDir: string, { resume = true, refreshMs = LOCK_REFRESH_MS } = {}) {
+  mkdirSync(runDir, { recursive: true });
+  const path = safePath(runDir, '.lock');
+  const guard = safePath(runDir, '.lock.recover');
+  const token = randomUUID();
+  const staleMs = 3 * refreshMs;
+  const deadline = performance.now() + staleMs + 1000;
+  const busy = new RunLockedError('Run directory is locked; another shift may be active');
+  while (true) {
+    const startedAt = new Date().toISOString();
+    const owner = JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt, token, refreshedAt: startedAt });
+    if (create(path, owner)) return { release: maintain(path, guard, token, refreshMs), recovered: false };
+
+    const previous = readOwner(path);
+    const current = previous?.owner;
+    if (!previous || current?.hostname !== hostname() || !Number.isSafeInteger(current.pid) || current.pid <= 0) throw busy;
+    const refreshed = Date.parse(current.refreshedAt);
+    if (isDead(current.pid) || Date.now() - refreshed > staleMs) {
+      recover(path, guard, previous.original, owner, busy);
+      return { release: maintain(path, guard, token, refreshMs), recovered: true };
+    }
+
+    // A token held in this process proves ownership without waiting for a heartbeat.
+    const remaining = deadline - performance.now();
+    if (!resume || !Number.isFinite(refreshed) || localOwners.has(current.token) || remaining <= 0) {
+      throw new RunLockedError(`Run directory is locked by active pid ${current.pid} on this host`);
+    }
+    await sleep(Math.min(250, refreshMs, remaining));
   }
 }

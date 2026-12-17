@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { validateConfig } from './config/schema.ts';
 import { repositoryRoot } from './target.ts';
 import { safePath } from './safe-path.ts';
 import { parseArgs } from 'node:util';
@@ -11,6 +12,8 @@ import { RunLockedError } from './run-lock.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
+  flakeledger [--model provider/model] [--agent name] [--mode plan|build|auto] [--theme name] [--motion auto|full|reduced|off] [--continue|-c | --session id]
+  Interactive chat needs a TTY. For piped input use flakeledger exec.
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   doctor
@@ -163,8 +166,49 @@ async function execute(command: string, args: string[]) {
   }
 }
 
+function interactive(argv: readonly string[]) {
+  try {
+    const text = { type: 'string' } as const;
+    const { values: flags } = parseArgs({ args: [...argv], options: {
+      model: text, agent: text, mode: text, theme: text, motion: text, session: text,
+      continue: { type: 'boolean', short: 'c' },
+    } });
+    const { session, continue: resume, agent, ...settings } = flags;
+    if (session !== undefined && (resume || !/^ses_[a-z0-9]{16}$/.test(session))) {
+      throw new RangeError('Expected a valid --session id without --continue');
+    }
+    const { errors } = validateConfig({ ...settings, defaultAgent: agent ?? 'build' }, 'CLI');
+    if (errors.length) throw new RangeError(errors[0]!.message);
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      console.log(help);
+      return 0;
+    }
+    return launch(flags);
+  } catch (error) {
+    console.error(diagnostic(error));
+    return 2;
+  }
+}
+
+async function launch(flags: import('./tui/app/index.ts').TuiFlags) {
+  try {
+    const cwd = realpathSync(process.cwd());
+    const { loadConfig } = await import('./config/load.ts');
+    const { config, errors } = loadConfig({ cwd, flags });
+    if (errors.length) throw new RangeError(errors.map(e => `${e.path}: ${e.message}`).join('; '));
+    const { startTui } = await import('./tui/app/index.ts');
+    return await startTui({ cwd, config, flags });
+  } catch (error) {
+    console.error(diagnostic(error));
+    return error instanceof RangeError ? 2 : 1;
+  }
+}
+
 export function main(argv: readonly string[]): number | Promise<number> {
-  const [command = '--help'] = argv;
+  const [command = ''] = argv;
+  if (!argv.length || ['--model', '--agent', '--mode', '--theme', '--motion', '--continue', '-c', '--session'].includes(command.split('=')[0]!)) {
+    return interactive(argv);
+  }
   if (argv.length > 1 && (command === '--help' || command === '--version')) {
     console.error(diagnostic(`${command} does not accept extra arguments.`));
     return 2;

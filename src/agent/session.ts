@@ -30,7 +30,6 @@ export type SessionOptions = {
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
   store?: Pick<SessionStore, 'verify' | 'load'>;
   mcp?: FlakeConfig['mcp'];
-  env?: NodeJS.ProcessEnv;
 };
 export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
 type TurnOptions = {

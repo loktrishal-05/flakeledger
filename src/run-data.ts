@@ -15,6 +15,7 @@ interface RunManifest {
   platform: string;
   target?: boolean;
   origin?: string | null;
+  originFingerprint?: string | null;
   sonarProjectKey?: string;
   expectedVerdicts: { testId: string; expectedVerdict?: ManifestEntry['expectedVerdict'] }[];
   startUtc: string;

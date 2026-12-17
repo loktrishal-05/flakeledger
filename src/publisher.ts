@@ -7,6 +7,7 @@ import { effects } from './effects.ts';
 import { resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { nodeScript } from './fixer.ts';
+import { remoteGuard } from './remote.ts';
 import { effectKey } from './ledger.ts';
 import { environment } from './omega/tirion.ts';
 import { writeReceipt, type Receipt } from './receipt.ts';
@@ -28,7 +29,8 @@ interface Options extends PublicationOptions {
   chaos?: ReturnType<typeof chaosHook>;
 }
 
-export function publicationCommands(repoDir: string, signal?: AbortSignal) {
+export function publicationCommands(repoDir: string, signal?: AbortSignal, runDir?: string) {
+  const guard = remoteGuard(repoDir, runDir);
   async function execute(command: string, args: string[]) {
     const script = nodeScript(command);
     const env = { ...environment(), GH_TOKEN: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
@@ -47,7 +49,11 @@ export function publicationCommands(repoDir: string, signal?: AbortSignal) {
   }
   return {
     git: (...args: string[]) => execute('git', args),
-    gh: (...args: string[]) => execute(process.env.FLAKELEDGER_GH || 'gh', args),
+    guard,
+    async gh(...args: string[]) {
+      await guard();
+      return execute(process.env.FLAKELEDGER_GH || 'gh', args);
+    },
   };
 }
 
@@ -59,7 +65,7 @@ export async function publish(options: Options) {
   }
   const body = writeReceipt(runDir, receipt);
   if (!options.publish) return;
-  const commands = publicationCommands(repoDir);
+  const commands = publicationCommands(repoDir, undefined, runDir);
   const git = options.gitRemote ?? commands.git;
   const { gh } = commands;
   const ref = `refs/heads/${branch}`;
@@ -71,6 +77,7 @@ export async function publish(options: Options) {
     return candidateSha;
   }
   await withEffect(effectKey(taskId, 'push', candidateSha), 'push', async () => {
+    await commands.guard();
     await git('push', 'origin', `${candidateSha}:${ref}`);
     return candidateSha;
   }, remoteHead);

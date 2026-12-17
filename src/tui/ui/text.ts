@@ -61,6 +61,7 @@ export function wrap(text: string, width: number, options: { hard?: boolean } = 
 }
 
 export function fit(line: Line, width: number) {
+  if (width <= 0) return [];
   if (line.reduce((n, s) => n + stringWidth(s.text), 0) <= width) return line;
   const units: Unit[] = [];
   let left = width - 1;

@@ -3,10 +3,15 @@ import type { Tool } from './types.ts';
 export const text = { type: 'string', minLength: 1 };
 export const positive = (value?: number) => ({ type: 'integer', minimum: 1, default: value });
 
-type Field = typeof text | ReturnType<typeof positive> | { type: 'boolean' };
+export const content = { type: 'string', minLength: 0 };
+export const nonemptyContent = { type: 'string', minLength: 1 };
+type Field = typeof text | (ReturnType<typeof positive> & { maximum?: number }) | { type: 'boolean' };
 
-function valid(type: string, value: unknown) {
-  if (type === 'integer') return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+function valid(field: Field, value: unknown) {
+  const { type } = field;
+  if ('minimum' in field) return typeof value === 'number' && Number.isSafeInteger(value)
+    && value >= field.minimum && value <= (field.maximum ?? Number.MAX_SAFE_INTEGER);
+  if ('minLength' in field && field !== text) return typeof value === 'string' && value.length >= field.minLength;
   if (type === 'boolean') return typeof value === 'boolean';
   return typeof value === 'string' && !!value.trim() && !value.includes('\0');
 }
@@ -24,7 +29,7 @@ export function inputs<I>(properties: Record<string, Field>, required: string[] 
         if (!Object.hasOwn(value, key)) return { ok: false, error: `Missing ${key}` };
       }
       for (const [key, item] of Object.entries(value)) {
-        if (!Object.hasOwn(properties, key) || !valid(properties[key]!.type, item)) {
+        if (!Object.hasOwn(properties, key) || !valid(properties[key]!, item)) {
           return { ok: false, error: `Invalid ${key}` };
         }
       }

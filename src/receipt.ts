@@ -7,7 +7,7 @@ import { writeRunJson } from './run-data.ts';
 import type { pollGate } from './sonar.ts';
 import type { Verified } from './verifier.ts';
 
-export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified) {
+export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified, sonarProjectKey?: string) {
   const { candidateSha, evidence, change } = result;
   const { failingSeeds, passingSeeds, freshSeeds, p, missProbability } = evidence;
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -21,7 +21,7 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
       additions: change.additions, deletions: change.deletions, diffHash: fix.diffHash },
     guards: { result: 'GUARD_OK', ...change.guards },
     replay: { failingSeedsNowPass: failingSeeds.length, freshSeeds, freshPassed: freshSeeds.length, p, missProbability },
-    sonar: { analysisId: null, gate: task.module ? null : 'unknown', newIssues: null, link: null },
+    sonar: { analysisId: null, gate: task.module || sonarProjectKey ? null : 'unknown', newIssues: null, link: null },
     tirion: { version: null, model: fix.effectiveModel ?? null, attempts: fix.attempt, durationMs: fix.durationMs ?? null,
       exit: fix.exitCode, usage: fix.usage ?? null },
     notVerified: ['SonarQube Cloud gate', 'Tests outside the replay set'], status: 'NEEDS_REVIEW',
@@ -66,7 +66,9 @@ export function writeReceipt(runDir: string, receipt: Receipt, result?: Result) 
   const dir = safePath(runDir, 'receipts');
   mkdirSync(dir, { recursive: true });
   writeRunJson(safePath(dir, `${receipt.taskId}.json`), row);
-  let title = '## UNVERIFIED: awaiting SonarQube';
+  let title = receipt.sonar.gate === 'unknown'
+    ? '## SonarQube gate: unknown (not configured for this repository)'
+    : '## UNVERIFIED: awaiting SonarQube';
   if (complete) title = `## ${passed ? 'VERIFIED' : 'NEEDS_REVIEW'}: [SonarQube gate](${gate.link})`;
   const body = [title, '', 'AI-authored by Tirion. Human review required.', '',
     `Rollback: \`${receipt.revert}\``, '', '```json', JSON.stringify(row, null, 2).replaceAll('`', '\\u0060'), '```', ''].join('\n');

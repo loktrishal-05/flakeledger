@@ -7,6 +7,8 @@ import { compactHistory, estimate, generateTitle, pruneToolOutputs, shouldCompac
 import { scrub } from '../ledger.ts';
 import type { SessionStore } from '../session/store.ts';
 import type { EventBus } from './event-bus.ts';
+import type { FlakeConfig } from '../config/schema.ts';
+import { McpManager } from './mcp.ts';
 import { makeEvent, type EventPayload, type EventType } from './events.ts';
 import { evaluate, failClosed, GrantStore, type Mode, type Rule } from './permissions.ts';
 import { todoStore } from './tools/todo.ts';
@@ -27,6 +29,8 @@ export type SessionOptions = {
   onTitle?: (title: string) => void;
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
   store?: Pick<SessionStore, 'verify' | 'load'>;
+  mcp?: FlakeConfig['mcp'];
+  env?: NodeJS.ProcessEnv;
 };
 export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
 type TurnOptions = {
@@ -37,10 +41,10 @@ type TurnOptions = {
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>) => void;
 type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore };
 
-function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, { options, ctx, emit }: Run) {
+function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyHint }: Tool, { options, ctx, emit }: Run) {
   return tool({
     name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
-    mutating: kind === 'edit' || kind === 'execute',
+    mutating: kind === 'edit' || kind === 'execute' || kind === 'mcp' && !readOnlyHint,
     // Omega adds a transport callId, not part of the tool's validated arguments.
     async execute({ callId, ...input }: JsonObject, context) {
       const result = await options.registry.run(name, input, {
@@ -85,7 +89,7 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   for (const target of targets) {
     // A literal target containing glob characters must not grant access to other targets.
     const sessionGrants = rules.filter(rule => rule.tool === tool && rule.pattern === target);
-    const { action, reason } = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants }), interactive);
+    const { action, reason } = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants, readOnlyHint: entry.readOnlyHint }), interactive);
     if (action === 'deny') return { approved: false, reason };
     if (action === 'ask') {
       const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
@@ -206,9 +210,19 @@ export class AgentSession {
   #grants = new GrantStore();
   #turn = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  #mcp?: McpManager;
+  #mcpSignal = new AbortController();
 
   constructor(options: SessionOptions, resume?: { history: Message[]; turn: number }) {
     this.#options = { ...options };
+    if (options.mcp) {
+      const { cwd, registry } = options;
+      this.#mcp = new McpManager({ config: options.mcp, cwd, env: options.env ?? process.env,
+        reserved: registry.list().map(t => t.name) });
+      void this.#mcp.connectAll(this.#mcpSignal.signal, tools => {
+        for (const entry of tools) registry.register(entry);
+      });
+    }
     if (resume) {
       this.#turn = resume.turn;
       this.#history = structuredClone(resume.history);
@@ -216,6 +230,11 @@ export class AgentSession {
   }
 
   history() { return structuredClone(this.#history); }
+  getMcpStatus() { return this.#mcp?.status() ?? []; }
+  async close() {
+    this.#mcpSignal.abort();
+    await this.#mcp?.closeAll();
+  }
   usageTotals() { return { ...this.#totals }; }
   setMode(mode: Mode) { this.#options.mode = mode; }
   setModel(model: ModelProvider, ref: string, info?: Pick<SessionOptions, 'pricing' | 'contextWindow'>) {

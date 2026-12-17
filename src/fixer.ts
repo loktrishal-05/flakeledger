@@ -2,7 +2,9 @@ import { safePath } from './safe-path.ts';
 import { testPath } from './target.ts';
 import { protectedPath } from './guards.ts';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { stripTypeScriptTypes } from 'node:module';
+import { code, moduleRequests, tokens } from './imports.ts';
 import { nodeScript, resolveExecutable } from './exec-path.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -79,12 +81,10 @@ function localImport(tree: string, base: URL, specifier: string) {
 export function allowedEdits(tree: string, task: FixTask) {
   if (task.module) return [task.file, task.module];
   const file = safePath(tree, testPath(tree, task.file));
-  const parser = resolve(import.meta.dirname, 'imports.ts');
-  const output = execFileSync(resolveExecutable(process.execPath), ['--experimental-vm-modules', parser,
-    task.file.endsWith('.ts') ? 'ts' : 'js'], { input: readFileSync(file), encoding: 'utf8', timeout: 10_000,
-    env: environment(), stdio: ['pipe', 'pipe', 'pipe'] });
+  const raw = readFileSync(file, 'utf8');
+  const source = task.file.endsWith('.ts') ? stripTypeScriptTypes(raw) : raw;
   const files = new Set([task.file]);
-  for (const specifier of JSON.parse(output) as string[]) {
+  for (const { specifier } of moduleRequests(tokens(source, code(source)))) {
     const local = localImport(tree, pathToFileURL(file), specifier);
     if (local) files.add(local);
   }

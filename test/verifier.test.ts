@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { resolveExecutable } from '../src/exec-path.ts';
 import { appendLine, effectKey, loadLines, verifyChain } from '../src/ledger.ts';
-import { HeadMismatch, publish } from '../src/publisher.ts';
+import { draftTitle, HeadMismatch, publish } from '../src/publisher.ts';
 import { reviewDraft } from '../src/omega/verify-batch.ts';
 import { safePath } from '../src/safe-path.ts';
 import { buildReceipt } from '../src/receipt.ts';
@@ -161,8 +161,32 @@ async function prepare(t: TestContext) {
   const fix = appendLine(join(runDir, 'events.jsonl'), { diffHash: fixAttempt.diffHash, attempt: 1, exitCode: 0 });
   const receipt = buildReceipt('run', task, fix, result);
   writeFileSync(join(runDir, 'input.json'), JSON.stringify(receipt));
-  return { runDir, receipt };
+  return { runDir, receipt, task, fix, result };
 }
+
+test('draft title fits 100 characters', () => {
+  assert.equal(draftTitle('x'.repeat(120)), `Fix flaky test: ${'x'.repeat(84)}`);
+});
+
+test('new receipts use readable slugs; resume preserves legacy receipt and branch identity', async t => {
+  const { runDir, receipt, task, fix, result } = await prepare(t);
+  assert.match(receipt.taskId, /^random-[a-f0-9]{12}$/);
+  const file = 'test/My_Catalog.test.js';
+  const target = { ...task, file, testId: file, hypothesis: 'unknown' };
+  const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const suffix = hash(['run', file]).slice(0, 12);
+  const build = () => buildReceipt('run', target, fix, result, undefined, runDir);
+  const fresh = build();
+  assert.equal(fresh.taskId, `my-catalog-${suffix}`);
+  const taskId = `unknown-${suffix}`;
+  const receiptId = hash(['run', taskId, result.candidateSha, result.evidence.failingSeeds, result.evidence.freshSeeds]);
+  const legacy = { ...fresh, taskId, receiptId, change: { ...fresh.change, branch: `fix/${taskId}` } };
+  await publish({ runDir, repoDir: runDir, receipt: legacy });
+  const resumed = build();
+  assert.deepEqual(resumed, legacy);
+  await publish({ runDir, repoDir: runDir, receipt: resumed });
+  assert.equal(ledger(runDir, 'receipts').length, 1);
+});
 
 function ledger(dir: string, name: string) {
   const rows = loadLines(join(dir, `${name}.jsonl`)).records;
@@ -222,9 +246,10 @@ for (const status of ['OK', 'ERROR']) {
     let calls = 0;
     let budget = 0;
     const batch = { runDir, event() {}, fixer: { repoDir: runDir, signal: new AbortController().signal,
-      remainingMs: () => budget, onReady() {} }, publisher: { suspended: false, sonarFetch: async () => {
+      remainingMs: () => budget, onReady() {} }, publisher: { suspended: false, sonarFetch: async (url: URL | RequestInfo) => {
+        if (String(url).includes('/project_pull_requests/')) return Response.json({ pullRequests: [] });
         calls++;
-        return Response.json({ projectStatus: { status, conditions: [
+        return Response.json({ projectStatus: { status, revision: headRefOid, conditions: [
           { status: 'ERROR', metricKey: 'new_coverage', comparator: 'LT', actualValue: '65', errorThreshold: '80' },
         ] } });
       } } };

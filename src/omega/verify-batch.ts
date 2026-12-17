@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { safePath } from '../safe-path.ts';
 import type { chaosHook } from '../chaos.ts';
 import { classify } from '../classify.ts';
 import { git } from '../fixer.ts';
@@ -30,12 +30,12 @@ async function check(batch: Batch, fix: LedgerRecord, seeds: ReturnType<typeof c
   const diffHash = String(fix.diffHash);
   const fields = { role: 'verifier', testId, attempt, diffHash };
   const { commit, runId } = readManifest(runDir);
-  const task = repairTask(testId, commit);
+  const task = repairTask(testId, commit, fixer.inventory);
   const history = readLedger(runDir, 'events').filter(e => e.action === 'verification_sample' && e.testId === testId &&
     e.diffHash === diffHash && e.attempt === attempt && e.commit === commit) as unknown as Parameters<typeof verify>[0]['history'];
   try {
     if (!/^[a-f0-9]{64}$/.test(diffHash)) throw new Error('Invalid candidate hash');
-    const diff = readFileSync(join(repoDir, '.flakeledger', 'candidates', `${diffHash}.patch`), 'utf8');
+    const diff = readFileSync(safePath(repoDir, `.flakeledger/candidates/${diffHash}.patch`), 'utf8');
     return await verify({ repoDir, runId, history, task, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
       remainingMs: () => fixer.signal.aborted ? 0 : fixer.remainingMs(),
       onCandidate: candidateSha => event('verification_candidate', { ...fields, commit, candidateSha }),
@@ -78,8 +78,10 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
     batch.event('stopped_before_effect', { role: 'publisher', receiptId: receipt.receiptId, candidateSha: headSha, url });
     return true;
   }
+  const projectKey = fixer.inventory?.sonarProjectKey;
+  if (fixer.inventory && !projectKey) return;
   const draft = await view();
-  const result = savedGate(runDir, receipt) ?? await pollGate({ headSha, pullRequest: draft.number, repoDir: fixer.repoDir,
+  const result = savedGate(runDir, receipt) ?? await pollGate({ projectKey, headSha, pullRequest: draft.number, repoDir: fixer.repoDir,
     fetch: publisher.sonarFetch, signal: fixer.signal, timeoutMs: Math.min(60_000, fixer.remainingMs()) });
   if (stopped() || result.gate === 'unknown') return;
   const current = await view();
@@ -95,7 +97,7 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
 async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const { runDir, fixer: { repoDir }, event } = batch;
   const { runId, commit } = readManifest(runDir);
-  const task = repairTask(String(fix.testId), commit);
+  const task = repairTask(String(fix.testId), commit, batch.fixer.inventory);
   const receipt = buildReceipt(runId, task, fix, result);
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
     candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
@@ -108,6 +110,10 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
     const url = await publish({ runDir, repoDir, receipt, ...batch.publisher, chaos: batch.chaos });
     if (!url) {
       event('publication_finished', { ...fields, state: 'NEEDS_REVIEW' });
+      return;
+    }
+    if (batch.fixer.inventory && !batch.fixer.inventory.sonarProjectKey) {
+      event('publication_finished', { ...fields, state: 'NEEDS_REVIEW', gate: 'unknown', url, reason: 'Missing sonarProjectKey' });
       return;
     }
     event('publication_finished', { ...fields, state: 'SONAR_PENDING', url });

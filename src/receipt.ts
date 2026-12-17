@@ -21,7 +21,7 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
       additions: change.additions, deletions: change.deletions, diffHash: fix.diffHash },
     guards: { result: 'GUARD_OK', ...change.guards },
     replay: { failingSeedsNowPass: failingSeeds.length, freshSeeds, freshPassed: freshSeeds.length, p, missProbability },
-    sonar: { analysisId: null, gate: null, newIssues: null, link: null },
+    sonar: { analysisId: null, gate: task.module ? null : 'unknown', newIssues: null, link: null },
     tirion: { version: null, model: fix.effectiveModel ?? null, attempts: fix.attempt, durationMs: fix.durationMs ?? null,
       exit: fix.exitCode, usage: fix.usage ?? null },
     notVerified: ['SonarQube Cloud gate', 'Tests outside the replay set'], status: 'NEEDS_REVIEW',

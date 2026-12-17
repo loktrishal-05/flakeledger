@@ -22,9 +22,9 @@ interface Patch {
 
 type Reject = (rule: string, file: string, detail: string, line?: number) => void;
 
-function protectedPath(file: string) {
+export function protectedPath(file: string) {
   return /(?:^|\/)(?:\.github|node_modules|runs|ledger)(?:\/|$)/i.test(file)
-    || /(?:^|\/)(?:src\/guards\.ts|fixture\/manifest\.json|sonar-project\.properties|\.sonarcloud\.properties|\.npmrc|npm-shrinkwrap\.json|[^/]*\.lockb?|[^/]*-lock\.(?:json|yaml|yml))$/i.test(file)
+    || /(?:^|\/)(?:src\/guards\.ts|flakeledger\.json|fixture\/manifest\.json|sonar-project\.properties|\.sonarcloud\.properties|\.npmrc|npm-shrinkwrap\.json|[^/]*\.lockb?|[^/]*-lock\.(?:json|yaml|yml))$/i.test(file)
     || /(?:^|\/)(?:\.?(?:mocha|jest|ava|tap|nyc)rc|(?:jest|vitest|mocha|playwright|cypress|karma|ava|node[-.]test|test(?:-runner)?)\.config|\.tap|\.node-test)(?:\.[^/]*)?$/i.test(file);
 }
 

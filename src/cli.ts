@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { repositoryRoot } from './target.ts';
 import { safePath } from './safe-path.ts';
 import { parseArgs } from 'node:util';
 import { diagnostic } from './ledger.ts';
@@ -10,11 +11,12 @@ import { RunLockedError } from './run-lock.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
-  run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--chaos-kill-at <point>] [--chaos-kill-after N]
-  resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--chaos-kill-at <point>] [--chaos-kill-after N]
+  run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
+  resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   doctor
-  verify-run --run-dir runs/<id> [--official] [--max-gap-min N] [--online]
-  report --run-dir runs/<id>
+  verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
+  report --run-dir runs/<id> [--repo <dir>]
+--repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
@@ -47,7 +49,7 @@ async function execute(command: string, args: string[]) {
       return report.ok ? 0 : 1;
     }
     const { values } = parseArgs({ args, options: {
-      'run-dir': { type: 'string' },
+      'run-dir': { type: 'string' }, repo: { type: 'string' },
       ...(command === 'verify-run' ? {
         official: { type: 'boolean' }, online: { type: 'boolean' }, 'max-gap-min': { type: 'string' },
       } as const : {}),
@@ -61,10 +63,21 @@ async function execute(command: string, args: string[]) {
     if (!input || /[\x00-\x1f]/.test(input)) throw new RangeError('Missing or invalid --run-dir');
     const tempRun = process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR === '1' && isAbsolute(input);
     const runDir = safePath(tempRun ? realpathSync(tmpdir()) : cwd, input);
+    const repoDir = values.repo === undefined ? undefined : repositoryRoot(values.repo);
     if (values.publish && values['no-publish']) throw new RangeError('Conflicting publish options');
     if (command === 'report' || command === 'verify-run') {
       const allowed = command === 'report' ? ['run-dir'] : ['run-dir', 'official', 'online', 'max-gap-min'];
-      if (Object.keys(values).some(key => !allowed.includes(key))) throw new RangeError(`Invalid ${command} options`);
+      if (Object.keys(values).some(key => key !== 'repo' && !allowed.includes(key))) throw new RangeError(`Invalid ${command} options`);
+      if (repoDir) {
+        // Reports use the frozen inventory, even after HEAD or the config moves.
+        const { readManifest } = await import('./run-data.ts');
+        const { git } = await import('./fixer.ts');
+        const { commit, target } = readManifest(runDir);
+        if (!target || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) ||
+            (await git(repoDir, 'cat-file', '-t', commit)).trim() !== 'commit') {
+          throw new RangeError('--repo does not contain the recorded target commit');
+        }
+      }
       if (command === 'verify-run') {
         const maxGapMin = Number(values['max-gap-min'] ?? 15);
         if (!Number.isFinite(maxGapMin) || maxGapMin <= 0) throw new RangeError('Invalid --max-gap-min');
@@ -72,7 +85,7 @@ async function execute(command: string, args: string[]) {
         const result = verifyRun(runDir, { official: values.official === true, maxGapMin });
         if (values.online && result.heads) {
           const { publicationCommands } = await import('./publisher.ts');
-          if (!await verifyHeads(result.heads, publicationCommands(cwd).gh)) {
+          if (!await verifyHeads(result.heads, publicationCommands(repoDir ?? cwd).gh)) {
             console.log(result.summary.replace('PASS verified', 'FAIL GitHub PR head check; locally verified'));
             return 1;
           }
@@ -93,7 +106,7 @@ async function execute(command: string, args: string[]) {
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
       const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
-      await runShift({ runDir, maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      await runShift({ runDir, repoDir, target: !!repoDir, maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

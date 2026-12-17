@@ -1,11 +1,11 @@
-import { execFile } from 'node:child_process';
-import { resolveExecutable } from './exec-path.ts';
+import { git } from './fixer.ts';
+import { cleanOrigin, loadTarget, repositoryRoot } from './target.ts';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import type { PublicationOptions } from './publisher.ts';
 import { existsSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { safePath } from './safe-path.ts';
-import { promisify } from 'node:util';
 import { chaosHook } from './chaos.ts';
 import { callBudget } from './budget.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
@@ -24,6 +24,7 @@ interface ShiftOptions extends PublicationOptions {
   resume?: boolean;
   noFix?: boolean;
   repoDir?: string;
+  target?: boolean;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
   maxSeed?: number;
@@ -45,21 +46,35 @@ export async function runShift(options: ShiftOptions) {
     throw new RangeError('Invalid shift configuration');
   }
   // Sample before creating .lock so the lock itself cannot dirty the checkout.
-  const git = (args: string[]) => promisify(execFile)(resolveExecutable('git'), args, { cwd: options.repoDir ?? import.meta.dirname, timeout: 10_000 });
-  const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
+  const repoDir = options.repoDir === undefined ? resolve(import.meta.dirname, '..') : repositoryRoot(options.repoDir);
+  // Programmatic fixture tests can also supply a separate checkout of this repo.
+  const target = options.target ?? Boolean(options.repoDir && (existsSync(safePath(repoDir, 'flakeledger.json')) ||
+    !existsSync(safePath(repoDir, 'fixture/MANIFEST.json'))));
+  const inventory = target ? loadTarget(repoDir) : undefined;
+  const [head, status, origin] = await Promise.all([git(repoDir, 'rev-parse', 'HEAD'), git(repoDir, 'status', '--porcelain'),
+    git(repoDir, 'remote', 'get-url', 'origin').then(cleanOrigin, () => null)]);
   const lock = acquireLock(runDir);
   try {
     if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl', 'effects.jsonl', 'receipts.jsonl'].some(file => existsSync(safePath(runDir, file)))) {
       throw new RangeError('Run directory already contains run data; use resume');
     }
-    return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart, chaos);
+    return await runLocked({ ...options, repoDir }, { commit: head.trim(), dirty: Boolean(status), origin, inventory },
+      lock.recovered, restart, chaos);
   } finally {
     lock.release();
   }
 }
 
-async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, recovered: boolean,
+interface Checkout {
+  commit: string;
+  dirty: boolean;
+  origin: string | null;
+  inventory?: ReturnType<typeof loadTarget>;
+}
+
+async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: Checkout, recovered: boolean,
     restart: number, chaos: ReturnType<typeof chaosHook>) {
+  const { commit, dirty, origin, inventory } = checkout;
   const { runDir, resume, now = () => performance.now(), runner = runFile } = options;
   const previous = resume ? readManifest(runDir) : undefined;
   const defaults = previous?.config;
@@ -82,7 +97,12 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
   const runId = previous?.runId ?? basename(resolve(runDir));
   const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000 };
-  const expectedVerdicts = previous?.expectedVerdicts ?? loadManifest().map(({ testId, expectedVerdict }) =>
+  if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
+      (previous.origin !== origin || previous.sonarProjectKey !== inventory.sonarProjectKey ||
+       !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
+    throw new Error('Target changed; start a new run directory');
+  }
+  const expectedVerdicts = previous?.expectedVerdicts ?? inventory?.entries ?? loadManifest().map(({ testId, expectedVerdict }) =>
     ({ testId, expectedVerdict }));
   const files = Map.groupBy(expectedVerdicts, entry => entry.testId.split('#')[0]!);
   // A seeded file has one observed position per test. Index recorded results rather
@@ -99,7 +119,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   }
   const deadline = now() + minutes * 60_000;
   const startUtc = new Date().toISOString();
-  const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, expectedVerdicts,
+  const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, origin, expectedVerdicts,
+    target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey,
     node: process.version, platform: process.platform, config,
     configHash: createHash('sha256').update(JSON.stringify(config)).digest('hex') };
   writeManifest(runDir, { ...manifest, endedAtUtc: undefined, endedAtIst: undefined });
@@ -127,7 +148,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     });
   }
   const budget = callBudget(events?.records ?? [], maxTirionCalls, event);
-  const repoDir = options.repoDir ?? resolve(import.meta.dirname, '..');
+  const { repoDir } = options;
   let fileStop = false;
   function stopRequested() {
     fileStop ||= existsSync(resolve(runDir, 'STOP')) || existsSync('STOP') || existsSync(resolve(repoDir, '.flakeledger', 'STOP'));
@@ -159,7 +180,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
         if (entries.every(entry => done.has(entry.testId))) continue;
         const timeoutMs = Math.max(3_000, Math.min(config.timeoutMs, Math.floor(remaining)));
         recordRecovery(true);
-        const results = await runner({ file, seed, timeoutMs });
+        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory) });
         for (const result of results) {
           // A crash may have persisted only part of a multi-test file.
           if (done.has(result.testId)) continue;
@@ -182,7 +203,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, fixTimeoutSec, noFix: options.noFix,
+      fixer: { repoDir, inventory, fixTimeoutSec, noFix: options.noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

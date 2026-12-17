@@ -18,6 +18,7 @@ const help = `Usage: flakeledger [--help | --version]
   redteam [--out runs/redteam.json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
+--fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
 --heartbeat-sec N (default 300). Create STOP in the run directory, current directory or repo .flakeledger/ to drain.
 --slice-seeds sets the maximum new seeds per Hunter batch (default 20).
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
@@ -52,7 +53,7 @@ async function execute(command: string, args: string[]) {
       } as const : {}),
       minutes: { type: 'string' }, 'max-seed': { type: 'string' },
       publish: { type: 'boolean' }, 'no-publish': { type: 'boolean' },
-      'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' },
+      'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' }, 'fix-timeout-sec': { type: 'string' },
       'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
@@ -91,7 +92,8 @@ async function execute(command: string, args: string[]) {
       if (cap !== undefined && !/^\d+$/.test(cap)) throw new RangeError('Invalid --max-tirion-calls');
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
-      await runShift({ runDir, maxTirionCalls, heartbeatSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
+      await runShift({ runDir, maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

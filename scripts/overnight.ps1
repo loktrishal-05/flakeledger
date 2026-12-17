@@ -12,14 +12,22 @@ try {
     $deadline = [DateTime]::UtcNow.AddMinutes($Minutes)
     $command = 'run'
     $status = 0
-    while (!(Test-Path STOP) -and !(Test-Path "$dir/STOP")) {
+    $extra = @()
+    function Test-Stopped {
+        (Test-Path STOP) -or (Test-Path .flakeledger/STOP) -or (Test-Path "$dir/STOP")
+    }
+    while (!(Test-Stopped)) {
         $left = ($deadline - [DateTime]::UtcNow).TotalMinutes
         if ($left -le 0) { break }
-        node bin/flakeledger.ts $command --run-dir $dir --minutes $left.ToString([cultureinfo]::InvariantCulture)
+        node bin/flakeledger.ts $command --run-dir $dir --minutes $left.ToString([cultureinfo]::InvariantCulture) @extra
         $status = $LASTEXITCODE
-        if ($status -eq 0 -or (Test-Path STOP) -or (Test-Path "$dir/STOP")) { break }
-        if ([DateTime]::UtcNow.AddSeconds(10) -ge $deadline) { break }
-        Start-Sleep -Seconds 10
+        if (Test-Stopped) { break }
+        if ($status -eq 0) {
+            $extra = @('--no-fix')
+        } else {
+            if ([DateTime]::UtcNow.AddSeconds(10) -ge $deadline) { break }
+            Start-Sleep -Seconds 10
+        }
         $command = 'resume'
     }
     exit $status

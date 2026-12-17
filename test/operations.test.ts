@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { main } from '../src/cli.ts';
 import { doctor, probe } from '../src/doctor.ts';
-import { appendLine, runKey } from '../src/ledger.ts';
+import { appendLine, effectKey, runKey } from '../src/ledger.ts';
 import { buildReport } from '../src/report.ts';
 import { ist, writeRunJson } from '../src/run-data.ts';
-import { verifyRun } from '../src/verify-run.ts';
+import { verifyHeads, verifyRun } from '../src/verify-run.ts';
 
 test('command probes distinguish empty output, version output and failure', async () => {
   assert.equal(await probe(process.execPath, ['--version']), true);
@@ -16,15 +16,23 @@ test('command probes distinguish empty output, version output and failure', asyn
   await assert.rejects(probe(process.execPath, ['-e', 'process.exit(1)']), /Command failed/);
 });
 
-const healthy = { node: '22.18.0', probe: async () => false, disk: () => 2 ** 32, memory: () => 2 ** 32,
-  sonar: async () => 'fail' as const };
+const healthy = { node: '22.18.0', disk: () => 2 ** 32, memory: () => 2 ** 32,
+  env: { TIRION_MODEL: 'echo', TIRION_SECRET: 'sample-value', GH_TOKEN: 'sample-value' },
+  omega: () => '1.0.0', fixture: async () => true, sonar: async () => 'fail' as const };
 
-test('doctor distinguishes preflight from a passing gate and optional publishing', async () => {
-  const result = await doctor(healthy);
+test('doctor distinguishes preflight from a passing gate and optional publishing', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'doctor-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  let tirionEnv;
+  const result = await doctor({ ...healthy, cwd, probe: async (name, _args, env) => {
+    if (name === 'tirion') tirionEnv = env;
+    return false;
+  } });
+  assert.deepEqual(tirionEnv, { TIRION_MODEL: 'echo' });
   assert.ok(result.ok, result.lines.join('\n'));
   assert.equal(result.lines.length, 12);
   assert.ok(result.lines.every(line => line.startsWith('PASS')));
-  const warnings = await doctor({ ...healthy, probe: async name => {
+  const warnings = await doctor({ ...healthy, cwd, probe: async name => {
     if (name === 'gh') throw new Error('private');
     return true;
   }, memory: () => 0, disk: () => 0, sonar: async () => 'unknown' });
@@ -41,16 +49,16 @@ test('doctor continues through failures without disclosing diagnostics', async (
   assert.doesNotMatch(result.lines.join('\n'), /private/);
 });
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, duration = 5000) {
   const dir = mkdtempSync(join(tmpdir(), 'audit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = (name: string) => join(dir, name);
   const ts = new Date(0).toISOString();
-  const end = new Date(5000).toISOString();
+  const end = new Date(duration).toISOString();
   const commit = 'a'.repeat(40);
   const manifest = { expectedVerdicts: [], commit, startUtc: ts, startIst: ist(ts), endedAtUtc: end, endedAtIst: ist(end) };
   writeRunJson(file('manifest.json'), manifest);
-  const attempt = { testId: 'sample', commit, seed: 1, order: 0, outcome: 'pass', runKey: runKey(commit, 'sample', 1, 0) };
+  const attempt = { startedAt: ts, endedAt: end, testId: 'sample', commit, seed: 1, order: 0, outcome: 'pass', runKey: runKey(commit, 'sample', 1, 0) };
   const done = { action: 'attempt_done', ts, runKey: attempt.runKey, outcome: attempt.outcome };
   const effect = { phase: 'DONE', effectKey: 'one' };
   function finish(events: object[] = [done]) {
@@ -71,12 +79,50 @@ test('verify-run CLI is read-only, including when the report has been edited', a
   const log = t.mock.method(console, 'log', () => {});
   const audit = () => main(['verify-run', '--run-dir', dir]);
   assert.equal(await audit(), 0);
+  assert.equal(await main(['verify-run', '--run-dir', dir, '--official']), 1);
+  assert.equal(await main(['verify-run', '--run-dir', dir, '--max-gap-min', '0.05']), 1);
+  assert.equal(await main(['verify-run', '--run-dir', dir, '--max-gap-min', '1', '--online']), 0);
   const path = file('morning-report.md');
   const edited = readFileSync(path, 'utf8').replace('pass: 1', 'pass: 9');
   writeFileSync(path, edited);
   assert.equal(await audit(), 1);
   assert.equal(readFileSync(path, 'utf8'), edited);
   assert.match(String(log.mock.calls.at(-1)?.arguments[0]), /FAIL.*recount/);
+});
+
+test('six hours requires continuous activity, with exact gap threshold allowed', t => {
+  const { dir, finish, done } = fixture(t, 6 * 3_600_000);
+  const beats = Array.from({ length: 23 }, (_, i) => ({ action: 'heartbeat', ts: new Date((i + 1) * 900_000).toISOString() }));
+  finish([done, ...beats]);
+  const official = verifyRun(dir, { official: true });
+  assert.ok(official.ok, official.summary);
+  assert.match(official.summary, /span: 21600000 ms; largest gap: 900000 ms/);
+  assert.equal(verifyRun(dir, { maxGapMin: 14 }).ok, false);
+  const idle = fixture(t, 1_800_001);
+  idle.finish([idle.done, { action: 'resumed', ts: new Date(500_000).toISOString() }, ...beats.slice(0, 1)]);
+  assert.match(verifyRun(idle.dir).summary, /^FAIL.*largest gap: 900001 ms/);
+});
+
+for (const field of ['startedAt', 'endedAt', 'invalid', 'reversed']) {
+  test(`attempt timestamps: reject ${field}`, t => {
+    const { dir, attempt, finish } = fixture(t);
+    if (field === 'invalid') attempt.endedAt = '2025-02-30T00:00:00.000Z';
+    else if (field === 'reversed') attempt.startedAt = new Date(6000).toISOString();
+    else Reflect.deleteProperty(attempt, field);
+    finish();
+    assert.match(verifyRun(dir).summary, /^FAIL.*attempts/);
+  });
+}
+
+test('first corrupt seq precedes malformed JSON and manifest mismatch', t => {
+  const { dir, file, attempt, finish } = fixture(t);
+  finish();
+  const path = file('attempts.jsonl');
+  appendLine(path, attempt);
+  appendLine(path, { ...attempt, testId: 'third' });
+  writeFileSync(path, readFileSync(path, 'utf8').replace('third', 'edited') + '{\n');
+  writeRunJson(file('manifest.json'), {});
+  assert.equal(verifyRun(dir).summary, 'FAIL attempts.jsonl hash chain broken at seq 3');
 });
 
 for (const name of ['attempts', 'events', 'effects', 'receipts']) {
@@ -101,6 +147,55 @@ for (const mode of ['missing', 'duplicate', 'orphan', 'duplicate runKey', 'dupli
     if (mode === 'orphan') events.push({ ...done, runKey: 'orphan' });
     finish(events);
     assert.equal(verifyRun(dir).ok, false);
+  });
+}
+
+test('redaction scans directory and file names and contents, ignoring short env values', t => {
+  const { dir, file, finish } = fixture(t);
+  finish();
+  process.env.AUDIT_KEY = 'example8';
+  process.env.AUDIT_SECRET = 'sample';
+  t.after(() => { delete process.env.AUDIT_KEY; delete process.env.AUDIT_SECRET; });
+  assert.ok(verifyRun(dir).ok);
+  for (const value of ['example8', 'gho_' + 'example']) {
+    mkdirSync(file(value));
+    assert.match(verifyRun(dir).summary, /^FAIL.*safety/);
+    rmSync(file(value), { recursive: true });
+    writeFileSync(file(value), '');
+    assert.match(verifyRun(dir).summary, /^FAIL.*safety/);
+    rmSync(file(value));
+    writeFileSync(file('notes'), value);
+    assert.match(verifyRun(dir).summary, /^FAIL.*safety/);
+    rmSync(file('notes'));
+  }
+});
+
+for (const mode of ['ok', 'candidate', 'effect', 'missing', 'gate', 'opened']) {
+  test(`publication evidence: ${mode}`, async t => {
+    const { dir, file, finish, done, effect } = fixture(t);
+    const sha = 'b'.repeat(40);
+    const key = effectKey('task', 'pr', sha);
+    const url = 'https://github.com/example/project/pull/1';
+    const receipt = appendLine(file('receipts.jsonl'), { taskId: 'task', receiptId: 'id', change: { candidateSha: sha },
+      sonar: { gate: mode === 'gate' ? 'fail' : 'pass' } });
+    mkdirSync(file('receipts'));
+    writeRunJson(file('receipts/task.json'), receipt);
+    if (mode !== 'missing') effect.effectKey = key;
+    const fields = { url, receiptId: 'id', ts: done.ts, candidateSha: sha, effectKey: key };
+    const opened = { ...fields, action: 'pr_opened', candidateSha: mode === 'opened' ? 'c'.repeat(40) : sha };
+    finish([done, opened, { ...fields, action: 'publication_finished', state: 'READY_FOR_REVIEW',
+      candidateSha: mode === 'candidate' ? 'c'.repeat(40) : sha, effectKey: mode === 'effect' ? 'other' : key }]);
+    const result = verifyRun(dir);
+    assert.equal(result.ok, mode === 'ok', result.summary);
+    if (mode !== 'ok') return;
+    assert.ok(result.heads);
+    assert.equal(result.heads.size, 1);
+    assert.ok(await verifyHeads(result.heads, async (...args) => {
+      assert.deepEqual(args, ['pr', 'view', url, '--json', 'headRefOid']);
+      return JSON.stringify({ headRefOid: sha });
+    }));
+    assert.equal(await verifyHeads(result.heads, async () => '{}'), false);
+    assert.equal(await verifyHeads(result.heads, async () => { throw new Error('offline'); }), false);
   });
 }
 

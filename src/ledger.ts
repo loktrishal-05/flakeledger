@@ -65,6 +65,15 @@ export function verifyChain(records: readonly unknown[]): {
   return { ok: true };
 }
 
+export class InvalidLedgerJson extends SyntaxError {
+  firstBadSeq: number;
+
+  constructor(prefix: LedgerRecord[]) {
+    super(`Invalid ledger JSON at line ${prefix.length + 1}`);
+    this.firstBadSeq = verifyChain(prefix).firstBadSeq ?? prefix.length + 1;
+  }
+}
+
 function scan(path: string) {
   let data: Buffer;
   try {
@@ -82,7 +91,7 @@ function scan(path: string) {
     try {
       records.push(JSON.parse(data.toString('utf8', bytes, end)));
     } catch {
-      throw new SyntaxError(`Invalid ledger JSON at line ${records.length + 1}`);
+      throw new InvalidLedgerJson(records);
     }
     bytes = end + 1;
   }
@@ -124,8 +133,8 @@ function checkedTail(file: string): Tail {
   return tail;
 }
 
-function environmentSecrets() {
-  return Object.entries(process.env)
+export function environmentSecrets(env = process.env) {
+  return Object.entries(env)
     .filter(([name]) => /_(TOKEN|KEY|SECRET)$/i.test(name))
     .map(([, value]) => value ?? '');
 }

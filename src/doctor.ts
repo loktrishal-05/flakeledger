@@ -5,14 +5,14 @@ import { freemem } from 'node:os';
 import { resolve } from 'node:path';
 import { killTree } from './kill-tree.ts';
 import { nodeScript, resolveExecutable } from './exec-path.ts';
-import { scrub } from './ledger.ts';
+import { environmentSecrets, scrub } from './ledger.ts';
 import { safePath } from './safe-path.ts';
 
 // Only status and the presence of porcelain output matter. Never echo auth output.
-export function probe(name: string, args: string[]) {
+export function probe(name: string, args: string[], env = process.env) {
   const child = spawn(resolveExecutable(name), args, {
     stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32',
-    env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
+    env,
   });
   return new Promise<boolean>((accept, reject) => {
     let output = false;
@@ -30,8 +30,8 @@ export function probe(name: string, args: string[]) {
   });
 }
 
-function writable() {
-  const dir = safePath(process.cwd(), 'runs');
+function writable(cwd: string) {
+  const dir = safePath(cwd, 'runs');
   mkdirSync(dir, { recursive: true });
   const file = safePath(dir, `.doctor-${randomUUID()}`);
   writeFileSync(file, '', { flag: 'wx' });
@@ -40,6 +40,7 @@ function writable() {
 }
 
 const defaults = {
+  env: process.env, cwd: process.cwd(),
   probe, writable, scrub, memory: freemem, node: process.versions.node,
   disk() {
     const { bavail, bsize } = statfsSync('.');
@@ -55,6 +56,8 @@ const defaults = {
 
 export async function doctor(overrides: Partial<typeof defaults> = {}) {
   const deps = { ...defaults, ...overrides };
+  const { env, cwd } = deps;
+  const nonInteractive = { ...env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' };
   const lines: string[] = [];
   async function check(label: string, run: () => boolean | string | Promise<boolean | string>, optional = false) {
     let detail;
@@ -66,18 +69,19 @@ export async function doctor(overrides: Partial<typeof defaults> = {}) {
   await check('Node >= 22.18', () => major > 22 || (major === 22 && minor >= 18));
   let dirty: boolean | undefined;
   await check('git available in repository', async () => {
-    dirty = await deps.probe('git', ['status', '--porcelain']);
+    dirty = await deps.probe('git', ['status', '--porcelain'], nonInteractive);
     return true;
   });
   await check('Clean working tree', () => dirty === false, true);
   await check('Tirion --version (check FLAKELEDGER_TIRION or PATH)', async () => {
-    const cmd = (process.env.FLAKELEDGER_TIRION ?? 'tirion').trim();
+    const { environment } = await import('./omega/tirion.ts');
+    const cmd = (env.FLAKELEDGER_TIRION ?? 'tirion').trim();
     const script = nodeScript(cmd);
-    await deps.probe(script ? process.execPath : cmd, script ? [resolve(script), '--version'] : ['--version']);
+    await deps.probe(script ? process.execPath : cmd, script ? [resolve(cwd, script), '--version'] : ['--version'], environment(env));
     return true;
   });
   await check('Optional publishing: gh auth status', async () => {
-    await deps.probe('gh', ['auth', 'status']);
+    await deps.probe('gh', ['auth', 'status'], nonInteractive);
     return true;
   }, true);
   await check('@future-agi/omega-core installed', () => {
@@ -87,11 +91,11 @@ export async function doctor(overrides: Partial<typeof defaults> = {}) {
   await check('Valid fixture/MANIFEST.json', deps.fixture);
   await check('Free disk > 1 GiB', () => deps.disk() > 2 ** 30, true);
   await check('Free memory > 1.5 GiB', () => deps.memory() > 1.5 * 2 ** 30, true);
-  await check('Writable runs/', deps.writable);
+  await check('Writable runs/', () => deps.writable(cwd));
   await check('Secret redaction', () => {
     const sample = 'ghp_' + randomUUID();
-    return deps.scrub(sample) === '[REDACTED]' && Object.entries(process.env).every(([key, value]) =>
-      !value || !/_(TOKEN|KEY|SECRET)$/i.test(key) || deps.scrub(value) === '[REDACTED]');
+    const secrets = environmentSecrets(env).filter(Boolean);
+    return [sample, ...secrets].every(value => deps.scrub(value, secrets) === '[REDACTED]');
   });
   await check('Public SonarQube project reachable', async () => await deps.sonar() !== 'unknown', true);
   return { lines, ok: !lines.some(line => line.startsWith('FAIL')) };

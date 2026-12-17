@@ -11,15 +11,22 @@ if [ -e "$dir" ]; then echo 'Use a fresh run ID' >&2; exit 2; fi
 echo "Overnight shift: $dir"
 deadline=$(($(date +%s) + minutes * 60))
 command=run
+hunter_only=
 status=0
-while [ ! -e STOP ] && [ ! -e "$dir/STOP" ]; do
+stopped() { [ -e STOP ] || [ -e .flakeledger/STOP ] || [ -e "$dir/STOP" ]; }
+while ! stopped; do
     left=$((deadline - $(date +%s)))
     [ "$left" -gt 0 ] || break
     duration=$(node -p 'Number(process.argv[1]) / 60' "$left")
-    if node bin/flakeledger.ts "$command" --run-dir "$dir" --minutes "$duration"; then exit 0; else status=$?; fi
-    [ ! -e STOP ] && [ ! -e "$dir/STOP" ] || break
-    [ $((deadline - $(date +%s))) -gt 10 ] || break
-    sleep 10
+    status=0
+    node bin/flakeledger.ts "$command" --run-dir "$dir" --minutes "$duration" ${hunter_only:-} || status=$?
+    stopped && break
+    if [ "$status" -eq 0 ]; then
+        hunter_only=--no-fix
+    else
+        [ $((deadline - $(date +%s))) -gt 10 ] || break
+        sleep 10
+    fi
     command=resume
 done
 exit "$status"

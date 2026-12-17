@@ -122,9 +122,10 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     });
   }
   const budget = callBudget(events?.records ?? [], maxTirionCalls, event);
+  const repoDir = options.repoDir ?? resolve(import.meta.dirname, '..');
   let fileStop = false;
   function stopRequested() {
-    fileStop ||= existsSync(resolve(runDir, 'STOP')) || existsSync('STOP');
+    fileStop ||= existsSync(resolve(runDir, 'STOP')) || existsSync('STOP') || existsSync(resolve(repoDir, '.flakeledger', 'STOP'));
     return stopped || fileStop;
   }
   let stopped = false;
@@ -176,7 +177,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
+      fixer: { repoDir, noFix: options.noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

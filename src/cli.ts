@@ -13,12 +13,12 @@ const help = `Usage: flakeledger [--help | --version]
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--chaos-kill-at <point>] [--chaos-kill-after N]
   doctor
-  verify-run --run-dir runs/<id>
+  verify-run --run-dir runs/<id> [--official] [--max-gap-min N] [--online]
   report --run-dir runs/<id>
   redteam [--out runs/redteam.json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
---heartbeat-sec N (default 300). Create STOP in the run directory or current directory to drain.
+--heartbeat-sec N (default 300). Create STOP in the run directory, current directory or repo .flakeledger/ to drain.
 --slice-seeds sets the maximum new seeds per Hunter batch (default 20).
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
 --no-fix runs a Hunter-only shift without launching Tirion.
@@ -46,7 +46,11 @@ async function execute(command: string, args: string[]) {
       return report.ok ? 0 : 1;
     }
     const { values } = parseArgs({ args, options: {
-      'run-dir': { type: 'string' }, minutes: { type: 'string' }, 'max-seed': { type: 'string' },
+      'run-dir': { type: 'string' },
+      ...(command === 'verify-run' ? {
+        official: { type: 'boolean' }, online: { type: 'boolean' }, 'max-gap-min': { type: 'string' },
+      } as const : {}),
+      minutes: { type: 'string' }, 'max-seed': { type: 'string' },
       publish: { type: 'boolean' }, 'no-publish': { type: 'boolean' },
       'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' },
       'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
@@ -58,12 +62,20 @@ async function execute(command: string, args: string[]) {
     const runDir = safePath(tempRun ? realpathSync(tmpdir()) : cwd, input);
     if (values.publish && values['no-publish']) throw new RangeError('Conflicting publish options');
     if (command === 'report' || command === 'verify-run') {
-      if (Object.keys(values).some(key => key !== 'run-dir')) {
-        throw new RangeError(`${command} accepts only --run-dir`);
-      }
+      const allowed = command === 'report' ? ['run-dir'] : ['run-dir', 'official', 'online', 'max-gap-min'];
+      if (Object.keys(values).some(key => !allowed.includes(key))) throw new RangeError(`Invalid ${command} options`);
       if (command === 'verify-run') {
-        const { verifyRun } = await import('./verify-run.ts');
-        const result = verifyRun(runDir);
+        const maxGapMin = Number(values['max-gap-min'] ?? 15);
+        if (!Number.isFinite(maxGapMin) || maxGapMin <= 0) throw new RangeError('Invalid --max-gap-min');
+        const { verifyRun, verifyHeads } = await import('./verify-run.ts');
+        const result = verifyRun(runDir, { official: values.official === true, maxGapMin });
+        if (values.online && result.heads) {
+          const { publicationCommands } = await import('./publisher.ts');
+          if (!await verifyHeads(result.heads, publicationCommands(cwd).gh)) {
+            console.log(result.summary.replace('PASS verified', 'FAIL GitHub PR head check; locally verified'));
+            return 1;
+          }
+        }
         console.log(result.summary);
         return result.ok ? 0 : 1;
       }

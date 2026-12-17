@@ -1,6 +1,8 @@
 param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$RunId = "night-$([guid]::NewGuid())",
-    [ValidateRange(1, 10080)][int]$Minutes = 360
+    [ValidateRange(1, 10080)][int]$Minutes = 360,
+    [switch]$Publish,
+    [ValidateRange(1L, 9007199254740991L)][long]$MaxSeed
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -12,6 +14,9 @@ try {
     $deadline = [DateTime]::UtcNow.AddMinutes($Minutes)
     $command = 'run'
     $status = 0
+    $options = @()
+    if ($Publish) { $options += '--publish' }
+    if ($PSBoundParameters.ContainsKey('MaxSeed')) { $options += @('--max-seed', "$MaxSeed") }
     $extra = @()
     function Test-Stopped {
         (Test-Path STOP) -or (Test-Path .flakeledger/STOP) -or (Test-Path "$dir/STOP")
@@ -19,7 +24,7 @@ try {
     while (!(Test-Stopped)) {
         $left = ($deadline - [DateTime]::UtcNow).TotalMinutes
         if ($left -le 0) { break }
-        node bin/flakeledger.ts $command --run-dir $dir --minutes $left.ToString([cultureinfo]::InvariantCulture) @extra
+        node bin/flakeledger.ts $command --run-dir $dir --minutes $left.ToString([cultureinfo]::InvariantCulture) @options @extra
         $status = $LASTEXITCODE
         if (Test-Stopped) { break }
         if ($status -eq 0) {

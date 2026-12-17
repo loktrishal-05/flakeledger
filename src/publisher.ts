@@ -9,13 +9,18 @@ import { effectKey } from './ledger.ts';
 import { environment } from './omega/tirion.ts';
 import { writeReceipt, type Receipt } from './receipt.ts';
 
-interface Options {
+export class HeadMismatch extends Error {}
+
+export interface PublicationOptions {
+  publish?: boolean;
+  gitRemote?: (...args: string[]) => Promise<string>;
+}
+
+interface Options extends PublicationOptions {
   runDir: string;
   repoDir: string;
   receipt: Receipt;
-  publish?: boolean;
   chaos?: ReturnType<typeof chaosHook>;
-  gitRemote?: (...args: string[]) => Promise<string>;
 }
 
 export async function publish(options: Options) {
@@ -46,25 +51,29 @@ export async function publish(options: Options) {
   const gh = (...args: string[]) => execute(process.env.FLAKELEDGER_GH || 'gh', args);
   const ref = `refs/heads/${branch}`;
   const withEffect = effects(runDir, kind => chaos?.(kind === 'push' ? 'push-intent' : 'pr-intent'));
+  async function remoteHead() {
+    const remote = await git('ls-remote', '--heads', 'origin', ref);
+    if (!remote) return;
+    if (remote !== `${candidateSha}\t${ref}`) throw new HeadMismatch('Remote branch differs from verified candidate');
+    return candidateSha;
+  }
   await withEffect(effectKey(taskId, 'push', candidateSha), 'push', async () => {
     await git('push', 'origin', `${candidateSha}:${ref}`);
     return candidateSha;
-  }, async () => {
-    const remote = await git('ls-remote', '--heads', 'origin', ref);
-    if (!remote) return;
-    if (remote !== `${candidateSha}\t${ref}`) throw new Error('Remote branch differs from verified candidate');
-    return candidateSha;
-  });
-  return withEffect(effectKey(taskId, 'pr', candidateSha), 'pr', async () => {
-    const url = await gh('pr', 'create', '--draft', '--head', branch, '--title', `Repair ${taskId}`, '--body', body);
-    if (!url) throw new Error('Missing PR URL');
-    return url;
-  }, async () => {
+  }, remoteHead);
+  if (!await remoteHead()) throw new HeadMismatch('Remote branch missing');
+  async function findPr(url?: string) {
     const rows = JSON.parse(await gh('pr', 'list', '--head', branch, '--json', 'number,url,headRefOid', '--state', 'all'));
     if (!Array.isArray(rows)) throw new Error('Invalid PR response');
     if (!rows.length) return;
-    const match = rows.find(row => row.headRefOid === candidateSha);
-    if (!match?.url || typeof match.url !== 'string') throw new Error('No matching PR head');
+    const match = rows.find(row => row.headRefOid === candidateSha && (!url || row.url === url));
+    if (!match?.url || typeof match.url !== 'string') throw new HeadMismatch('No matching PR head');
     return match.url;
-  });
+  }
+  return withEffect(effectKey(taskId, 'pr', candidateSha), 'pr', async () => {
+    const url = await gh('pr', 'create', '--draft', '--head', branch, '--title', `Repair ${taskId}`, '--body', body);
+    if (!url) throw new Error('Missing PR URL');
+    if (!await findPr(url)) throw new Error('Cannot confirm created PR');
+    return url;
+  }, findPr);
 }

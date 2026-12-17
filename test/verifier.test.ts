@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { resolveExecutable } from '../src/exec-path.ts';
-import { appendLine, loadLines, verifyChain } from '../src/ledger.ts';
+import { appendLine, effectKey, loadLines, verifyChain } from '../src/ledger.ts';
 import { publish } from '../src/publisher.ts';
 import { buildReceipt } from '../src/receipt.ts';
 import { verify } from '../src/verifier.ts';
@@ -46,6 +46,40 @@ test('stale seed, moved base, runner error and failed replay cannot publish', as
     outputTail: 'timeout', order: null, durationMs: 1, startedAt: '', endedAt: '' }] })).verdict, 'ERROR');
 });
 
+test('a passing target cannot hide a sibling regression on a fresh seed', async t => {
+  const args = setup(t);
+  let calls = 0;
+  const result = await verify({ ...args, runner: async ({ seed }) => {
+    const target = { testId: args.task.testId, seed, order: 0, startedAt: '', endedAt: '', durationMs: 1,
+      outputTail: '', outcome: ++calls === 1 ? 'fail' as const : 'pass' as const };
+    return [target, { ...target, testId: 'sibling', order: 1, outcome: seed === 6 ? 'fail' : 'pass' }];
+  } });
+  assert.equal(result.verdict, 'REPLAY_FAILED');
+  assert.match(result.evidence.replay.at(-1)!.outputTail, /sibling_regression: sibling/);
+});
+
+test('interruption resumes only samples bound to the deterministic candidate', async t => {
+  const args = setup(t);
+  const history: NonNullable<Parameters<typeof verify>[0]['history']> = [];
+  let candidate = '';
+  let budget = 10000;
+  const first = await verify({ ...args, remainingMs: () => budget,
+    onCandidate: sha => { candidate = sha; },
+    onSample(stage, sample) {
+      assert.equal(sample.candidateSha, candidate);
+      history.push({ stage, sample });
+      if (stage === 'replay') budget = 0;
+    } });
+  assert.equal(first.verdict, 'VERIFY_INTERRUPTED');
+  assert.equal(history.length, 2);
+  history.push({ stage: 'replay', sample: { ...history[1]!.sample, candidateSha: 'other', seed: 5, outcome: 'fail' } });
+  const executed: number[] = [];
+  const resumed = await verify({ ...args, history, onSample: (_, sample) => executed.push(sample.seed) });
+  assert.equal(resumed.verdict, 'REPLAY_OK');
+  assert.equal(resumed.candidateSha, candidate);
+  assert.deepEqual(executed, [5, 6]);
+});
+
 test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repeating work', async t => {
   const { repoDir, task } = setup(t);
   const runDir = join(repoDir, 'run');
@@ -57,7 +91,7 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   });
   const options = { repoDir, runDir, minutes: 2, maxSeed: 4,
     runner: async ({ file, seed }: { file: string; seed: number }) => file === task.file ? [{ testId: task.testId,
-      seed, order: 0, outcome: seed === 4 ? 'fail' as const : 'pass' as const, startedAt: '', endedAt: '',
+      seed, order: 0, outcome: seed === 4 || seed === 25 ? 'fail' as const : 'pass' as const, startedAt: '', endedAt: '',
       durationMs: 1, outputTail: 'fixture' }] : [] };
   await runShift(options);
   await runShift({ ...options, resume: true });
@@ -67,6 +101,48 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   assert.equal(rows.filter(e => e.action === 'publication_finished').length, 1);
   assert.equal(ledger(runDir, 'receipts').length, 1);
   assert.equal(existsSync(join(runDir, 'effects.jsonl')), false);
+
+  // Resume after a recorded push, with a local ref standing in for the remote branch.
+  const [receipt] = ledger(runDir, 'receipts');
+  const { branch, candidateSha } = receipt!.change as { branch: string; candidateSha: string };
+  let remote = `${candidateSha}\trefs/heads/${branch}`;
+  for (const phase of ['INTENT', 'DONE']) {
+    appendLine(join(runDir, 'effects.jsonl'), { kind: 'push', phase, externalId: candidateSha,
+      effectKey: effectKey(String(receipt!.taskId), 'push', candidateSha) });
+  }
+  process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+  t.after(() => { delete process.env.FLAKELEDGER_GH; });
+  writeFileSync(join(repoDir, 'fail-create'), '');
+  const publishing = { ...options, resume: true, publish: true, maxSeed: 26, sliceSeeds: 25,
+    async gitRemote(...args: string[]) {
+      assert.deepEqual(args, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]);
+      return remote;
+    } };
+  const replayed25 = (e: Record<string, unknown>) => e.action === 'verification_sample' && e.stage === 'replay' &&
+    (e.sample as { seed: number }).seed === 25;
+  await runShift({ ...publishing, now: () => ledger(runDir, 'events').some(replayed25) ? 120_000 : 0 });
+  const interrupted = ledger(runDir, 'events').findLast(e => e.action === 'verification_finished');
+  assert.equal(interrupted?.state, 'VERIFY_INTERRUPTED');
+  assert.equal(existsSync(join(repoDir, 'calls.json')), false);
+  await runShift(publishing);
+  const events = ledger(runDir, 'events');
+  const failure = events.find(e => e.action === 'publish_failed');
+  assert.equal(failure?.reason, 'Publication command failed');
+  assert.equal(events.filter(e => e.action === 'publishing_suspended').length, 1);
+  assert.ok(ledger(runDir, 'attempts').some(row => row.seed === 26));
+  assert.equal(events.filter(e => e.action === 'publish_failed').length, 1);
+  const latest = ledger(runDir, 'receipts').at(-1)!;
+  assert.deepEqual((latest.test as { failedSeeds: number[] }).failedSeeds, [4, 25]);
+  assert.deepEqual(events.filter(replayed25).map(e => e.candidateSha), [failure?.candidateSha]);
+  assert.deepEqual(ledger(runDir, 'effects').map(e => [e.kind, e.phase]),
+    [['push', 'INTENT'], ['push', 'DONE'], ['pr', 'INTENT']]);
+  assert.equal(JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8')).length, 1);
+  remote = '';
+  await runShift(publishing);
+  const mismatch = ledger(runDir, 'events').findLast(e => e.action === 'publication_finished');
+  assert.equal(mismatch?.state, 'NEEDS_REVIEW');
+  assert.equal(mismatch?.reason, 'Remote branch missing');
+  assert.equal(mismatch?.url, undefined);
 });
 
 async function prepare(t: TestContext) {
@@ -101,6 +177,15 @@ test('default is local only: chained receipt, honest uncertainty and one-line re
   assert.match(markdown, /AI-authored by Tirion/);
   assert.match(markdown, /UNVERIFIED: awaiting SonarQube/);
   assert.ok(markdown.includes(`git revert ${row.change.candidateSha}`));
+});
+
+test('a created PR with another head never gets a DONE effect', async t => {
+  const { runDir } = await prepare(t);
+  writeFileSync(join(runDir, 'wrong-head'), '');
+  const result = spawnSync(resolveExecutable(process.execPath), ['test/fakes/publish.ts', runDir], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /No matching PR head/);
+  assert.equal(ledger(runDir, 'effects').at(-1)?.phase, 'INTENT');
 });
 
 for (const scenario of ['once', 'push-intent', 'pr-intent', 'lost response']) {

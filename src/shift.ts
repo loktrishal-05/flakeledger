@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { resolveExecutable } from './exec-path.ts';
 import { createHash } from 'node:crypto';
+import type { PublicationOptions } from './publisher.ts';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,11 +17,10 @@ import { runFile } from './runner.ts';
 
 export { readManifest };
 
-interface ShiftOptions {
+interface ShiftOptions extends PublicationOptions {
   runDir: string;
   resume?: boolean;
   noFix?: boolean;
-  publish?: boolean;
   repoDir?: string;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
@@ -163,7 +163,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     recordRecovery(false);
   }
   try {
-    const slice = { runDir, publish: options.publish, chaos, model: options.model ?? 'echo', event,
+    const publisher = { publish: options.publish, gitRemote: options.gitRemote, suspended: false };
+    const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
       fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
         signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { git, type FixTask } from './fixer.ts';
+import { git, gitWithDate, type FixTask } from './fixer.ts';
 import { checkPatch, testInventory } from './guards.ts';
 import { runFile, type AttemptResult } from './runner.ts';
 
@@ -13,23 +13,37 @@ interface Verification {
   runner?: typeof runFile;
   remainingMs?: () => number;
   onGuardOk?: () => void;
+  onCandidate?: (candidateSha: string) => void;
   runId?: string;
   history?: { stage: 'base' | 'replay'; sample: Sample }[];
   onSample?: (stage: 'base' | 'replay', sample: Sample) => void;
 }
 
-type Sample = Pick<AttemptResult, 'seed' | 'order' | 'outcome' | 'outputTail'>;
+type Sample = Pick<AttemptResult, 'seed' | 'order' | 'outcome' | 'outputTail'> & { candidateSha: string };
 
-async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number): Promise<Sample> {
-  const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed);
+class Interrupted extends Error {}
+
+function budget(options: Verification) {
+  const left = Math.trunc(options.remainingMs?.() ?? Infinity);
+  if (left < 1) throw new Interrupted();
+  return left;
+}
+
+async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number, candidateSha: string): Promise<Sample> {
+  const timeoutMs = Math.min(10_000, budget(options));
+  const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
-  const timeoutMs = Math.trunc(Math.min(10_000, options.remainingMs?.() ?? Infinity));
-  if (timeoutMs < 1) throw new Error('Verification budget exhausted');
   const rows = await runner({ worktree, file: task.file, seed, timeoutMs });
+  budget(options);
   const row = rows.find(r => r.testId === task.testId && r.seed === seed);
   if (!row) throw new Error('Missing replay result');
-  const result = { seed, order: row.order, outcome: row.outcome, outputTail: row.outputTail };
+  if (timeoutMs < 10_000 && rows.some(r => r.outcome === 'error' && r.outputTail.includes(`Timeout after ${timeoutMs} ms`))) {
+    throw new Interrupted();
+  }
+  const sibling = stage === 'replay' && row.outcome === 'pass' && rows.find(r => r.outcome !== 'pass');
+  const result = { candidateSha, seed, order: row.order, outcome: sibling ? sibling.outcome : row.outcome,
+    outputTail: sibling ? `sibling_regression: ${sibling.testId}: ${sibling.outputTail}` : row.outputTail };
   options.onSample?.(stage, result);
   return result;
 }
@@ -94,27 +108,35 @@ export async function verify(options: Verification) {
     if (change.guards.rulesHit.length) return { verdict: 'REJECTED_BY_GUARD', evidence, change } as const;
     options.onGuardOk?.();
     const index = (await git(tree, 'write-tree')).trim();
+    const date = (await git(repoDir, 'show', '-s', '--format=%cI', task.baseCommit)).trim();
+    const candidateSha = (await gitWithDate(repoDir, date, '-c', 'user.name=FlakeLedger', '-c', 'user.email=flakeledger@example.invalid',
+      'commit-tree', index, '-p', task.baseCommit, '-m', `Repair ${task.testId}`)).trim();
+    options.onCandidate?.(candidateSha);
     await git(tree, 'read-tree', 'HEAD');
     for (const seed of failingSeeds) {
-      const result = await sample(options, tree, 'base', seed);
+      const result = await sample(options, tree, 'base', seed, candidateSha);
       base.push(result);
       if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
       if (result.outcome !== 'fail') return { verdict: 'STALE', evidence } as const;
     }
     await clean();
     // Materialize exactly the guarded index, never files potentially mutated by a test.
-    const candidateSha = (await git(repoDir, '-c', 'user.name=FlakeLedger', '-c', 'user.email=flakeledger@example.invalid',
-      'commit-tree', index, '-p', task.baseCommit, '-m', `Repair ${task.testId}`)).trim();
     await git(repoDir, 'worktree', 'add', '--detach', tree, candidateSha);
     for (const seed of [...failingSeeds, ...freshSeeds]) {
-      const result = await sample(options, tree, 'replay', seed);
+      const result = await sample(options, tree, 'replay', seed, candidateSha);
       replay.push(result);
       if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
       if (result.outcome !== 'pass') return { verdict: 'REPLAY_FAILED', evidence, change } as const;
     }
     if (!await current()) return { verdict: 'STALE', evidence } as const;
     await git(repoDir, 'update-ref', `refs/flakeledger/${candidateSha}`, candidateSha);
+    budget(options);
     return { verdict: 'REPLAY_OK', evidence, change, candidateSha } as const;
+  } catch (error) {
+    if (error instanceof Interrupted || (options.remainingMs?.() ?? Infinity) < 1) {
+      return { verdict: 'VERIFY_INTERRUPTED', evidence } as const;
+    }
+    throw error;
   } finally {
     await clean();
   }

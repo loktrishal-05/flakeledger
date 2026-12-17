@@ -12,7 +12,7 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
   const taskId = `${task.hypothesis}-${hash(JSON.stringify([runId, task.testId])).slice(0, 12)}`;
   return {
-    receiptId: hash(JSON.stringify([runId, taskId, candidateSha])), taskId, runId,
+    receiptId: hash(JSON.stringify([runId, taskId, candidateSha, failingSeeds, freshSeeds])), taskId, runId,
     roles: ['hunter', 'fixer', 'verifier', 'reporter'],
     test: { id: task.testId, file: task.file, verdict: 'intermittent', failedSeeds: failingSeeds,
       passedSeeds: passingSeeds, causeHypothesis: task.hypothesis },

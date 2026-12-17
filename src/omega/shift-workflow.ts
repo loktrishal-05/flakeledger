@@ -10,14 +10,14 @@ import { diagnostic, type LedgerRecord } from '../ledger.ts';
 import { buildReport, isReporterNote } from '../report.ts';
 import { readAttempts, writeRunJson } from '../run-data.ts';
 import { createCrew } from './crew.ts';
-import { verifyBatch } from './verify-batch.ts';
+import { verifyBatch, type Publisher } from './verify-batch.ts';
 import type { chaosHook } from '../chaos.ts';
 import { fixBatch, recoverFixes, type FixControls } from './fix-batch.ts';
 
 interface Slice {
   runDir: string;
   fixer: FixControls;
-  publish?: boolean;
+  publisher: Publisher;
   chaos?: ReturnType<typeof chaosHook>;
   model: string | ModelProvider;
   maxSeed?: number;

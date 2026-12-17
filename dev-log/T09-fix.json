@@ -1,0 +1,14 @@
+{
+  "task": "T09-fix",
+  "tool": "tirion",
+  "session_id": "sess_1a53729c8703585a",
+  "outcome": "completed",
+  "exit_code": 0,
+  "model": "gpt-6.3-astra",
+  "billing": "subscription",
+  "input_tokens": 1571494,
+  "output_tokens": 12929,
+  "tool_calls": 47,
+  "wall_seconds": 1623,
+  "finished_at": "2026-12-17T00:45:30.380Z"
+}

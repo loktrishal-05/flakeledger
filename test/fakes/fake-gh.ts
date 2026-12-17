@@ -14,7 +14,8 @@ if (args[1] === 'list') {
 } else {
   assert.equal(args[1], 'create');
   assert.ok(args.includes('--draft'));
-  const headRefOid = readFileSync('remote', 'utf8');
+  if (existsSync('fail-create')) process.exit(1);
+  const headRefOid = existsSync('wrong-head') ? 'wrong' : readFileSync('remote', 'utf8');
   const url = 'draft/1';
   writeFileSync('pr.json', JSON.stringify([{ number: 1, url, headRefOid }]), { flag: 'wx' });
   if (existsSync('lose-response')) process.exitCode = 1;

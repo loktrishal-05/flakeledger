@@ -45,7 +45,7 @@ export function ist(utc: string) {
   return new Date(Date.parse(utc) + 330 * 60_000).toISOString().replace('Z', '+05:30');
 }
 
-export function readLedger(runDir: string, name: 'attempts' | 'events') {
+export function readLedger(runDir: string, name: 'attempts' | 'events' | 'effects') {
   const { records } = loadLines(join(runDir, `${name}.jsonl`));
   const check = verifyChain(records);
   if (!check.ok) throw new Error(`Invalid ${name} at line ${check.firstBadSeq}: ${check.reason}`);

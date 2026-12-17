@@ -6,12 +6,15 @@ import { classify } from '../classify.ts';
 import { cleanupWorktree, proposeFix, scratch, type FixAttempt, type Invocation } from '../fixer.ts';
 import { checkPatch } from '../guards.ts';
 import { redactedJson, scrub, type LedgerRecord } from '../ledger.ts';
+import { safePath } from '../safe-path.ts';
+import type { loadTarget } from '../target.ts';
 import { loadManifest } from '../manifest.ts';
 import { readAttempts, readLedger } from '../run-data.ts';
 import { verifierTarget } from './crew.ts';
 
 export interface FixControls {
   repoDir: string;
+  inventory?: ReturnType<typeof loadTarget>;
   remainingMs(): number;
   signal: AbortSignal;
   onReady(): void;
@@ -28,8 +31,8 @@ function interrupted(attempt: number) {
   return { state: 'INTERRUPTED', finalState: attempt >= 3 ? 'NEEDS_REVIEW' : 'INTERRUPTED' };
 }
 
-function rejection(result: FixAttempt, allowed: string[]) {
-  if (result.changedFiles.some(file => !allowed.includes(file))) return ['outside-allowed-files'];
+function rejection(result: FixAttempt) {
+  if (result.changedFiles.some(file => !result.allowedFiles.includes(file))) return ['outside-allowed-files'];
   if (redactedJson({ diff: result.diff }) !== JSON.stringify({ diff: result.diff })) return ['sensitive-diff'];
   return [...new Set(checkPatch(result).violations.map(v => v.rule))];
 }
@@ -80,7 +83,7 @@ function saveCandidate(dir: string, hash: string, diff: string) {
 function validCandidate(repoDir: string, hash: unknown) {
   if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return false;
   try {
-    const patch = readFileSync(join(repoDir, '.flakeledger', 'candidates', `${hash}.patch`));
+    const patch = readFileSync(safePath(repoDir, `.flakeledger/candidates/${hash}.patch`));
     return createHash('sha256').update(patch).digest('hex') === hash;
   } catch {
     return false;
@@ -105,7 +108,11 @@ export async function recoverFixes(runDir: string, repoDir: string, history: Led
   return valid;
 }
 
-export function repairTask(testId: string, baseCommit: string) {
+export function repairTask(testId: string, baseCommit: string, inventory?: FixControls['inventory']) {
+  if (inventory) {
+    if (!inventory.entries.some(entry => entry.testId === testId)) throw new Error('Unknown target test');
+    return { testId, file: testId, hypothesis: 'unknown', baseCommit };
+  }
   const entry = loadManifest().find(item => item.testId === testId);
   if (!entry) throw new Error('Unknown fixture for repair');
   const file = testId.split('#')[0]!;
@@ -123,8 +130,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     const last = history.get(testId);
     if (last?.state === 'PATCHED') candidates.push(String(last.diffHash));
     if (!eligible(last)) continue;
-    const task = repairTask(testId, rows[0]!.commit);
-    const { file, module } = task;
+    const task = repairTask(testId, rows[0]!.commit, controls.inventory);
     const failingSeeds = rows.filter(row => row.testId === testId && row.outcome === 'fail')
       .map(({ seed, outputTail }) => ({ seed, outputTail }));
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
@@ -182,10 +188,10 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         event('fix_finished', { ...details, state: 'ERROR' });
         break;
       }
-      const rulesHit = rejection(result, [file, module]);
+      const rulesHit = rejection(result);
       const rule = rulesHit[0];
       if (!rule) {
-        const dir = join(repoDir, '.flakeledger', 'candidates');
+        const dir = safePath(repoDir, '.flakeledger/candidates');
         saveCandidate(dir, diffHash, result.diff);
         candidates.push(diffHash);
         event('fix_finished', { ...details, state: 'PATCHED' });

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
+import { testPath } from './target.ts';
 import { loadManifest } from './manifest.ts';
 
 export interface AttemptResult {
@@ -53,14 +54,33 @@ export function parseReports(ids: string[], stdout: string, code: number | null)
   return ids.map(id => reports.get(id) ?? errorReport('Missing test result'));
 }
 
+// A target inventory names files, not test titles. Count one observation per file,
+// even for duplicate titles and nested suites. Never infer a pass from exit alone.
+export function fileReport(stdout: string, code: number | null): Report {
+  const invalid = errorReport('Incomplete or invalid target test run');
+  let failure: string | undefined;
+  try {
+    for (const line of stdout.trimEnd().split('\n')) {
+      const { harnessError, outcome, message } = JSON.parse(line);
+      if (harnessError || typeof message !== 'string' || !['pass', 'fail'].includes(outcome)) return invalid;
+      if (outcome === 'fail') failure ??= message;
+    }
+  } catch {
+    return invalid;
+  }
+  const failed = failure !== undefined;
+  if (code !== (failed ? 1 : 0)) return invalid;
+  return { order: 0, outcome: failed ? 'fail' : 'pass', outputTail: tail(failure ?? '') };
+}
+
 export async function runFile({
-  file, seed, timeoutMs, worktree = root, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
+  file, seed, timeoutMs, target = false, worktree = root, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
 }: {
   file: string; seed: number; timeoutMs: number;
-  worktree?: string; execPath?: string; maxOutputBytes?: number;
+  target?: boolean; worktree?: string; execPath?: string; maxOutputBytes?: number;
 }): Promise<AttemptResult[]> {
   const path = relative(root, resolve(root, file)).split(sep).join('/');
-  const ids = inventory.map(entry => entry.testId).filter(id => id.startsWith(`${path}#`));
+  const ids = target ? [testPath(worktree, file)] : inventory.map(entry => entry.testId).filter(id => id.startsWith(`${path}#`));
   if (!ids.length) throw new Error('File is not in the fixture manifest');
   if (!Number.isSafeInteger(seed) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1) {
     throw new RangeError('Expected an integer seed and positive timer interval');
@@ -85,14 +105,14 @@ export async function runFile({
     });
   }
 
-  const launch = () => spawn(resolveExecutable(execPath), ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, path], {
+  const launch = () => spawn(resolveExecutable(execPath), ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, target ? `./${file}` : path], {
     cwd: worktree,
     detached: process.platform !== 'win32',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
     env: { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
-      FLAKE_SEED: String(seed), SystemRoot: process.env.SystemRoot },
+      FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot },
   });
   let child;
   try {
@@ -127,6 +147,7 @@ export async function runFile({
   const timer = setTimeout(() => stop(`Timeout after ${timeoutMs} ms`), timeoutMs);
   const code = await new Promise<number | null>(resolve => child.once('close', resolve));
   clearTimeout(timer);
-  const reports = problem ? ids.map(() => errorReport(problem)) : parseReports(ids, stdout(), code);
+  if (problem) return finish(ids.map(() => errorReport(problem)), stderr());
+  const reports = target ? [fileReport(stdout(), code)] : parseReports(ids, stdout(), code);
   return finish(reports, stderr());
 }

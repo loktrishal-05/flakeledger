@@ -85,6 +85,7 @@ function timeline(runDir: string) {
     return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
       ...attempts, ...records.filter(e => e.action === 'verification_finished').map(e =>
         `  - Verification ${e.attempt}: ${e.verdict}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}`),
+      ...(last.gate ? [`  - Sonar gate: ${last.gate}${last.reason ? ` (${last.reason})` : ''}`] : []),
       ...(last.receiptId ? [`  - Receipt: ${last.receiptId}${last.url ? `; draft: ${last.url}` : ''}`] : []),
       ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
   });
@@ -100,7 +101,9 @@ export function renderReport(runDir: string): string {
   const results = classify([...unique.values()]);
   const totals = { pass: 0, fail: 0, error: 0 };
   const verdicts = new Map<string, number>();
-  const expected = new Map(readManifest(runDir).expectedVerdicts.map(entry => [entry.testId, entry.expectedVerdict]));
+  const manifest = readManifest(runDir);
+  const compare = !manifest.target || manifest.expectedVerdicts.some(entry => entry.expectedVerdict);
+  const expected = new Map(manifest.expectedVerdicts.map(entry => [entry.testId, entry.expectedVerdict]));
   const discrepancies: string[] = [];
   const table: string[] = [];
   for (const result of results) {
@@ -149,7 +152,10 @@ export function renderReport(runDir: string): string {
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
-    '## Comparison with fixture/MANIFEST.json', '', discrepancies.join('\n') || 'MATCH', '',
+    ...(manifest.target ? ['FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
+      ...(!manifest.sonarProjectKey ? ['Sonar gate: unknown (no sonarProjectKey configured).', ''] : [])] : []),
+    `## Comparison with ${manifest.target ? 'flakeledger.json' : 'fixture/MANIFEST.json'}`, '',
+    compare ? discrepancies.join('\n') || 'MATCH' : 'No expected verdicts provided; comparison omitted.', '',
     '## Fixer', '', fixes.join('\n') || 'No attempts.', '',
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',

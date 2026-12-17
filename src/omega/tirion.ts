@@ -75,7 +75,7 @@ const sandbox: Sandbox = {
 
 export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal) {
   return new CommandSubagentRunner().run({
-    task: 'Propose a bounded fixture repair', stdin: '', sandbox, cwd, timeoutMs, signal, traceValueFree: true,
+    task: 'Propose a bounded test repair', stdin: '', sandbox, cwd, timeoutMs, signal, traceValueFree: true,
     profile: { id: 'fixer', name: 'Tirion', runtime: 'code-agent', command, args },
   });
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { safePath } from './safe-path.ts';
-import { git, gitWithDate, type FixTask } from './fixer.ts';
+import { allowedEdits, git, gitWithDate, type FixTask } from './fixer.ts';
 import { checkPatch, testInventory } from './guards.ts';
 import { runFile, type AttemptResult } from './runner.ts';
 
@@ -34,7 +34,7 @@ async function sample(options: Verification, worktree: string, stage: 'base' | '
   const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
-  const rows = await runner({ worktree, file: task.file, seed, timeoutMs });
+  const rows = await runner({ worktree, target: !task.module, file: task.file, seed, timeoutMs });
   budget(options);
   const row = rows.find(r => r.testId === task.testId && r.seed === seed);
   if (!row) throw new Error('Missing replay result');
@@ -64,13 +64,15 @@ async function inspect(tree: string, task: FixTask, diff: string, patch: string)
     additions += Number(added);
     deletions += Number(removed);
   }
-  for (const file of [task.file, task.module]) {
+  const allowed = allowedEdits(tree, task); // Working files are still the pristine base.
+  for (const file of allowed) {
+    if (file !== task.file && !files.includes(file)) continue;
     baseFiles[file] = await git(tree, 'show', `HEAD:${file}`);
     if (await git(tree, 'ls-files', '--', file)) candidateFiles[file] = await git(tree, 'show', `:${file}`);
   }
   const { violations } = checkPatch({ diff, baseFiles, candidateFiles });
   const rulesHit = [...new Set(violations.map(v => v.rule))];
-  if (!files.length || files.some(f => f !== task.file && f !== task.module)) rulesHit.push('outside-allowed-files');
+  if (!files.length || files.some(f => !allowed.includes(f))) rulesHit.push('outside-allowed-files');
   const before = testInventory(baseFiles[task.file]!);
   const after = testInventory(candidateFiles[task.file] ?? '');
   return { files, additions, deletions, guards: { rulesHit, testsBefore: before.tests, testsAfter: after.tests,

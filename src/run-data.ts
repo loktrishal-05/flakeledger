@@ -13,7 +13,10 @@ interface RunManifest {
   configHash: string;
   node: string;
   platform: string;
-  expectedVerdicts: Pick<ManifestEntry, 'testId' | 'expectedVerdict'>[];
+  target?: boolean;
+  origin?: string | null;
+  sonarProjectKey?: string;
+  expectedVerdicts: { testId: string; expectedVerdict?: ManifestEntry['expectedVerdict'] }[];
   startUtc: string;
   startIst: string;
   endedAtUtc?: string;

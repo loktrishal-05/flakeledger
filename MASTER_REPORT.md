@@ -745,6 +745,7 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T14 | Target-repo mode (--repo, flakeledger.json, examples/demo-shop) | done (175/175 tests; real demo-shop hunt: 5/5 verdicts match flakeledger.json) | #15 | dev-log/T14.json, T14-fix.json; Codex2 review: 7 findings, 7 fixed; OpenCode review returned no findings (the model stopped early) |
 | T15 | Live-demo fixes: real Sonar gate recognition, readable PR names | done (181/181 tests) | (this PR) | dev-log/T15.json; found by the live demo run (3 real draft PRs stuck in SONAR_PENDING with gate OK) |
 | DEMO | Live publishing demo on loktrishal-05/flakeledger-demo-shop | queued | | |
+| T16 | Acceptance runner (executes ACCEPTANCE.md, saves output) | done (183/183 tests; orchestrator run: 9 PASS, 0 FAIL, 4 MANUAL/PENDING) | (this PR) | dev-log/T16.json; acceptance evidence is saved with the official run |
 | RUN6H | Official 6-hour unattended run (R06), publishing on | queued | | |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

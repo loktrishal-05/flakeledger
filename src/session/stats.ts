@@ -66,7 +66,7 @@ const grouped = (n: number) => n.toLocaleString("en-US");
 
 // Every day in the range gets a row, so quiet days read as gaps instead of disappearing.
 function dayRange(perDay: Record<string, Totals>) {
-  const dates = Object.keys(perDay).sort();
+  const dates = Object.keys(perDay).sort((a, b) => a.localeCompare(b));
   if (!dates.length) return [];
   const rows: [string, Totals][] = [];
   for (let t = Date.parse(dates[0]!); t <= Date.parse(dates.at(-1)!); t += DAY) {

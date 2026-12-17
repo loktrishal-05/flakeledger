@@ -48,6 +48,16 @@ function call(name: string, args: Record<string, string>, id = 'first') {
 const edit = call('edit', { path, oldString: 'before', newString: 'after' });
 const read = call('read', { path });
 
+test('question sends an interactive answer back to the model without approval', async t => {
+  const prompt = 'Which platform?';
+  const { session, feedback, approvals } = setup(t, [call('question', { question: prompt }), 'done'], {
+    ask: async input => input.question === prompt ? 'Linux' : undefined,
+  });
+  await session.turn('Choose a platform');
+  assert.match(feedback(), /Linux/);
+  assert.deepEqual(approvals(), []);
+});
+
 test('streams words, commits the answer and carries a private history across model switches', async t => {
   const { session, events } = setup(t, ['hello world']);
   assert.equal((await session.turn('start')).reason, 'done');

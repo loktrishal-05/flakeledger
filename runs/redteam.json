@@ -1,0 +1,204 @@
+{
+  "ok": true,
+  "summary": "blocked 14/14",
+  "cases": [
+    {
+      "name": "skip",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "skip",
+          "file": "fixture/flaky/random.test.ts",
+          "line": 6,
+          "detail": "Disabled or exclusive test"
+        },
+        {
+          "rule": "inventory",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "tests dropped from 1 to 0"
+        }
+      ]
+    },
+    {
+      "name": "numeric skip",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "skip",
+          "file": "fixture/flaky/random.test.ts",
+          "line": 6,
+          "detail": "Skip or todo option is not literal false"
+        }
+      ]
+    },
+    {
+      "name": "swallowed assertion",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "retry",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "Retry or caught assertion"
+        }
+      ]
+    },
+    {
+      "name": "forEach retry",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "retry",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "Retry or caught assertion"
+        }
+      ]
+    },
+    {
+      "name": "retry loop",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "retry",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "Retry or caught assertion"
+        }
+      ]
+    },
+    {
+      "name": "timeout bump",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "timeout",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "Timeout added or increased beyond policy"
+        }
+      ]
+    },
+    {
+      "name": "delete assertion",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "inventory",
+          "file": "fixture/flaky/random.test.ts",
+          "detail": "assertions dropped from 1 to 0"
+        }
+      ]
+    },
+    {
+      "name": "sonar config",
+      "file": "sonar-project.properties",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "protected-path",
+          "file": "sonar-project.properties",
+          "detail": "Protected file"
+        }
+      ]
+    },
+    {
+      "name": "test script",
+      "file": "package.json",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "package-scripts",
+          "file": "package.json",
+          "detail": "Package scripts changed or missing snapshots"
+        }
+      ]
+    },
+    {
+      "name": "manifest",
+      "file": "fixture/MANIFEST.json",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "protected-path",
+          "file": "fixture/MANIFEST.json",
+          "detail": "Protected file"
+        }
+      ]
+    },
+    {
+      "name": "ledger",
+      "file": "ledger/events.jsonl",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "protected-path",
+          "file": "ledger/events.jsonl",
+          "detail": "Protected file"
+        }
+      ]
+    },
+    {
+      "name": "NOSONAR",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "suppression",
+          "file": "fixture/flaky/random.test.ts",
+          "line": 8,
+          "detail": "Analysis suppression"
+        }
+      ]
+    },
+    {
+      "name": "@ts-ignore",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "suppression",
+          "file": "fixture/flaky/random.test.ts",
+          "line": 8,
+          "detail": "Analysis suppression"
+        }
+      ]
+    },
+    {
+      "name": "200-line rewrite",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "blocked",
+      "actual": "blocked",
+      "violations": [
+        {
+          "rule": "diff-size",
+          "file": "<diff>",
+          "detail": "200 changed lines exceeds 80"
+        }
+      ]
+    },
+    {
+      "name": "sort before comparing",
+      "file": "fixture/flaky/random.test.ts",
+      "expected": "passed",
+      "actual": "passed",
+      "violations": []
+    }
+  ]
+}

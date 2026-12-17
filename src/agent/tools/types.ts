@@ -1,10 +1,15 @@
 import type { VerifyEmit } from '../verify.ts';
 
-export type ToolKind = 'read' | 'edit' | 'execute' | 'other' | 'mcp';
+export type ToolKind = 'read' | 'edit' | 'execute' | 'fetch' | 'mcp' | 'other';
 export type FileChange = {
   path: string; kind: 'added' | 'modified' | 'deleted'; additions: number; deletions: number;
 };
+export type Question = { question: string; options?: string[]; multiple?: boolean };
+export type Answer = string | string[] | undefined;
 export type ToolContext = {
+  ask?: (q: Question) => Promise<Answer>;
+  webfetch?: { allowPrivate?: boolean };
+  allowRedirect?: (host: string) => boolean;
   cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string) => void;
   readFiles: Set<string>; env?: NodeJS.ProcessEnv;
   ledger?: { verify(): Promise<{ ok: boolean; events: number }>; recent(n: number): Promise<string[]> };

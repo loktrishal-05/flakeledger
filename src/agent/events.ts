@@ -114,8 +114,8 @@ export function makeEvent(type: EventType, base: EventBase, payload: Payloads[Ev
   return { ...payload, ...base, v: 1, type } as AgentEvent;
 }
 
-export function encodeEvent(event: AgentEvent): string {
-  const secrets = environmentSecrets();
+export function encodeEvent(event: AgentEvent, extraSecrets: string[] = []): string {
+  const secrets = environmentSecrets().concat(extraSecrets);
   // Redact the serialized data, including strings produced by custom tool inputs.
   const data: unknown = JSON.parse(JSON.stringify(event));
   const json = JSON.stringify(data, (_, value: unknown) => {

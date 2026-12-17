@@ -62,6 +62,16 @@ test('report compares against the saved snapshot and identifies both sides of an
   assert.doesNotMatch(report, /Counts reconcile/);
 });
 
+test('only work events delimit the longest gap', t => {
+  const { dir, attempt } = fixture(t);
+  const id = loadManifest()[0]!.testId;
+  attempt(id, 1, 'pass');
+  const key = attempt(id, 2, 'pass', false);
+  appendLine(join(dir, 'events.jsonl'), { action: 'heartbeat', ts: new Date(500).toISOString() });
+  appendLine(join(dir, 'events.jsonl'), { action: 'attempt_done', runKey: key, ts: new Date(1500).toISOString() });
+  assert.match(buildReport(dir), /Longest gap between work events: 1500 ms/);
+});
+
 test('reporter prose cannot inject Markdown or replace ledger counts', t => {
   const { dir, attempt } = fixture(t);
   attempt(loadManifest()[0]!.testId, 1, 'pass');

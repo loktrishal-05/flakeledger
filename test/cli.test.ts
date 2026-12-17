@@ -22,7 +22,10 @@ test('--help and no arguments distinguish implemented and planned commands', (t)
   assert.match(help, /run .*--no-fix/);
   assert.match(help, /resume .*--no-fix/);
   assert.match(help, /redteam \[--out runs\/redteam\.json\]/);
-  assert.match(help, /not yet implemented\):\n  chaos, doctor, verify-run/);
+  assert.match(help, /not yet implemented\):\n  chaos$/);
+  assert.match(help, /doctor\n  verify-run --run-dir runs\/<id>/);
+  assert.match(help, /--max-tirion-calls N/);
+  assert.match(help, /--heartbeat-sec N/);
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {
     assert.ok(help.split(/[\s,]+/).includes(name), `Missing command: ${name}`);
   }
@@ -83,6 +86,11 @@ test('unknown commands and argument errors scrub and bound stderr', async t => {
 test('invalid shift options fail before starting work', async t => {
   const errors = t.mock.method(console, 'error', () => {});
   assert.equal(await main(['run']), 2);
+  assert.equal(await main(['doctor', 'extra']), 2);
+  assert.equal(await main(['verify-run', '--run-dir', '../outside']), 2);
+  for (const flag of ['--max-tirion-calls=-1', '--max-tirion-calls=1.2', '--heartbeat-sec=0', '--heartbeat-sec=Infinity']) {
+    assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '1', flag]), 2);
+  }
   assert.equal(await main(['run', '--run-dir', '../outside', '--minutes', '1']), 2);
   const conflict = await main(['run', '--run-dir', 'runs/conflict', '--minutes', '1', '--publish', '--no-publish']);
   assert.equal(conflict, 2);

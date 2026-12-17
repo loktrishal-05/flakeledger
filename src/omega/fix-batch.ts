@@ -16,6 +16,8 @@ export interface FixControls {
   signal: AbortSignal;
   onReady(): void;
   noFix?: boolean;
+  stopRequested?: () => boolean;
+  budget?: ReturnType<typeof import('../budget.ts').callBudget>;
 }
 
 type Event = (action: string, fields: object) => void;
@@ -121,6 +123,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
     let failure = String(last?.replayTail ?? last?.status ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
+      if (controls.stopRequested?.() || controls.budget?.available() === false) break;
       if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
       if (attempt > 1 && !guardRule) {
         try {
@@ -131,23 +134,30 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         }
       }
       const timeoutSec = Math.min(fixerBudgetSec, Math.floor(remainingMs() / 1000));
-      if (signal.aborted || timeoutSec < minimumFixSec) break;
+      if (controls.stopRequested?.() || signal.aborted || timeoutSec < minimumFixSec) break;
       const runId = resolve(runDir);
       const { branch } = scratch(repoDir, testId, attempt, runId);
       const fields = { role: 'fixer', testId, attempt, branch };
       if (guardRule || last?.replayTail) event('handoff', { ...fields, role: 'verifier', from: 'verifier', to: 'fixer', guardRule, replayTail: last?.replayTail });
       const started = performance.now();
+      const debit = controls.budget?.hold({ ...fields, timeoutSec });
       event('fix_started', { ...fields, state: 'PATCHING', timeoutSec });
       let invocation: Invocation | undefined;
       let result: FixAttempt;
       try {
-        result = await proposeFix({ repoDir, runId, task, attempt, timeoutSec, remainingMs, signal, onReady,
+        result = await proposeFix({ repoDir, runId, task, attempt, timeoutSec, remainingMs, signal,
+          onReady() {
+            if (controls.stopRequested?.()) throw new Error('Shift stopped');
+            onReady();
+          },
           onInvocation: info => { invocation = info; }, evidence: { passingSeeds, failingSeeds,
             previous: guardRule ? { guardRule } : attempt > 1 ? { replayTail: failure } : undefined } });
       } catch {
-        const terminal = signal.aborted ? interrupted(attempt) : { state: 'ERROR', error: 'Fixer execution failed' };
+        const terminal = signal.aborted || controls.stopRequested?.() ? interrupted(attempt) : { state: 'ERROR', error: 'Fixer execution failed' };
         event('fix_finished', { ...fields, ...unknownSession, ...invocation, ...terminal });
         break;
+      } finally {
+        debit?.();
       }
       const { exitCode, status, diffHash } = result;
       const details = { ...fields, ...unknownSession, ...invocation, status, diffHash, durationMs: Math.round(performance.now() - started) };

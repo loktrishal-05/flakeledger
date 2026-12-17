@@ -30,9 +30,10 @@ test('public request uses the default project, optional authentication and encod
   await gateStatus({ pullRequest: 8, fetch: fetcher });
   process.env.SONAR_TOKEN = 'example';
   await gateStatus({ projectKey: 'test', branch: 'fix/a&b', fetch: fetcher });
+  await gateStatus({ publicOnly: true, fetch: fetcher });
   const endpoint = 'https://sonarcloud.io/api/qualitygates/project_status?projectKey=';
   assert.deepEqual(calls, [[`${endpoint}loktrishal-05_flakeledger&pullRequest=8`, null],
-    [`${endpoint}test&branch=fix%2Fa%26b`, 'Bearer example']]);
+    [`${endpoint}test&branch=fix%2Fa%26b`, 'Bearer example'], [`${endpoint}loktrishal-05_flakeledger`, null]]);
 });
 
 test('HTTP 500, missing data, malformed JSON and fetch timeout are unknown', async () => {

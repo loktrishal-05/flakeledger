@@ -113,6 +113,31 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   assert.deepEqual(recovered.records.map(r => r.runKey), records.slice(0, 7).map(r => r.runKey));
 });
 
+test('STOP drains a file without dispatching another file or a reporter; timer is cleared', async t => {
+  const runDir = temp(t);
+  const path = join(runDir, 'events.jsonl');
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let calls = 0;
+  const report = await runShift({ runDir, minutes: 2, heartbeatSec: 0.01, runner: async args => {
+    calls++;
+    t.mock.timers.tick(30);
+    writeFileSync(join(runDir, 'STOP'), '');
+    return runFile(args);
+  } });
+  assert.equal(calls, 1);
+  assert.match(report, /Attempts run: 2 /);
+  const events = loadLines(path).records;
+  assert.equal(events.at(-1)?.reason, 'stop_file');
+  assert.equal(events.at(-1)?.action, 'shift_stopped');
+  assert.equal(events.filter(e => e.action === 'heartbeat').length, 3);
+  assert.ok(!events.some(e => e.action === 'handoff' || e.action === 'report_summary'));
+  t.mock.timers.tick(50);
+  assert.equal(loadLines(path).records.length, events.length);
+  assert.equal(await main(['verify-run', '--run-dir', runDir]), 0);
+  assert.equal(await main(['resume', '--run-dir', runDir, '--heartbeat-sec', '1', '--max-tirion-calls', '0']), 0);
+  assert.equal(loadLines(path).records.at(-1)?.reason, 'stop_file');
+});
+
 test('a stop during the first file finishes both tests and separates heartbeat events', async t => {
   const runDir = temp(t);
   t.mock.timers.enable({ apis: ['setInterval'] });

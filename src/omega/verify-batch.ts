@@ -103,6 +103,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
       return;
     }
     event('publication_finished', { ...fields, state: 'SONAR_PENDING', url });
+    if (batch.fixer.stopRequested?.()) return;
     const review = await reviewDraft(batch, receipt, url);
     if (review) event('publication_finished', { ...fields, url, ...review });
   } catch (error) {
@@ -140,6 +141,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
     if (seeds.verdict !== 'intermittent') continue;
     const id = seeds.testId;
     for (let round = 0; round < 3 && !fixer.signal.aborted; round++) {
+      if (fixer.stopRequested?.()) break;
       const history = readLedger(runDir, 'events');
       const last = latest(history).get(id);
       if (!last) break;
@@ -156,7 +158,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
         const result = await check(batch, fix, seeds, maxSeed);
         verdicts.push(result.verdict);
         const retry = finish(batch, history, fix, result);
-        if (result.verdict === 'REPLAY_OK') await deliver(batch, fix, result);
+        if (result.verdict === 'REPLAY_OK' && !fixer.stopRequested?.()) await deliver(batch, fix, result);
         if (!retry) break;
       } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state))) break;
       const next = await fixBatch(runDir, event, fixer, id);

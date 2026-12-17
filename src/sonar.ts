@@ -11,6 +11,7 @@ interface Query {
   branch?: string;
   fetch?: typeof fetch;
   signal?: AbortSignal;
+  publicOnly?: boolean;
 }
 
 interface Evidence {
@@ -30,7 +31,7 @@ async function lookup(query: Query): Promise<Evidence> {
   url.searchParams.set('projectKey', query.projectKey ?? project);
   if (query.pullRequest !== undefined) url.searchParams.set('pullRequest', String(query.pullRequest));
   else if (query.branch) url.searchParams.set('branch', query.branch);
-  const token = process.env.SONAR_TOKEN;
+  const token = query.publicOnly ? undefined : process.env.SONAR_TOKEN;
   try {
     const response = await (query.fetch ?? fetch)(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},

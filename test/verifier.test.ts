@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyRun } from '../src/verify-run.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -103,6 +104,9 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   assert.equal(rows.filter(e => e.action === 'publication_finished').length, 1);
   assert.equal(ledger(runDir, 'receipts').length, 1);
   assert.equal(existsSync(join(runDir, 'effects.jsonl')), false);
+
+  const audit = verifyRun(runDir);
+  assert.ok(audit.ok, audit.summary);
 
   // Resume after a recorded push, with a local ref standing in for the remote branch.
   const [receipt] = ledger(runDir, 'receipts');

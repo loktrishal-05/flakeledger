@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { classify } from './classify.ts';
 import type { LedgerRecord } from './ledger.ts';
 import type { Verified } from './verifier.ts';
@@ -149,6 +149,6 @@ export function buildReport(runDir: string): string {
     '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
-  writeFileSync(join(runDir, 'morning-report.md'), report);
+  writeFileSync(safePath(runDir, 'morning-report.md'), report);
   return report;
 }

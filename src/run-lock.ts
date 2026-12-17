@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 
 export class RunLockedError extends Error {}
 
@@ -16,7 +16,7 @@ function create(path: string, owner: string) {
 
 export function acquireLock(runDir: string) {
   mkdirSync(runDir, { recursive: true });
-  const path = join(runDir, '.lock');
+  const path = safePath(runDir, '.lock');
   const owner = JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt: new Date().toISOString() });
   const release = () => unlinkSync(path);
   if (create(path, owner)) return { release, recovered: false };
@@ -42,7 +42,7 @@ export function acquireLock(runDir: string) {
 
   // Serialize stale-owner removal and recheck identity: two contenders may
   // have observed the same dead pid before either got here.
-  const guard = `${path}.recover`;
+  const guard = safePath(runDir, '.lock.recover');
   if (!create(guard, owner)) throw busy;
   try {
     if (readFileSync(path, 'utf8') !== original) throw busy;

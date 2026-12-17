@@ -179,10 +179,15 @@ test('default is local only: chained receipt, honest uncertainty and one-line re
   assert.ok(markdown.includes(`git revert ${row.change.candidateSha}`));
 });
 
+function runPublisher(runDir: string, ...args: string[]) {
+  return spawnSync(resolveExecutable(process.execPath), [join(import.meta.dirname, 'fakes', 'publish.ts'), ...args],
+    { cwd: runDir, encoding: 'utf8', timeout: 30_000 });
+}
+
 test('a created PR with another head never gets a DONE effect', async t => {
   const { runDir } = await prepare(t);
   writeFileSync(join(runDir, 'wrong-head'), '');
-  const result = spawnSync(resolveExecutable(process.execPath), ['test/fakes/publish.ts', runDir], { encoding: 'utf8' });
+  const result = runPublisher(runDir);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /No matching PR head/);
   assert.equal(ledger(runDir, 'effects').at(-1)?.phase, 'INTENT');
@@ -191,8 +196,7 @@ test('a created PR with another head never gets a DONE effect', async t => {
 for (const scenario of ['once', 'push-intent', 'pr-intent', 'lost response']) {
   test(`draft publication: ${scenario}, resume never duplicates an effect`, async t => {
     const { runDir } = await prepare(t);
-    const run = (...args: string[]) => spawnSync(resolveExecutable(process.execPath), ['test/fakes/publish.ts', runDir, ...args],
-      { encoding: 'utf8', timeout: 30_000 });
+    const run = (...args: string[]) => runPublisher(runDir, ...args);
     if (scenario !== 'once') {
       const lost = scenario === 'lost response';
       if (lost) writeFileSync(join(runDir, 'lose-response'), '');

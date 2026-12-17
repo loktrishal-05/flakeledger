@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
-import { resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { safePath } from './safe-path.ts';
 import type { chaosHook } from './chaos.ts';
 import { effects } from './effects.ts';
 import { resolveExecutable } from './exec-path.ts';
@@ -8,6 +10,8 @@ import { nodeScript } from './fixer.ts';
 import { effectKey } from './ledger.ts';
 import { environment } from './omega/tirion.ts';
 import { writeReceipt, type Receipt } from './receipt.ts';
+
+const root = realpathSync(dirname(import.meta.dirname));
 
 export class HeadMismatch extends Error {}
 
@@ -37,7 +41,7 @@ export async function publish(options: Options) {
       GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' };
     const executable = resolveExecutable(script ? process.execPath : command);
     return new Promise<string>((done, reject) => {
-      const child = execFile(executable, script ? [resolve(script), ...args] : args,
+      const child = execFile(executable, script ? [safePath(root, script), ...args] : args,
         { cwd: repoDir, env, windowsHide: true }, (error, stdout) => {
           clearTimeout(timer);
           if (error) reject(new Error('Publication command failed'));

@@ -3,7 +3,8 @@ import {
   closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, statSync, truncateSync, writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
+import { safePath } from './safe-path.ts';
 
 const genesis = '0'.repeat(64);
 export type LedgerRecord = Record<string, unknown> & { seq: number; prevHash: string; hash: string };
@@ -61,7 +62,7 @@ export function verifyChain(records: readonly unknown[]): {
 function scan(path: string) {
   let data: Buffer;
   try {
-    data = readFileSync(path);
+    data = readFileSync(safePath(dirname(path), basename(path)));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     data = Buffer.alloc(0);
@@ -95,7 +96,7 @@ export function recoverLedger(file: string) {
   const { records, bytes, droppedTail } = scan(file);
   const result = verifyChain(records);
   if (!result.ok) throw new Error(`Invalid ledger at line ${result.firstBadSeq}: ${result.reason}`);
-  if (droppedTail) truncateSync(file, bytes);
+  if (droppedTail) truncateSync(safePath(dirname(file), basename(file)), bytes);
   mkdirSync(dirname(file), { recursive: true });
   return { records, droppedTail, seq: records.length, hash: records.at(-1)?.hash ?? genesis, bytes };
 }
@@ -105,7 +106,7 @@ function checkedTail(file: string): Tail {
   const tail = tails.get(file);
   if (!tail || statSync(file, { throwIfNoEntry: false })?.size !== tail.bytes) return recoverLedger(file);
   const actual = Buffer.alloc(tail.lastLine.length);
-  const fd = openSync(file, 'r');
+  const fd = openSync(safePath(dirname(file), basename(file)), 'r');
   try {
     const count = readSync(fd, actual, 0, actual.length, tail.bytes - actual.length);
     if (count !== actual.length || !actual.equals(tail.lastLine)) {
@@ -144,7 +145,7 @@ export function appendLine(path: string, record: object, afterSync?: () => void)
   const hash = sha256(tail.hash + canonicalJson(line));
   const entry = { ...line, hash };
   const data = Buffer.from(canonicalJson(entry) + '\n');
-  const fd = openSync(file, 'a');
+  const fd = openSync(safePath(dirname(file), basename(file)), 'a');
   try {
     let offset = 0;
     while (offset < data.length) {

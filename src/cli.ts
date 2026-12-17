@@ -1,3 +1,7 @@
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { parseArgs } from 'node:util';
 import { diagnostic } from './ledger.ts';
 import { chaosPoints } from './chaos.ts';
@@ -22,10 +26,11 @@ Planned commands (not yet implemented):
 
 async function execute(command: string, args: string[]) {
   try {
+    const cwd = realpathSync(process.cwd());
     if (command === 'redteam') {
       const { values } = parseArgs({ args, options: { out: { type: 'string' } } });
       const { runRedteam } = await import('./redteam.ts');
-      const report = runRedteam(values.out);
+      const report = runRedteam(safePath(cwd, values.out ?? 'runs/redteam.json'));
       console.log(report.summary);
       return report.ok ? 0 : 1;
     }
@@ -35,10 +40,10 @@ async function execute(command: string, args: string[]) {
       'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
-    const runDir = values['run-dir'];
-    if (!runDir?.trim() || /[\x00-\x1f]/.test(runDir) || runDir.split(/[\\/]/).includes('..')) {
-      throw new RangeError('Missing or invalid --run-dir');
-    }
+    const input = values['run-dir'];
+    if (!input || /[\x00-\x1f]/.test(input)) throw new RangeError('Missing or invalid --run-dir');
+    const tempRun = process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR === '1' && isAbsolute(input);
+    const runDir = safePath(tempRun ? realpathSync(tmpdir()) : cwd, input);
     if (values.publish && values['no-publish']) throw new RangeError('Conflicting publish options');
     if (command === 'report') {
       if (Object.keys(values).some(key => key !== 'run-dir')) {

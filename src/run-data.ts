@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { loadLines, redactedJson, runKey, verifyChain, type LedgerRecord } from './ledger.ts';
 import type { ManifestEntry } from './manifest.ts';
 import type { AttemptResult } from './runner.ts';
@@ -21,13 +21,13 @@ interface RunManifest {
 }
 
 export function readManifest(runDir: string): RunManifest {
-  const manifest = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(safePath(runDir, 'manifest.json'), 'utf8'));
   if (!Array.isArray(manifest.expectedVerdicts)) throw new Error('Missing expected verdict snapshot');
   return manifest;
 }
 
 export function writeManifest(runDir: string, manifest: RunManifest) {
-  writeRunJson(join(runDir, 'manifest.json'), manifest);
+  writeRunJson(safePath(runDir, 'manifest.json'), manifest);
 }
 
 export function writeRunJson(path: string, data: object) {
@@ -46,7 +46,7 @@ export function ist(utc: string) {
 }
 
 export function readLedger(runDir: string, name: 'attempts' | 'events' | 'effects') {
-  const { records } = loadLines(join(runDir, `${name}.jsonl`));
+  const { records } = loadLines(safePath(runDir, `${name}.jsonl`));
   const check = verifyChain(records);
   if (!check.ok) throw new Error(`Invalid ${name} at line ${check.firstBadSeq}: ${check.reason}`);
   return records;

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 import type { FixTask } from './fixer.ts';
 import { appendLine, recoverLedger, type LedgerRecord } from './ledger.ts';
 import { writeRunJson } from './run-data.ts';
@@ -32,14 +32,14 @@ export type Receipt = ReturnType<typeof buildReceipt>;
 
 export function writeReceipt(runDir: string, receipt: Receipt) {
   if (!/^[a-zA-Z0-9_-]+$/.test(receipt.taskId)) throw new Error('Invalid receipt id');
-  const path = join(runDir, 'receipts.jsonl');
+  const path = safePath(runDir, 'receipts.jsonl');
   const existing = recoverLedger(path).records.find(r => r.receiptId === receipt.receiptId);
   const row = existing ?? appendLine(path, receipt);
-  const dir = join(runDir, 'receipts');
+  const dir = safePath(runDir, 'receipts');
   mkdirSync(dir, { recursive: true });
-  writeRunJson(join(dir, `${receipt.taskId}.json`), row);
+  writeRunJson(safePath(dir, `${receipt.taskId}.json`), row);
   const body = ['## UNVERIFIED: awaiting SonarQube', '', 'AI-authored by Tirion. Human review required.', '',
     `Rollback: \`${receipt.revert}\``, '', '```json', JSON.stringify(row, null, 2).replaceAll('`', '\\u0060'), '```', ''].join('\n');
-  writeFileSync(join(dir, `${receipt.taskId}.md`), body, { flush: true });
+  writeFileSync(safePath(dir, `${receipt.taskId}.md`), body, { flush: true });
   return body;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { safePath } from '../safe-path.ts';
 import {
   AgentWorkflowRunner, EchoModelProvider, OmegaRuntime, ProviderRegistry, ToolRegistry, agentStep,
   createProviderFromModel, defineWorkflow, tool, toolStep, withModelProviderOperationDeadline,
@@ -56,7 +56,7 @@ function loadCheckpoint(path: string, history: LedgerRecord[], valid: Set<string
 
 export async function runWorkflowSlice(slice: Slice) {
   const { runDir, model, event, history } = slice;
-  const path = join(runDir, 'omega-checkpoint.json');
+  const path = safePath(runDir, 'omega-checkpoint.json');
   const saved = history && loadCheckpoint(path, history,
     await recoverFixes(runDir, slice.fixer.repoDir, history, event));
   const checkpoint = saved?.checkpoint;

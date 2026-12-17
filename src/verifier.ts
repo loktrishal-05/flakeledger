@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { git, gitWithDate, type FixTask } from './fixer.ts';
 import { checkPatch, testInventory } from './guards.ts';
 import { runFile, type AttemptResult } from './runner.ts';
@@ -48,10 +48,9 @@ async function sample(options: Verification, worktree: string, stage: 'base' | '
   return result;
 }
 
-async function inspect(tree: string, task: FixTask, diff: string) {
+async function inspect(tree: string, task: FixTask, diff: string, patch: string) {
   const baseFiles: Record<string, string> = {};
   const candidateFiles: Record<string, string> = {};
-  const patch = `${tree}.patch`;
   writeFileSync(patch, diff, { flag: 'wx', mode: 0o600 });
   // Stage only: no candidate code enters the base checkout.
   await git(tree, 'apply', '--cached', patch);
@@ -92,19 +91,21 @@ export async function verify(options: Verification) {
   const evidence = { failingSeeds, passingSeeds, freshSeeds, base, replay, p, missProbability: (1 - p) ** freshCount };
   const current = async () => (await git(repoDir, 'rev-parse', 'HEAD')).trim() === task.baseCommit;
   if (!await current()) return { verdict: 'STALE', evidence } as const;
-  const dir = resolve(repoDir, '.flakeledger', 'worktrees');
+  const dir = safePath(repoDir, '.flakeledger/worktrees');
   mkdirSync(dir, { recursive: true });
   const scope = JSON.stringify([options.runId, task.testId, fixAttempt.attempt, diffHash]);
-  const tree = resolve(dir, `verify-${createHash('sha256').update(scope).digest('hex').slice(0, 20)}`);
+  const name = `verify-${createHash('sha256').update(scope).digest('hex').slice(0, 20)}`;
+  const tree = safePath(dir, name);
+  const patch = safePath(dir, `${name}.patch`);
   async function clean() {
-    rmSync(`${tree}.patch`, { force: true });
-    if (existsSync(resolve(tree, '.git'))) await git(repoDir, 'worktree', 'remove', '--force', tree);
+    rmSync(patch, { force: true });
+    if (existsSync(safePath(tree, '.git'))) await git(repoDir, 'worktree', 'remove', '--force', tree);
     else rmSync(tree, { recursive: true, force: true });
   }
   await clean();
   try {
     await git(repoDir, 'worktree', 'add', '--detach', tree, task.baseCommit);
-    const change = await inspect(tree, task, diff);
+    const change = await inspect(tree, task, diff, patch);
     if (change.guards.rulesHit.length) return { verdict: 'REJECTED_BY_GUARD', evidence, change } as const;
     options.onGuardOk?.();
     const index = (await git(tree, 'write-tree')).trim();

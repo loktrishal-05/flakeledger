@@ -1,11 +1,11 @@
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { appendLine, recoverLedger } from './ledger.ts';
 
 type Kind = 'push' | 'pr';
 
 // The shift owns the run lock across lookup, operation and durable completion.
 export function effects(runDir: string, afterIntent?: (kind: Kind) => void) {
-  const path = join(runDir, 'effects.jsonl');
+  const path = safePath(runDir, 'effects.jsonl');
   return async function withEffect(key: string, kind: Kind, doIt: () => Promise<string>,
       findExisting: () => Promise<string | undefined>): Promise<string> {
     const history = recoverLedger(path).records.filter(e => e.effectKey === key && e.kind === kind);

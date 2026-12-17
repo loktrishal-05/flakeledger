@@ -67,10 +67,12 @@ export function verifyChain(records: readonly unknown[]): {
 
 export class InvalidLedgerJson extends SyntaxError {
   firstBadSeq: number;
+  records: LedgerRecord[];
 
   constructor(prefix: LedgerRecord[]) {
     super(`Invalid ledger JSON at line ${prefix.length + 1}`);
     this.firstBadSeq = verifyChain(prefix).firstBadSeq ?? prefix.length + 1;
+    this.records = prefix;
   }
 }
 

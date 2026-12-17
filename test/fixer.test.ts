@@ -234,6 +234,30 @@ test('a stop during PATCHING cancels the child and resume uses the next reservat
   assert.ok(!events.some(e => e.action === 'candidate_missing'));
 });
 
+test('an empty first attempt supplies scrubbed evidence and a fresh 600-second attempt patches', async t => {
+  const config = shift(t, 'empty-once');
+  await runShift({ ...config, minutes: 15, now: () => 0 });
+  const events = loadLines(join(config.runDir, 'events.jsonl')).records;
+  assert.deepEqual(events.filter(e => e.action === 'fix_finished').map(e => [e.attempt, e.status, e.state]),
+    [[1, 'no_change', 'RETRY'], [2, 'ok', 'PATCHED']]);
+  const prompt = readFileSync(join(config.repoDir, 'prompt.md'), 'utf8').trim();
+  const instruction = 'You are running unattended. Nobody will answer questions or approve anything. Apply the fix by editing the allowed files now. Do not ask for confirmation. If you cannot fix it within the constraints, explain why in one paragraph and make no edits.';
+  assert.ok(prompt.startsWith(instruction) && prompt.endsWith(instruction));
+  const message = 'Awaiting confirmation. [REDACTED] '.padEnd(500, 'x');
+  assert.ok(prompt.includes(`the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`));
+});
+
+test('three empty attempts exhaust the cap, retaining the configured minimum timeout on resume', async t => {
+  const config = shift(t, 'empty');
+  await runShift({ ...config, noFix: true, fixTimeoutSec: 60 });
+  await runShift({ ...config, resume: true });
+  await runShift({ ...config, resume: true });
+  const events = loadLines(join(config.runDir, 'events.jsonl')).records;
+  assert.deepEqual(events.filter(e => e.action === 'fix_started').map(e => e.timeoutSec), [60, 60, 60]);
+  assert.deepEqual(events.filter(e => e.action === 'fix_finished').map(e => [e.attempt, e.status, e.state]),
+    [[1, 'no_change', 'RETRY'], [2, 'no_change', 'RETRY'], [3, 'no_change', 'NEEDS_REVIEW']]);
+});
+
 for (const mode of ['143', '75', 'retry']) {
   test(`${mode} spends one fresh reservation per invocation`, async t => {
     const config = shift(t, mode);

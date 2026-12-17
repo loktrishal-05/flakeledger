@@ -26,6 +26,7 @@ test('--help and no arguments distinguish implemented and planned commands', (t)
   assert.match(help, /doctor\n  verify-run --run-dir runs\/<id>/);
   assert.match(help, /--max-tirion-calls N/);
   assert.match(help, /--heartbeat-sec N/);
+  assert.match(help, /--fix-timeout-sec N \(default 600, minimum 60/);
   for (const name of ['run', 'resume', 'report', 'chaos', 'redteam', 'doctor', 'verify-run']) {
     assert.ok(help.split(/[\s,]+/).includes(name), `Missing command: ${name}`);
   }
@@ -88,7 +89,8 @@ test('invalid shift options fail before starting work', async t => {
   assert.equal(await main(['run']), 2);
   assert.equal(await main(['doctor', 'extra']), 2);
   assert.equal(await main(['verify-run', '--run-dir', '../outside']), 2);
-  for (const flag of ['--max-tirion-calls=-1', '--max-tirion-calls=1.2', '--heartbeat-sec=0', '--heartbeat-sec=Infinity']) {
+  for (const flag of ['--max-tirion-calls=-1', '--max-tirion-calls=1.2', '--heartbeat-sec=0', '--heartbeat-sec=Infinity',
+    '--fix-timeout-sec=59', '--fix-timeout-sec=60.5', '--fix-timeout-sec=NaN', '--fix-timeout-sec=2147483']) {
     assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '1', flag]), 2);
   }
   assert.equal(await main(['run', '--run-dir', '../outside', '--minutes', '1']), 2);

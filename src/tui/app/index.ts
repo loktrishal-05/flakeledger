@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Message } from '@future-agi/omega-core';
 import { EventBus } from '../../agent/event-bus.ts';
-import type { AgentEvent } from '../../agent/events.ts';
+import { makeEvent, type AgentEvent } from '../../agent/events.ts';
 import { createProvider, DEFAULT_MODEL_GUIDANCE, pickDefaultModel, resolveModel } from '../../agent/providers.ts';
 import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
@@ -135,7 +135,14 @@ export async function startTui(options: Options) {
   function makeAgent() {
     if (!view.model) throw new Error(DEFAULT_MODEL_GUIDANCE);
     const info = resolveModel(view.model, config, process.env);
+    const sessionId = id!;
     return new AgentSession({
+      compaction: config.compaction,
+      onTitle(title) {
+        bus.emit(makeEvent('session.title', { sessionId, turn: 1, at: new Date().toISOString() }, { title }));
+        // The title lands after the post-turn verify, so verify again to keep the chain badge truthful.
+        void verify().catch(() => undefined);
+      },
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
       model: createProvider(info), modelRef: view.model, pricing: info.pricing, contextWindow: info.contextWindow,
       systemPrompt: 'Help with code in the current project. Follow project instructions and respect the selected permissions.',

@@ -60,7 +60,7 @@ export function wrap(text: string, width: number, options: { hard?: boolean } = 
   return wrapSpans([{ text }], width, options).map(line => line.map(s => s.text).join(""));
 }
 
-function fit(line: Line, width: number) {
+export function fit(line: Line, width: number) {
   if (line.reduce((n, s) => n + stringWidth(s.text), 0) <= width) return line;
   const units: Unit[] = [];
   let left = width - 1;

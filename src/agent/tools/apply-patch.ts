@@ -76,10 +76,15 @@ async function prepare(abs: string, { action, body, path }: Section) {
   return { abs, path, before, after: action === 'Update' ? update(before, body) : undefined };
 }
 
+function targets({ patch }: Input) {
+  return parse(patch).map(section => section.path);
+}
+
 export const applyPatch: Tool<Input> = {
   name: 'apply_patch', kind: 'edit', description: 'Apply a *** Begin Patch envelope with Add, Update or Delete File sections.',
   ...inputs<Input>({ patch: text }, ['patch']),
-  target: input => parse(input.patch).map(section => section.path).join(', '),
+  targets,
+  target: input => targets(input).join(', '),
   title: () => 'Apply patch',
   async execute({ patch }, ctx) {
     const seen = new Set<string>();

@@ -1,3 +1,5 @@
+import { PRESETS } from '../agent/providers/presets.ts';
+
 type Strings = Record<string, string>;
 type Model = {
   name?: string;
@@ -8,9 +10,10 @@ type Model = {
   reasoning?: boolean;
 };
 type Provider = {
-  type: 'openai-compatible' | 'anthropic' | 'tirion' | 'scripted';
+  type?: 'openai-compatible' | 'anthropic' | 'tirion' | 'scripted';
   baseUrl?: string;
   apiKeyEnv?: string;
+  script?: string;
   headers?: Strings;
   models?: Record<string, Model>;
 };
@@ -85,12 +88,18 @@ function shape(fields: Record<string, Check>, ...required: string[]): Check {
 const strings = dictionary(text);
 const provider = shape({
   type: choice('openai-compatible', 'anthropic', 'tirion', 'scripted'),
-  baseUrl: text, apiKeyEnv: text, headers: strings,
+  baseUrl: text, apiKeyEnv: text, headers: strings, script: text,
   models: dictionary(shape({
     name: text, contextWindow: numeric, maxOutput: numeric, reasoning: bool,
     inputCostPerMTok: numeric, outputCostPerMTok: numeric,
   })),
-}, 'type');
+});
+const providers = dictionary((value, path, report) => {
+  provider(value, path, report);
+  if (isRecord(value) && !Object.hasOwn(value, 'type') && !Object.hasOwn(PRESETS, path.slice('providers.'.length))) {
+    report(`${path}.type`, 'required');
+  }
+});
 const stdio = shape({ type: text, command: text, args: list(text), env: strings, enabled: bool }, 'command');
 const http = shape({ type: text, url: text, headers: strings, enabled: bool }, 'url');
 const server: Check = (value, path, report) => {
@@ -104,7 +113,7 @@ const root = shape({
   $schema: text, smallModel: text, defaultAgent: text, theme: text,
   model: scalar('provider/model', v => typeof v === 'string' && v.includes('/') &&
     v.split('/').every(part => part.trim().length > 0)),
-  providers: dictionary(provider),
+  providers,
   permissions: list(shape({ tool: text, pattern: text, action: choice('allow', 'ask', 'deny') }, 'tool', 'action')),
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
   keybinds: strings, instructions: list(text), mcp: dictionary(server),

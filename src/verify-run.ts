@@ -43,17 +43,31 @@ function timestamp(value: unknown) {
   return Date.parse(value);
 }
 
+class WorkTimingError extends Error {}
+
+const maxClockStepMs = 2_000;
+
 function largestGap(events: LedgerRecord[], start: number, end: number) {
   let previous = start;
   let largest = 0;
-  for (const { action, ts } of events) {
+  let regressions = 0;
+  let maxRegression = 0;
+  // The verified chain defines work order, even when the wall clock steps back.
+  for (const { action, ts, seq } of events) {
     if (action !== 'attempt_done' && action !== 'heartbeat') continue;
     const current = timestamp(ts);
-    if (current < previous || current > end) throw new Error('Invalid work chronology');
+    if (current > end) throw new WorkTimingError(`work event after manifest end at seq ${seq}`);
+    const regression = previous - current;
+    if (regression > maxClockStepMs) throw new WorkTimingError(`clock regression of ${regression} ms at seq ${seq}`);
+    if (current < start) throw new WorkTimingError(`work event before manifest start at seq ${seq}`);
+    if (regression > 0) {
+      regressions++;
+      maxRegression = Math.max(maxRegression, regression);
+    }
     largest = Math.max(largest, current - previous);
     previous = current;
   }
-  return Math.max(largest, end - previous);
+  return { gap: Math.max(largest, end - previous), regressions, maxRegression };
 }
 
 function validTime(utc: unknown, local: unknown) {
@@ -148,9 +162,9 @@ export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}
     const receipts = ledger(dir, 'receipts');
     stage = 'manifest';
     const { commit, start, end } = auditManifest(dir, events);
-    const gap = largestGap(events, start, end);
-    timing = `; span: ${end - start} ms; largest gap: ${gap} ms`;
     stage = 'shift timing';
+    const { gap, regressions, maxRegression } = largestGap(events, start, end);
+    timing = `; span: ${end - start} ms; largest gap: ${gap} ms; clock regressions: ${regressions} (max ${maxRegression} ms)`;
     if (gap > maxGapMin * 60_000 || (official && end - start < 6 * 3_600_000)) throw new Error('Timing limit');
     stage = 'file safety';
     scanFiles(dir);
@@ -163,7 +177,8 @@ export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}
     if (!report.split('\n').includes(line) || report !== renderReport(dir)) throw new Error('Report mismatch');
     return { ok: true, heads, summary: `PASS verified ${count} attempts, ${events.length} events, effects, receipts, manifest, report and file safety${timing}` };
   } catch (error) {
-    const failure = error instanceof BrokenChain ? error.message : `verify-run: ${stage}`;
+    const detail = error instanceof WorkTimingError ? `: ${error.message}` : '';
+    const failure = error instanceof BrokenChain ? error.message : `verify-run: ${stage}${detail}`;
     return { ok: false, summary: `FAIL ${failure}${timing}` };
   }
 }

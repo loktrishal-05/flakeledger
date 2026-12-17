@@ -1,0 +1,264 @@
+import type { AgentEvent } from '../../agent/events.ts';
+import type { Mode } from '../../agent/permissions.ts';
+import type { ApprovalRequest } from '../../agent/session.ts';
+import { isRecord } from '../../config/schema.ts';
+import { diagnostic } from '../../ledger.ts';
+import type { Rect, ScreenBuffer } from '../term/buffer.ts';
+import type { InputEvent } from '../term/keys.ts';
+import { sliceByWidth, stringWidth } from '../term/width.ts';
+import { loadThemes, resolveTheme } from '../theme/load.ts';
+import { Palette } from '../theme/palette.ts';
+import { drawBox } from '../ui/box.ts';
+import { spinnerFrame } from '../ui/spinner.ts';
+import { drawText, wrap } from '../ui/text.ts';
+import { Approvals } from './approval.ts';
+import { drawSidebar, type Chain } from './sidebar.ts';
+import { drawStatus } from './status.ts';
+import { Transcript } from './transcript.ts';
+import { TranscriptView } from './transcript-view.ts';
+import type { AppContext, View } from './view.ts';
+
+export type SessionOptions = {
+  mode?: Mode; agent?: string; model?: string; branch?: string; hidden?: boolean; scrollSpeed?: number;
+  runTurn(prompt: string, files: string[]): unknown;
+  interrupt?(): void;
+  onCommand?(name: string, args: string): unknown;
+  onMode?(mode: Mode): void;
+  onModel?(ref: string): void;
+  onHelp?(ctx: AppContext): void;
+  onPalette?(ctx: AppContext): void;
+  onNew?(): unknown;
+  onSessions?(): unknown;
+  onCompact?(): unknown;
+  onVerify?(): unknown;
+};
+
+const commands = '/help  /clear  /mode plan|build|auto  /model <ref>  /theme <id>  /sessions  /new  /compact  /verify  /exit';
+export function showDialog(ctx: AppContext, title: string, text: string) {
+  ctx.openDialog({
+    draw(buf, r) {
+      buf.fill(r, ' ', ctx.palette.style('surface'));
+      const inner = drawBox(buf, r, { border: 'round', title: [{ text: title }] });
+      drawText(buf, inner, wrap(text, inner.width).map(text => [{ text, style: ctx.palette.style('textPrimary') }]));
+    },
+    handle(e) {
+      if (e.type === 'key') ctx.closeDialog();
+      return true;
+    },
+  });
+}
+
+export class SessionView implements View {
+  transcript = new Transcript();
+  #messages = new TranscriptView(this.transcript);
+  readonly #options: SessionOptions;
+  readonly #approvals = new Approvals();
+  readonly editor = { text: '', height: 1 };
+  #cursor: { x: number; y: number } | null = null;
+  #ctx?: AppContext;
+  #start?: number;
+  #tick = 0;
+  #hidden: boolean;
+  #busy = false;
+  #chain?: Chain;
+  mode: Mode;
+  agent: string;
+  model: string;
+
+  constructor(options: SessionOptions) {
+    this.#options = options;
+    this.#hidden = !!options.hidden;
+    this.mode = options.mode ?? 'build';
+    this.agent = options.agent ?? 'build';
+    this.model = options.model ?? '';
+  }
+
+  reset(events: readonly AgentEvent[] = []) {
+    this.transcript = new Transcript();
+    for (const event of events) this.transcript.apply(event);
+    this.transcript.finish();
+    this.#messages = new TranscriptView(this.transcript);
+    this.#chain = undefined;
+    this.#ctx?.requestRender();
+  }
+
+  #help(ctx: AppContext, palette = false) {
+    const hook = palette ? this.#options.onPalette : this.#options.onHelp;
+    if (hook) hook(ctx);
+    else showDialog(ctx, palette ? 'Commands' : 'Help', `${commands}\n\nTab: agent   Esc: interrupt   Ctrl+X D: details   Ctrl+X B: sidebar\nAny key to close`);
+  }
+
+  #setMode(mode: Mode) {
+    this.#options.onMode?.(mode);
+    this.mode = mode;
+  }
+
+  #command(prompt: string, ctx: AppContext) {
+    const [name = '', ...words] = prompt.slice(1).split(/\s+/);
+    const args = words.join(' ');
+    const hooks = this.#options;
+    switch (name) {
+      case 'help': return this.#help(ctx);
+      case 'exit': return ctx.exit();
+      case 'clear':
+        this.transcript.clearMessages();
+        this.#messages = new TranscriptView(this.transcript);
+        return;
+      case 'mode':
+        if (args !== 'plan' && args !== 'build' && args !== 'auto') throw new Error('Use /mode plan|build|auto');
+        return this.#setMode(args);
+      case 'model':
+        if (!args) throw new Error('Use /model provider/model');
+        hooks.onModel?.(args);
+        this.model = args;
+        return;
+      case 'theme': {
+        const { theme, warning } = resolveTheme(args, loadThemes().themes);
+        if (warning) throw new Error(warning);
+        ctx.palette = new Palette(theme, ctx.caps);
+        return;
+      }
+      case 'new': return hooks.onNew ? hooks.onNew() : this.reset();
+      case 'sessions': if (hooks.onSessions) return hooks.onSessions(); break;
+      case 'compact': if (hooks.onCompact) return hooks.onCompact(); break;
+      case 'verify': if (hooks.onVerify) return hooks.onVerify(); break;
+    }
+    if (hooks.onCommand) return hooks.onCommand(name, args);
+    throw new Error(`Unavailable command: /${name}`);
+  }
+
+  async #submit(ctx: AppContext) {
+    const prompt = this.editor.text.trim();
+    if (!prompt || this.#busy || this.running) return;
+    this.editor.text = '';
+    this.#busy = true;
+    const command = prompt.startsWith('/');
+    try {
+      if (command) {
+        const result = this.#command(prompt, ctx);
+        if (result) await result;
+      } else {
+        this.#begin();
+        this.#messages.scroll.scrollToBottom();
+        const result = this.#options.runTurn(prompt, []);
+        if (result) await result;
+      }
+    } catch (error) {
+      ctx.toasts.push({ text: diagnostic(error), kind: 'error' }, ctx.now());
+    } finally {
+      this.#busy = false;
+      if (!command) this.#finish();
+      ctx.requestRender();
+    }
+  }
+
+  action(name: string, ctx: AppContext) {
+    if (name === 'session.interrupt') return this.interrupt();
+    if (this.#approvals.pending) return false;
+    switch (name) {
+      case 'app.palette': this.#help(ctx, true); break;
+      case 'app.help': this.#help(ctx); break;
+      case 'sidebar.toggle': this.#hidden = !this.#hidden; break;
+      case 'input.submit': void this.#submit(ctx); break;
+      case 'agent.cycle':
+        if (this.running) return true;
+        this.#setMode(this.agent === 'plan' ? 'build' : 'plan');
+        this.agent = this.mode;
+        break;
+      default: return this.#messages.action(name);
+    }
+    return true;
+  }
+
+  handle(event: InputEvent) {
+    if (this.#approvals.pending) this.#approvals.handle(event);
+    else if (event.type === 'mouse') return this.#messages.handle(event, this.#options.scrollSpeed);
+    else if (event.type === 'paste') this.editor.text += event.text.replaceAll(/[\r\n]/g, ' ');
+    else if (event.type === 'key' && event.name === 'backspace') this.editor.text = [...this.editor.text].slice(0, -1).join('');
+    else if (event.type === 'key' && event.text) this.editor.text += event.text;
+    else return false;
+    return true;
+  }
+
+  setChain(chain: Chain) { this.#chain = chain; this.#ctx?.requestRender(); }
+  cursor() { return this.#cursor; }
+  promptEmpty() { return !this.editor.text; }
+  get running() { return this.#start !== undefined; }
+  interrupt() {
+    if (!this.running && !this.#approvals.pending) return false;
+    this.#options.interrupt?.();
+    this.#approvals.cancel();
+    this.#finish();
+    return true;
+  }
+
+  draw(buf: ScreenBuffer, r: Rect, ctx: AppContext) {
+    this.#ctx = ctx;
+    if (!r.height || !r.width) return;
+    const statusY = r.y + r.height - 1;
+    const editorY = Math.max(r.y, statusY - this.editor.height);
+    const elapsed = this.#start === undefined ? undefined : this.#tick - this.#start;
+    const t = this.transcript;
+    drawStatus(buf, { ...r, y: statusY, height: 1 }, ctx, {
+      mode: this.mode, agent: this.agent, model: this.model, branch: this.#options.branch,
+      tokens: t.input + t.output, cost: t.cost, elapsed,
+    });
+    const sidebar = !this.#hidden && r.width >= 120 ? 36 : 0;
+    const body = { ...r, width: r.width - sidebar, height: editorY - r.y };
+    if (sidebar) drawSidebar(buf, { ...body, x: r.x + body.width, width: sidebar }, ctx, t, this.#chain);
+    this.#cursor = null;
+    if (editorY < statusY) {
+      const width = Math.max(0, body.width - 3);
+      const text = sliceByWidth(this.editor.text, Math.max(0, stringWidth(this.editor.text) - width), width);
+      buf.write(r.x, editorY, `❯ ${text}`, ctx.palette.style('accent'), body.width);
+      if (!this.#approvals.pending) this.#cursor = { x: r.x + Math.min(body.width - 1, 2 + stringWidth(text)), y: editorY };
+    }
+    body.height -= this.#approvals.draw(buf, body, ctx);
+    if (elapsed !== undefined && body.height > 0) {
+      const line = `${spinnerFrame('ledger', elapsed)} working ${((ctx.now() - this.#start!) / 1000).toFixed(1)}s · esc to interrupt`;
+      buf.write(r.x, r.y + --body.height, line, ctx.palette.style('running'), body.width);
+    }
+    if (!t.items.length && body.height) {
+      buf.write(body.x, body.y, 'FlakeLedger · Type a prompt or /help', ctx.palette.style('textMuted'), body.width);
+    }
+    this.#messages.draw(buf, body, ctx);
+    if (this.#messages.scroll.follow) ctx.motion.resumeAll();
+    else ctx.motion.pauseAll();
+  }
+
+  #begin() {
+    this.#start = this.#ctx?.now() ?? 0;
+    this.#tick = this.#start;
+    this.#ctx?.motion.register('working', 12, time => { this.#tick = time; });
+  }
+
+  #finish() {
+    this.#start = undefined;
+    this.#ctx?.motion.unregister('working');
+    this.#approvals.cancel();
+    this.transcript.finish();
+    this.#ctx?.requestRender();
+  }
+
+  approve(req: ApprovalRequest) {
+    this.#ctx?.requestRender();
+    return this.#approvals.ask(req);
+  }
+
+  apply(e: AgentEvent) {
+    this.transcript.apply(e);
+    this.#chain = undefined;
+    if (e.type === 'turn.start') this.#begin();
+    if (e.type === 'turn.end' || e.type === 'session.end') this.#finish();
+    if (e.type === 'tool.approval') {
+      const { tool, callId, decision } = e;
+      if (decision === 'pending') {
+        const card = this.transcript.items.findLast(item => item.kind === 'tool' && item.callId === callId);
+        const input = card?.kind === 'tool' ? card.input : {};
+        const target = isRecord(input) ? String(input.command ?? input.path ?? '') : '';
+        void this.approve({ tool, callId, input, target, title: tool, reason: e.reason ?? '' });
+      } else this.#approvals.resolve(callId, decision);
+    }
+    this.#ctx?.requestRender();
+  }
+}

@@ -1,3 +1,7 @@
+import { expandCommand, type Command } from '../../agent/commands.ts';
+import { commandOutput } from '../../agent/tools/bash.ts';
+import { TextBuffer } from './editor/buffer.ts';
+import { slashCompleter } from './editor/complete.ts';
 import type { AgentEvent } from '../../agent/events.ts';
 import type { Mode } from '../../agent/permissions.ts';
 import type { ApprovalRequest } from '../../agent/session.ts';
@@ -20,7 +24,10 @@ import type { AppContext, View } from './view.ts';
 
 export type SessionOptions = {
   mode?: Mode; agent?: string; model?: string; branch?: string; hidden?: boolean; scrollSpeed?: number;
-  runTurn(prompt: string, files: string[]): unknown;
+  cwd?: string;
+  runShell?: typeof commandOutput;
+  commands?: Command[];
+  runTurn(prompt: string, files: string[], turn?: { agent?: string; model?: string }): unknown;
   interrupt?(): void;
   onCommand?(name: string, args: string): unknown;
   onMode?(mode: Mode): void;
@@ -45,6 +52,30 @@ export function showDialog(ctx: AppContext, title: string, text: string) {
       if (e.type === 'key') ctx.closeDialog();
       return true;
     },
+  });
+}
+
+function confirmShell(ctx: AppContext, commands: string[]) {
+  return new Promise<boolean>(resolve => {
+    let visible = false;
+    ctx.openDialog({
+      draw(buf, r) {
+        buf.fill(r, ' ', ctx.palette.style('surface'));
+        const lines = wrap(JSON.stringify(commands), r.width, { hard: true });
+        visible = r.width >= 25 && lines.length < r.height;
+        const question = visible ? 'Run shell commands? [y/n]' : 'Resize to review or press n';
+        drawText(buf, r, [question, ...lines].map(text => [{ text, style: ctx.palette.style('textPrimary') }]));
+      },
+      handle(event) {
+        if (event.type !== 'key') return true;
+        const yes = visible && event.text === 'y';
+        if (yes || event.text === 'n' || event.name === 'escape') {
+          ctx.closeDialog();
+          resolve(yes);
+        }
+        return true;
+      },
+    });
   });
 }
 
@@ -93,6 +124,27 @@ export class SessionView implements View {
     this.mode = mode;
   }
 
+  #suggestions() {
+    if (!this.editor.text.startsWith('/')) return [];
+    const buffer = new TextBuffer();
+    buffer.insert(this.editor.text);
+    return slashCompleter(this.#options.commands ?? []).suggest(buffer);
+  }
+
+  async #custom(cmd: Command, args: string, ctx: AppContext) {
+    if (cmd.needsShell.length && !await confirmShell(ctx, cmd.needsShell)) return;
+    this.#begin();
+    try {
+      const { prompt, agent, model } = await expandCommand(cmd, args, {
+        runShell: command => (this.#options.runShell ?? commandOutput)(command, this.#options.cwd ?? process.cwd()),
+      });
+      this.#messages.scroll.scrollToBottom();
+      await this.#options.runTurn(prompt, [], { agent, model });
+    } finally {
+      this.#finish();
+    }
+  }
+
   #command(prompt: string, ctx: AppContext) {
     const [name = '', ...words] = prompt.slice(1).split(/\s+/);
     const args = words.join(' ');
@@ -123,6 +175,8 @@ export class SessionView implements View {
       case 'compact': if (hooks.onCompact) return hooks.onCompact(); break;
       case 'verify': if (hooks.onVerify) return hooks.onVerify(); break;
     }
+    const custom = hooks.commands?.find(cmd => cmd.name === name && !cmd.warning);
+    if (custom) return this.#custom(custom, prompt.slice(name.length + 1).trimStart(), ctx);
     if (hooks.onCommand) return hooks.onCommand(name, args);
     throw new Error(`Unavailable command: /${name}`);
   }
@@ -160,11 +214,17 @@ export class SessionView implements View {
       case 'app.help': this.#help(ctx); break;
       case 'sidebar.toggle': this.#hidden = !this.#hidden; break;
       case 'input.submit': void this.#submit(ctx); break;
-      case 'agent.cycle':
+      case 'agent.cycle': {
+        const first = this.#suggestions()[0];
+        if (first) {
+          this.editor.text = '/' + first.label + ' ';
+          return true;
+        }
         if (this.running) return true;
         this.#setMode(this.agent === 'plan' ? 'build' : 'plan');
         this.agent = this.mode;
         break;
+      }
       default: return this.#messages.action(name);
     }
     return true;
@@ -212,6 +272,10 @@ export class SessionView implements View {
       const text = sliceByWidth(this.editor.text, Math.max(0, stringWidth(this.editor.text) - width), width);
       buf.write(r.x, editorY, `❯ ${text}`, ctx.palette.style('accent'), body.width);
       if (!this.#approvals.pending) this.#cursor = { x: r.x + Math.min(body.width - 1, 2 + stringWidth(text)), y: editorY };
+    }
+    for (const item of this.#suggestions().reverse()) {
+      if (body.height <= 1) break;
+      buf.write(body.x, body.y + --body.height, `/${item.label}  ${item.detail}`, ctx.palette.style('textMuted'), body.width);
     }
     body.height -= this.#approvals.draw(buf, body, ctx);
     if (elapsed !== undefined && body.height > 0) {

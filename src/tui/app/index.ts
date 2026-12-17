@@ -9,7 +9,8 @@ import { createProvider, DEFAULT_MODEL_GUIDANCE, pickDefaultModel, resolveModel 
 import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
 import type { ConfigFlags } from '../../config/load.ts';
-import { dataDir } from '../../config/paths.ts';
+import { loadCommands } from '../../agent/commands.ts';
+import { configDir, dataDir } from '../../config/paths.ts';
 import type { FlakeConfig } from '../../config/schema.ts';
 import { resolveExecutable } from '../../exec-path.ts';
 import { scrub } from '../../ledger.ts';
@@ -85,7 +86,8 @@ export async function startTui(options: Options) {
     mode: config.defaultAgent === 'plan' && !flags.mode ? 'plan' : config.mode,
     agent: config.defaultAgent, model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
     hidden: config.tui?.sidebar === 'hide', scrollSpeed: config.tui?.scrollSpeed,
-    runTurn(prompt, files) { active = run(prompt, files); return active; },
+    cwd, commands: await loadCommands({ cwd, configDir: configDir(), config }),
+    runTurn(prompt, files, turn) { active = run(prompt, files, turn); return active; },
     interrupt: () => controller?.abort(),
     onMode: mode => agent?.setMode(mode),
     onModel(ref) {
@@ -132,9 +134,8 @@ export async function startTui(options: Options) {
     return chain;
   }
 
-  function makeAgent() {
-    if (!view.model) throw new Error(DEFAULT_MODEL_GUIDANCE);
-    const info = resolveModel(view.model, config, process.env);
+  function makeAgent(ref: string) {
+    const info = resolveModel(ref, config, process.env);
     const sessionId = id!;
     return new AgentSession({
       compaction: config.compaction,
@@ -144,17 +145,25 @@ export async function startTui(options: Options) {
         void verify().catch(() => undefined);
       },
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
-      model: createProvider(info), modelRef: view.model, pricing: info.pricing, contextWindow: info.contextWindow,
+      model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow,
       systemPrompt: 'Help with code in the current project. Follow project instructions and respect the selected permissions.',
       approve: req => projectApproval(dataDir(), cwd, view, req),
     }, resume);
   }
 
-  async function run(prompt: string, files: string[]) {
+  async function run(prompt: string, files: string[], turn?: { agent?: string; model?: string }) {
     if (failure) throw failure;
-    agent ??= makeAgent();
+    const initial = view.model || turn?.model;
+    if (!initial) throw new Error(DEFAULT_MODEL_GUIDANCE);
+    agent ??= makeAgent(initial);
+    const ref = turn?.model;
+    const info = ref ? resolveModel(ref, config, process.env) : undefined;
+    const override = {
+      ...(info && { model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow }),
+      ...(turn?.agent === 'plan' && { mode: 'plan' as const }),
+    };
     controller = new AbortController();
-    await agent.turn(prompt, { files, signal: controller.signal });
+    await agent.turn(prompt, { agent: turn?.agent, override, files, signal: controller.signal });
     controller = undefined;
     await verify();
   }

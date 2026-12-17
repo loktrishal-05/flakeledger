@@ -16,6 +16,7 @@ import { Palette } from '../theme/palette.ts';
 import { drawBox } from '../ui/box.ts';
 import { spinnerFrame } from '../ui/spinner.ts';
 import { drawText, wrap } from '../ui/text.ts';
+import type { Question } from '../../agent/tools/types.ts';
 import { Approvals } from './approval.ts';
 import { drawSidebar, type Chain } from './sidebar.ts';
 import { drawStatus } from './status.ts';
@@ -214,6 +215,7 @@ export class SessionView implements View {
   }
 
   action(name: string, ctx: AppContext) {
+    if (this.#approvals.questioning) return false;
     if (name === 'session.interrupt') return this.interrupt();
     if (this.#approvals.pending) return false;
     switch (name) {
@@ -312,6 +314,11 @@ export class SessionView implements View {
     this.#ctx?.requestRender();
   }
 
+  ask(q: Question) {
+    this.#ctx?.requestRender();
+    return this.#approvals.question(q);
+  }
+
   approve(req: ApprovalRequest) {
     this.#ctx?.requestRender();
     return this.#approvals.ask(req);
@@ -327,7 +334,7 @@ export class SessionView implements View {
       if (decision === 'pending') {
         const card = this.transcript.items.findLast(item => item.kind === 'tool' && item.callId === callId);
         const input = card?.kind === 'tool' ? card.input : {};
-        const target = isRecord(input) ? String(input.command ?? input.path ?? '') : '';
+        const target = isRecord(input) ? String(input.command ?? input.path ?? input.url ?? '') : '';
         void this.approve({ tool, callId, input, target, title: tool, reason: e.reason ?? '' });
       } else this.#approvals.resolve(callId, decision);
     }

@@ -151,6 +151,7 @@ export async function startTui(options: Options) {
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
       model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow,
       systemPrompt: 'Help with code in the current project. Follow project instructions and respect the selected permissions.',
+      ask: q => view.ask(q), webfetch: config.webfetch,
       approve: req => projectApproval(dataDir(), cwd, view, req),
     }, resume);
   }

@@ -7,7 +7,9 @@ type Host = Pick<EventEmitter, "on" | "off"> & {
   exit: (code: number) => void;
 };
 
-export function installRestore(renderer: Pick<Renderer, "stop">, { process }: { process: Host }) {
+export function installRestore(renderer: Pick<Renderer, "stop">, { process, onSignal }: {
+  process: Host; onSignal?: (code: number) => void;
+}) {
   const { stdin } = process;
   const wasRaw = !!stdin.isRaw;
   const changeRaw = stdin.isTTY && !wasRaw;
@@ -25,7 +27,8 @@ export function installRestore(renderer: Pick<Renderer, "stop">, { process }: { 
 
   function terminate(code: number) {
     restore();
-    process.exit(code);
+    if (onSignal) onSignal(code);
+    else process.exit(code);
   }
 
   function crash(error: unknown) {

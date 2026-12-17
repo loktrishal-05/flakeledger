@@ -102,13 +102,14 @@ test("exit, signals and fatal errors restore before reporting and detach cleanly
       stderr: { write: (s: string) => log.push(s.includes("failure")) },
       exit: (status: number) => log.push(status),
     });
-    const uninstall = installRestore({ stop: () => log.push("stop") }, { process: host });
+    const signalCode = event === "SIGTERM" ? (status: number) => log.push(`signal ${status}`) : undefined;
+    const uninstall = installRestore({ stop: () => log.push("stop") }, { process: host, onSignal: signalCode });
     host.emit(event, event === "uncaughtException" ? new Error("failure") : "failure");
     uninstall();
     assert.deepEqual(host.eventNames(), []);
     const expected: unknown[] = [true, "stop", false];
     if (code === 1) expected.push(true);
-    if (code) expected.push(code);
+    if (code) expected.push(signalCode ? `signal ${code}` : code);
     assert.deepEqual(log, expected);
     host.stdin.isTTY = false;
     log.length = 0;

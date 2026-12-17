@@ -20,6 +20,7 @@ export type Tool<I = any> = {
   name: string; description: string; kind: ToolKind; parameters: JsonSchema;
   validate(input: unknown): { ok: true; value: I } | { ok: false; error: string };
   target(input: I): string;
+  targets?(input: I): string[];
   title(input: I): string;
   execute(input: I, ctx: ToolContext): Promise<ToolResult>;
 };

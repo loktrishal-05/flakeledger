@@ -192,3 +192,15 @@ test('registry exposes schemas, rejects duplicates, validates, times and scrubs 
   registry.register({ ...read, name: 'broken', async execute() { throw new Error(`${homedir()}/file`); } });
   assert.equal((await run('broken', { path: '.' })).output, 'Error: ~/file');
 });
+
+test('glob and grep say so explicitly when nothing matches', async t => {
+  const { registry, ctx, write } = project(t);
+  write('src/a.ts', 'const a = 1;\n');
+  const glob = await registry.run('glob', { pattern: '**/*.py' }, ctx);
+  assert.equal(glob.ok, true);
+  assert.equal(glob.output, 'No files found');
+  const grep = await registry.run('grep', { pattern: 'nothing-here' }, ctx);
+  assert.equal(grep.ok, true);
+  assert.equal(grep.output, 'No matches found');
+  assert.deepEqual(grep.meta?.matches, 0);
+});

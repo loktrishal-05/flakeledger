@@ -32,6 +32,7 @@ export type FlakeConfig = {
   theme?: string;
   motion?: 'auto' | 'full' | 'reduced' | 'off';
   keybinds?: Strings;
+  command?: Record<string, { template: string; description?: string; agent?: string; model?: string }>;
   instructions?: string[];
   mcp?: Record<string, Server>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
@@ -116,6 +117,7 @@ const root = shape({
   providers,
   permissions: list(shape({ tool: text, pattern: text, action: choice('allow', 'ask', 'deny') }, 'tool', 'action')),
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
+  command: dictionary(shape({ template: text, description: text, agent: text, model: text }, 'template')),
   keybinds: strings, instructions: list(text), mcp: dictionary(server),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),

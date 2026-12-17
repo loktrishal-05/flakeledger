@@ -743,12 +743,12 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T13 | Overnight supervisor --publish / --max-seed passthrough | done (160/160 tests) | #13 | dev-log/T13.json |
 | T14a | Fixer hardening from official-run evidence | done (162/162 tests) | #14 | dev-log/T14a.json; trigger: the official run on 9ad94ea recorded a no_change attempt as terminal ERROR |
 | T14 | Target-repo mode (--repo, flakeledger.json, examples/demo-shop) | done (175/175 tests; real demo-shop hunt: 5/5 verdicts match flakeledger.json) | #15 | dev-log/T14.json, T14-fix.json; Codex2 review: 7 findings, 7 fixed; OpenCode review returned no findings (the model stopped early) |
-| T15 | Live-demo fixes: real Sonar gate recognition, readable PR names | done (181/181 tests) | (this PR) | dev-log/T15.json; found by the live demo run (3 real draft PRs stuck in SONAR_PENDING with gate OK) |
-| DEMO | Live publishing demo on loktrishal-05/flakeledger-demo-shop | queued | | |
+| T15 | Live-demo fixes: real Sonar gate recognition, readable PR names | done (181/181 tests) | #16 | dev-log/T15.json; found by the live demo run (3 real draft PRs stuck in SONAR_PENDING with gate OK) |
+| DEMO | Live publishing demo on loktrishal-05/flakeledger-demo-shop | done (3/3 flakes PATCHED by real Tirion, REPLAY_OK, draft PRs with Sonar gate OK, READY_FOR_REVIEW) | #17 | runs/demo-publish-2026-12-17 (verify-run --online PASS); demo PRs loktrishal-05/flakeledger-demo-shop#1-#3 |
 | T16 | Acceptance runner (executes ACCEPTANCE.md, saves output) | done (183/183 tests; orchestrator run: 9 PASS, 0 FAIL, 4 MANUAL/PENDING) | #18 | dev-log/T16.json; acceptance evidence is saved with the official run |
 | T17 | verify-run clock-step tolerance (from official-run evidence) | done (188/188 tests; official run verify-run --official PASS) | #19 | dev-log/T17.json |
 | T18 | Run lock survives PID reuse (flaky own test, found in CI) | done (194/194 tests) | #21 | dev-log/T18.json; trigger: intermittent CI failure on PR #19 (windows, 'locked by active pid 1744') |
-| T19 | README results: official run, live demo, acceptance | done | (this PR) | dev-log/T19.json |
+| T19 | README results: official run, live demo, acceptance | done | #22 | dev-log/T19.json |
 | RUN6H | Official 6-hour unattended run (R06) | done: 08:40→15:05 IST, 71,098 attempts, verify-run --official PASS | #20 (pending gitleaks decision) | runs/official-6h-2026-12-17 |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

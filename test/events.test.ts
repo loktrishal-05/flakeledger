@@ -28,6 +28,8 @@ const cases = [
     costUsd: 0.01, contextTokens: 9, contextWindow: 100 }), { inputTokens: '9' }],
   [makeEvent('todo.update', base, { items: [{ id: '1', text: 'Read', status: 'active' }] }),
     { items: [{ id: '1', text: 'Read', status: 'waiting' }] }],
+  [makeEvent('session.title', base, { title: 'Fix' }), { title: false }],
+  [makeEvent('session.compacted', base, { before: 10, after: 3, summarized: true }), { summarized: 0 }],
   [makeEvent('compaction', base, { beforeTokens: 10, afterTokens: 3, summary: 'Shorter' }), { summary: null }],
   [makeEvent('snapshot', base, { ref: 'snapshot-1', files: 2 }), { files: Number.NaN }],
   [makeEvent('verify.start', base, verify), { target: 7 }],

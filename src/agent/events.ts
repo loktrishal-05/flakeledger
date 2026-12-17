@@ -29,6 +29,8 @@ type Payloads = {
     contextTokens?: number; contextWindow?: number;
   };
   'todo.update': { items: { id: string; text: string; status: 'pending' | 'active' | 'done' | 'cancelled' }[] };
+  'session.title': { title: string };
+  'session.compacted': { before: number; after: number; summarized: boolean };
   compaction: { beforeTokens: number; afterTokens: number; summary: string };
   snapshot: { ref: string; files: number };
   'verify.start': VerifyPayload;
@@ -85,6 +87,8 @@ const validators: Record<EventType, (event: Fields) => boolean> = {
     && optional(event.cacheReadTokens, Number.isFinite) && optional(event.costUsd, Number.isFinite)
     && optional(event.contextTokens, Number.isFinite) && optional(event.contextWindow, Number.isFinite),
   'todo.update': event => Array.isArray(event.items) && Array.from(event.items).every(isTodo),
+  'session.title': event => isString(event.title),
+  'session.compacted': event => Number.isFinite(event.before) && Number.isFinite(event.after) && isBoolean(event.summarized),
   compaction: event => Number.isFinite(event.beforeTokens) && Number.isFinite(event.afterTokens)
     && isString(event.summary),
   snapshot: event => isString(event.ref) && Number.isFinite(event.files),

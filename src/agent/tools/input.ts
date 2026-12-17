@@ -11,7 +11,7 @@ export const nonemptyContent = { type: 'string', minLength: 1 };
 type Integer = ReturnType<typeof positive> & { maximum?: number };
 type Field = typeof text | typeof optionalText | Integer | { type: 'boolean' }
   | { type: 'string'; enum: readonly string[] }
-  | { type: 'array'; items: Integer; minItems?: number; maxItems: number };
+  | { type: 'array'; items: Integer | typeof text; minItems?: number; maxItems: number };
 
 function valid(field: Field, value: unknown): boolean {
   const { type } = field;

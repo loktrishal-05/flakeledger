@@ -34,6 +34,7 @@ interface ShiftOptions extends PublicationOptions {
   chaosKillAt?: string;
   chaosKillAfter?: number;
   heartbeatSec?: number;
+  lockRefreshMs?: number;
   fixTimeoutSec?: number;
   maxTirionCalls?: number;
   now?: () => number;
@@ -63,7 +64,7 @@ export async function runShift(options: ShiftOptions) {
     !existsSync(safePath(repoDir, 'fixture/MANIFEST.json'))));
   const inventory = target ? loadTarget(repoDir) : undefined;
   const [state, remote] = await Promise.all([checkoutState(repoDir, target && resume ? runDir : undefined), pushOrigin(repoDir)]);
-  const lock = acquireLock(runDir);
+  const lock = await acquireLock(runDir, { resume: Boolean(resume), refreshMs: options.lockRefreshMs });
   try {
     if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl', 'effects.jsonl', 'receipts.jsonl'].some(file => existsSync(safePath(runDir, file)))) {
       throw new RangeError('Run directory already contains run data; use resume');

@@ -1,0 +1,14 @@
+{
+  "task": "T09-resume",
+  "tool": "tirion",
+  "session_id": "sess_47d971792b4a1440",
+  "outcome": "completed",
+  "exit_code": 0,
+  "model": "gpt-6.3-astra",
+  "billing": "subscription",
+  "input_tokens": 2041750,
+  "output_tokens": 15951,
+  "tool_calls": 29,
+  "wall_seconds": 1074,
+  "finished_at": "2026-12-16T23:51:31.618Z"
+}

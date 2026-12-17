@@ -73,6 +73,23 @@ test('reporter prose cannot inject Markdown or replace ledger counts', t => {
   }
 });
 
+test('report counts duplicate DONE keys and summarizes verification and drafts', t => {
+  const { dir } = fixture(t);
+  const events = join(dir, 'events.jsonl');
+  const fields = { testId: 'sample', attempt: 1, ts: new Date(0).toISOString() };
+  appendLine(events, { ...fields, action: 'verification_finished', verdict: 'REPLAY_OK',
+    result: { evidence: { replay: [{ seed: 8, outcome: 'pass' }], missProbability: 0.25 } } });
+  appendLine(events, { ...fields, action: 'publication_finished', state: 'SONAR_PENDING', url: 'draft/1', candidateSha: 'abc' });
+  assert.match(buildReport(dir), /Duplicate effects: 0/);
+  for (const phase of ['INTENT', 'DONE', 'RECONCILED', 'DONE', 'DONE']) {
+    appendLine(join(dir, 'effects.jsonl'), { effectKey: 'one', phase });
+  }
+  const report = buildReport(dir);
+  assert.match(report, /Duplicate effects: 1/);
+  assert.match(report, /Pending approvals\n\n- draft\/1 · sample · abc · UNVERIFIED/);
+  assert.match(report, /Verification\n\n- sample: replay seeds: 8; passes: 1\/1; missProbability: 0.25; REPLAY_OK; final: SONAR_PENDING/);
+});
+
 test('missing tests, error-only evidence and duplicate keys are visible', t => {
   const { dir, attempt } = fixture(t);
   const id = loadManifest()[0]!.testId;

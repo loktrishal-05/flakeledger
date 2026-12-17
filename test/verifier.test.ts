@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { resolveExecutable } from '../src/exec-path.ts';
+import { appendLine, effectKey, loadLines, verifyChain } from '../src/ledger.ts';
+import { publish } from '../src/publisher.ts';
+import { buildReceipt } from '../src/receipt.ts';
+import { verify } from '../src/verifier.ts';
+import { runShift } from '../src/shift.ts';
+import { repository } from './fakes/repository.ts';
+
+function setup(t: TestContext, mode = 'fix') {
+  const { repoDir, baseCommit, git } = repository(t);
+  const file = 'fixture/flaky/random.test.ts';
+  const module = 'fixture/flaky/random.ts';
+  const task = { file, module, testId: `${file}#search returns both matching titles`, hypothesis: 'random', baseCommit };
+  const path = join(repoDir, mode === 'skip' ? file : module);
+  const source = readFileSync(path, 'utf8');
+  const fixed = source.replace('shuffled(titles.filter(title => title.includes(query)), random)', 'titles.filter(title => title.includes(query))');
+  writeFileSync(path, mode === 'skip' ? source.replace('test(', 'test.skip(') : mode === 'fix' ? fixed : `${source}// unchanged\n`);
+  const diff = `${git('diff')}\n`;
+  writeFileSync(path, source);
+  const fixAttempt = { attempt: 1, diff, diffHash: createHash('sha256').update(diff).digest('hex') };
+  const seeds = { failingSeeds: [4], passingSeeds: [1], freshCount: 2 };
+  return { repoDir, task, fixAttempt, seeds };
+}
+
+test('guard rejects skip before executing a seed', async t => {
+  const result = await verify({ ...setup(t, 'skip'), runner: async () => assert.fail('unexpected execution') });
+  assert.equal(result.verdict, 'REJECTED_BY_GUARD');
+  assert.ok(result.change.guards.rulesHit.includes('skip'));
+});
+
+test('stale seed, moved base, runner error and failed replay cannot publish', async t => {
+  const args = setup(t, 'comment');
+  const failed = await verify(args);
+  assert.equal(failed.verdict, 'REPLAY_FAILED');
+  assert.equal(failed.evidence.replay[0]?.outcome, 'fail');
+  assert.ok(failed.evidence.replay[0]?.outputTail);
+  assert.equal((await verify({ ...args, seeds: { ...args.seeds, failingSeeds: [2] } })).verdict, 'STALE');
+  assert.equal((await verify({ ...args, task: { ...args.task, baseCommit: '0'.repeat(40) } })).verdict, 'STALE');
+  assert.equal((await verify({ ...args, runner: async ({ seed }) => [{ seed, testId: args.task.testId, outcome: 'error',
+    outputTail: 'timeout', order: null, durationMs: 1, startedAt: '', endedAt: '' }] })).verdict, 'ERROR');
+});
+
+test('a passing target cannot hide a sibling regression on a fresh seed', async t => {
+  const args = setup(t);
+  let calls = 0;
+  const result = await verify({ ...args, runner: async ({ seed }) => {
+    const target = { testId: args.task.testId, seed, order: 0, startedAt: '', endedAt: '', durationMs: 1,
+      outputTail: '', outcome: ++calls === 1 ? 'fail' as const : 'pass' as const };
+    return [target, { ...target, testId: 'sibling', order: 1, outcome: seed === 6 ? 'fail' : 'pass' }];
+  } });
+  assert.equal(result.verdict, 'REPLAY_FAILED');
+  assert.match(result.evidence.replay.at(-1)!.outputTail, /sibling_regression: sibling/);
+});
+
+test('interruption resumes only samples bound to the deterministic candidate', async t => {
+  const args = setup(t);
+  const history: NonNullable<Parameters<typeof verify>[0]['history']> = [];
+  let candidate = '';
+  let budget = 10000;
+  const first = await verify({ ...args, remainingMs: () => budget,
+    onCandidate: sha => { candidate = sha; },
+    onSample(stage, sample) {
+      assert.equal(sample.candidateSha, candidate);
+      history.push({ stage, sample });
+      if (stage === 'replay') budget = 0;
+    } });
+  assert.equal(first.verdict, 'VERIFY_INTERRUPTED');
+  assert.equal(history.length, 2);
+  history.push({ stage: 'replay', sample: { ...history[1]!.sample, candidateSha: 'other', seed: 5, outcome: 'fail' } });
+  const executed: number[] = [];
+  const resumed = await verify({ ...args, history, onSample: (_, sample) => executed.push(sample.seed) });
+  assert.equal(resumed.verdict, 'REPLAY_OK');
+  assert.equal(resumed.candidateSha, candidate);
+  assert.deepEqual(executed, [5, 6]);
+});
+
+test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repeating work', async t => {
+  const { repoDir, task } = setup(t);
+  const runDir = join(repoDir, 'run');
+  process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+  process.env.TIRION_FAKE_EXIT = 'repair-random';
+  t.after(() => {
+    delete process.env.FLAKELEDGER_TIRION;
+    delete process.env.TIRION_FAKE_EXIT;
+  });
+  const options = { repoDir, runDir, minutes: 2, maxSeed: 4,
+    runner: async ({ file, seed }: { file: string; seed: number }) => file === task.file ? [{ testId: task.testId,
+      seed, order: 0, outcome: seed === 4 || seed === 25 ? 'fail' as const : 'pass' as const, startedAt: '', endedAt: '',
+      durationMs: 1, outputTail: 'fixture' }] : [] };
+  await runShift(options);
+  await runShift({ ...options, resume: true });
+  const rows = ledger(runDir, 'events');
+  assert.deepEqual(rows.filter(e => e.action === 'verification_finished').map(e => e.state), ['REPLAY_OK']);
+  assert.equal(rows.filter(e => e.action === 'verification_sample').length, 22);
+  assert.equal(rows.filter(e => e.action === 'publication_finished').length, 1);
+  assert.equal(ledger(runDir, 'receipts').length, 1);
+  assert.equal(existsSync(join(runDir, 'effects.jsonl')), false);
+
+  // Resume after a recorded push, with a local ref standing in for the remote branch.
+  const [receipt] = ledger(runDir, 'receipts');
+  const { branch, candidateSha } = receipt!.change as { branch: string; candidateSha: string };
+  let remote = `${candidateSha}\trefs/heads/${branch}`;
+  for (const phase of ['INTENT', 'DONE']) {
+    appendLine(join(runDir, 'effects.jsonl'), { kind: 'push', phase, externalId: candidateSha,
+      effectKey: effectKey(String(receipt!.taskId), 'push', candidateSha) });
+  }
+  process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+  t.after(() => { delete process.env.FLAKELEDGER_GH; });
+  writeFileSync(join(repoDir, 'fail-create'), '');
+  const publishing = { ...options, resume: true, publish: true, maxSeed: 26, sliceSeeds: 25,
+    async gitRemote(...args: string[]) {
+      assert.deepEqual(args, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]);
+      return remote;
+    } };
+  const replayed25 = (e: Record<string, unknown>) => e.action === 'verification_sample' && e.stage === 'replay' &&
+    (e.sample as { seed: number }).seed === 25;
+  await runShift({ ...publishing, now: () => ledger(runDir, 'events').some(replayed25) ? 120_000 : 0 });
+  const interrupted = ledger(runDir, 'events').findLast(e => e.action === 'verification_finished');
+  assert.equal(interrupted?.state, 'VERIFY_INTERRUPTED');
+  assert.equal(existsSync(join(repoDir, 'calls.json')), false);
+  await runShift(publishing);
+  const events = ledger(runDir, 'events');
+  const failure = events.find(e => e.action === 'publish_failed');
+  assert.equal(failure?.reason, 'Publication command failed');
+  assert.equal(events.filter(e => e.action === 'publishing_suspended').length, 1);
+  assert.ok(ledger(runDir, 'attempts').some(row => row.seed === 26));
+  assert.equal(events.filter(e => e.action === 'publish_failed').length, 1);
+  const latest = ledger(runDir, 'receipts').at(-1)!;
+  assert.deepEqual((latest.test as { failedSeeds: number[] }).failedSeeds, [4, 25]);
+  assert.deepEqual(events.filter(replayed25).map(e => e.candidateSha), [failure?.candidateSha]);
+  assert.deepEqual(ledger(runDir, 'effects').map(e => [e.kind, e.phase]),
+    [['push', 'INTENT'], ['push', 'DONE'], ['pr', 'INTENT']]);
+  assert.equal(JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8')).length, 1);
+  remote = '';
+  await runShift(publishing);
+  const mismatch = ledger(runDir, 'events').findLast(e => e.action === 'publication_finished');
+  assert.equal(mismatch?.state, 'NEEDS_REVIEW');
+  assert.equal(mismatch?.reason, 'Remote branch missing');
+  assert.equal(mismatch?.url, undefined);
+});
+
+async function prepare(t: TestContext) {
+  const options = setup(t);
+  const { repoDir: runDir, task, fixAttempt } = options;
+  const result = await verify(options);
+  assert.equal(result.verdict, 'REPLAY_OK');
+  assert.deepEqual(result.evidence.replay.map(row => row.seed), [4, 5, 6]);
+  const fix = appendLine(join(runDir, 'events.jsonl'), { diffHash: fixAttempt.diffHash, attempt: 1, exitCode: 0 });
+  const receipt = buildReceipt('run', task, fix, result);
+  writeFileSync(join(runDir, 'input.json'), JSON.stringify(receipt));
+  return { runDir, receipt };
+}
+
+function ledger(dir: string, name: string) {
+  const rows = loadLines(join(dir, `${name}.jsonl`)).records;
+  assert.deepEqual(verifyChain(rows), { ok: true });
+  return rows;
+}
+
+test('default is local only: chained receipt, honest uncertainty and one-line revert', async t => {
+  const { runDir, receipt } = await prepare(t);
+  await publish({ runDir, repoDir: runDir, receipt });
+  assert.equal(existsSync(join(runDir, 'effects.jsonl')), false);
+  const path = join(runDir, 'receipts', receipt.taskId);
+  const row = JSON.parse(readFileSync(`${path}.json`, 'utf8'));
+  assert.deepEqual(ledger(runDir, 'receipts'), [row]);
+  assert.equal(row.replay.missProbability, 0.25);
+  assert.ok(row.notVerified.length);
+  assert.equal(row.sonar.gate, null);
+  const markdown = readFileSync(`${path}.md`, 'utf8');
+  assert.match(markdown, /AI-authored by Tirion/);
+  assert.match(markdown, /UNVERIFIED: awaiting SonarQube/);
+  assert.ok(markdown.includes(`git revert ${row.change.candidateSha}`));
+});
+
+function runPublisher(runDir: string, ...args: string[]) {
+  return spawnSync(resolveExecutable(process.execPath), [join(import.meta.dirname, 'fakes', 'publish.ts'), ...args],
+    { cwd: runDir, encoding: 'utf8', timeout: 30_000 });
+}
+
+test('a created PR with another head never gets a DONE effect', async t => {
+  const { runDir } = await prepare(t);
+  writeFileSync(join(runDir, 'wrong-head'), '');
+  const result = runPublisher(runDir);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /No matching PR head/);
+  assert.equal(ledger(runDir, 'effects').at(-1)?.phase, 'INTENT');
+});
+
+for (const scenario of ['once', 'push-intent', 'pr-intent', 'lost response']) {
+  test(`draft publication: ${scenario}, resume never duplicates an effect`, async t => {
+    const { runDir } = await prepare(t);
+    const run = (...args: string[]) => runPublisher(runDir, ...args);
+    if (scenario !== 'once') {
+      const lost = scenario === 'lost response';
+      if (lost) writeFileSync(join(runDir, 'lose-response'), '');
+      const crash = lost ? run() : run(scenario);
+      assert.equal(crash.error, undefined);
+      assert.notEqual(crash.status, 0);
+      if (!lost && process.platform !== 'win32') assert.equal(crash.signal, 'SIGKILL');
+      assert.equal(ledger(runDir, 'effects').at(-1)?.phase, 'INTENT');
+      assert.equal(existsSync(join(runDir, 'pr.json')), lost);
+    }
+    for (let i = 0; i < 2; i++) {
+      const result = run();
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const calls: string[][] = JSON.parse(readFileSync(join(runDir, 'calls.json'), 'utf8'));
+    assert.equal(calls.filter(args => args[1] === 'create').length, 1);
+    assert.equal(readFileSync(join(runDir, 'pushes'), 'utf8'), 'push\n');
+    assert.equal(ledger(runDir, 'receipts').length, 1);
+    const rows = ledger(runDir, 'effects');
+    if (scenario === 'once') assert.deepEqual(rows.map(row => row.phase), ['INTENT', 'DONE', 'INTENT', 'DONE']);
+    else assert.ok(rows.some(row => row.phase === 'RECONCILED' && row.kind === (scenario === 'push-intent' ? 'push' : 'pr')));
+    if (scenario === 'lost response') assert.deepEqual(calls.map(args => args[1]), ['create', 'list']);
+  });
+}

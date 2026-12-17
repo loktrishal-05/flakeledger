@@ -21,6 +21,7 @@ test.before(async () => {
   ({ runShift } = await import(source('shift.ts')));
 });
 
+process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR = '1';
 process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
 
 function temp(t: TestContext) {

@@ -1,12 +1,35 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { classify } from './classify.ts';
+import type { LedgerRecord } from './ledger.ts';
+import type { Verified } from './verifier.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
 
 // Accept only recommendations, not free-form assertions about results.
 export function isReporterNote(text: unknown): text is string {
   return typeof text === 'string' && text.length <= 240 &&
     /^(?:Echo: )?(?:Please )?(?:review|inspect|check|consult|see|compare) (?:the )?(?:ledger|verdicts|attempts|report|recovery events|errors|failing seeds|test results)(?: for (?:details|context|evidence))?\.?$/i.test(text);
+}
+
+function verificationSummary(records: LedgerRecord[]) {
+  const summaries: string[] = [];
+  for (const [testId, history] of Map.groupBy(records, e => e.testId)) {
+    const check = history.findLast(e => e.action === 'verification_finished');
+    if (!check) continue;
+    const evidence = (check.result as Partial<Verified> | undefined)?.evidence;
+    const samples = evidence?.replay ?? [];
+    const passed = samples.filter(s => s.outcome === 'pass').length;
+    const last = history.at(-1)!;
+    summaries.push(`- ${testId}: replay seeds: ${samples.map(s => s.seed).join(', ') || 'none'}; ` +
+      `passes: ${passed}/${samples.length}; missProbability: ${evidence?.missProbability ?? 'N/A'}; ` +
+      `${check.verdict}; final: ${last.finalState ?? last.state}`);
+  }
+  return summaries;
+}
+
+function duplicateEffects(runDir: string) {
+  const done = readLedger(runDir, 'effects').filter(e => e.phase === 'DONE');
+  return [...Map.groupBy(done, e => e.effectKey).values()].filter(rows => rows.length > 1).length;
 }
 
 function timeline(runDir: string) {
@@ -46,15 +69,20 @@ function timeline(runDir: string) {
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
   const summary = events.findLast(row => row.action === 'report_summary' ||
     row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
-  const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)));
+  const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing', 'verification_finished', 'publication_finished', 'publication_failed', 'publish_failed'].includes(String(e.action)));
   const fixes = [...Map.groupBy(repairs, e => e.testId)].map(([id, records]) => {
     const last = records.at(-1)!;
     const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
       `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
     return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
-      ...attempts, ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
+      ...attempts, ...records.filter(e => e.action === 'verification_finished').map(e =>
+        `  - Verification ${e.attempt}: ${e.verdict}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}`),
+      ...(last.receiptId ? [`  - Receipt: ${last.receiptId}${last.url ? `; draft: ${last.url}` : ''}`] : []),
+      ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
   });
-  return { window, work, fixes, heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  const approvals = events.filter(e => e.action === 'publication_finished' && e.url).map(e =>
+    `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
+  return { window, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
 export function buildReport(runDir: string): string {
@@ -81,7 +109,7 @@ export function buildReport(runDir: string): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, work, fixes, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
+  const { window, work, fixes, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -116,9 +144,11 @@ export function buildReport(runDir: string): string {
     '## Fixer', '', fixes.join('\n') || 'No attempts.', '',
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',
-    '## Pending approvals', '', 'None.', '', reconciliation, '',
+    '## Verification', '', verification.join('\n') || 'None.', '',
+    `Duplicate effects: ${duplicateEffects(runDir)}`, '',
+    '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
-  writeFileSync(join(runDir, 'morning-report.md'), report);
+  writeFileSync(safePath(runDir, 'morning-report.md'), report);
   return report;
 }

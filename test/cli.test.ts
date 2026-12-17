@@ -81,8 +81,12 @@ test('unknown commands and argument errors scrub and bound stderr', async t => {
 });
 
 test('invalid shift options fail before starting work', async t => {
-  t.mock.method(console, 'error', () => {});
+  const errors = t.mock.method(console, 'error', () => {});
   assert.equal(await main(['run']), 2);
+  assert.equal(await main(['run', '--run-dir', '../outside', '--minutes', '1']), 2);
+  const conflict = await main(['run', '--run-dir', 'runs/conflict', '--minutes', '1', '--publish', '--no-publish']);
+  assert.equal(conflict, 2);
+  assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), /Conflicting publish options/);
   assert.equal(await main(['run', '--run-dir', 'invalid', '--minutes', '-1']), 2);
   assert.equal(await main(['report', '--run-dir', 'invalid', '--max-seed', '1']), 2);
   assert.equal(await main(['resume', '--unknown']), 2);

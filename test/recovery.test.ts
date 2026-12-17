@@ -142,14 +142,19 @@ test('Omega resumes past input and then past the durable Hunter batch without re
   assert.deepEqual(checkpoints.map(e => (e.checkpoint as { superstep: number }).superstep), [0, 1, 2, 3, 4, 5, 6, 7, 7]);
   assert.deepEqual(checkpoints.at(-1)?.checkpoint, checkpoint());
   assert.equal(checkpoint().phase, 'finished');
-  assert.deepEqual(events.filter(e => e.action === 'handoff').map(e => [e.from, e.to]),
+  assert.deepEqual(events.filter(e => e.action === 'handoff' && !e.testId).map(e => [e.from, e.to]),
     [['hunter', 'fixer'], ['fixer', 'verifier'], ['verifier', 'reporter']]);
   const { nodes } = checkpoint().state;
   assert.equal(nodes.classify.content.attempts, attempts.length);
   const patched = events.filter(e => e.action === 'fix_finished');
   assert.ok(patched.length > 0 && patched.every(e => e.state === 'PATCHED'));
-  assert.deepEqual(nodes.fixer.content, { candidates: patched.map(e => e.diffHash) });
-  assert.equal(nodes.verifier.content, 'not yet implemented');
+  assert.deepEqual(nodes.fixer.content, { candidates: patched.filter(e => e.attempt === 1).map(e => e.diffHash) });
+  const checks = events.filter(e => e.action === 'verification_finished');
+  assert.deepEqual(nodes.verifier.content, { verdicts: checks.map(e => e.verdict) });
+  assert.equal(checks.length, patched.length);
+  assert.ok(checks.every(e => e.verdict === 'REPLAY_FAILED' && e.replayTail));
+  assert.ok(events.some(e => e.action === 'handoff' && e.to === 'fixer' && e.replayTail));
+  assert.ok(checks.some(e => e.state === 'NEEDS_REVIEW'));
   assert.equal(nodes.reporter.agentId, 'reporter');
   assert.deepEqual(nodes.reporter.toolResults, []);
   assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'),
@@ -195,7 +200,9 @@ test('a real PATCHING kill spends the reservation and resume cleans up before at
   assert.ok(readdirSync(root).some(name => name.endsWith('-a1')));
   cli(dir, 'resume');
   const events = ledger(dir, 'events').filter(e => e.testId === start.testId && e.action === 'fix_finished');
-  assert.deepEqual(events.map(e => [e.attempt, e.state]), [[1, 'INTERRUPTED'], [2, 'PATCHED']]);
+  assert.deepEqual(events.map(e => [e.attempt, e.state]), [[1, 'INTERRUPTED'], [2, 'PATCHED'], [3, 'PATCHED']]);
+  const checks = ledger(dir, 'events').filter(e => e.testId === start.testId && e.action === 'verification_finished');
+  assert.deepEqual(checks.map(e => e.state), ['REPLAY_FAILED', 'NEEDS_REVIEW']);
   assert.deepEqual(readdirSync(root), []);
   assert.ok(!existsSync(join(dir, '..', '.git', 'refs', 'heads', String(start.branch))));
   assert.match(readFileSync(join(dir, 'morning-report.md'), 'utf8'), /INTERRUPTED/);

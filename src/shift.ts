@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
 import { resolveExecutable } from './exec-path.ts';
 import { createHash } from 'node:crypto';
+import type { PublicationOptions } from './publisher.ts';
 import { existsSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { safePath } from './safe-path.ts';
 import { promisify } from 'node:util';
 import { chaosHook } from './chaos.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
@@ -16,7 +18,7 @@ import { runFile } from './runner.ts';
 
 export { readManifest };
 
-interface ShiftOptions {
+interface ShiftOptions extends PublicationOptions {
   runDir: string;
   resume?: boolean;
   noFix?: boolean;
@@ -44,7 +46,7 @@ export async function runShift(options: ShiftOptions) {
   const [{ stdout }, status] = await Promise.all([git(['rev-parse', 'HEAD']), git(['status', '--porcelain'])]);
   const lock = acquireLock(runDir);
   try {
-    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl'].some(file => existsSync(join(runDir, file)))) {
+    if (!resume && ['manifest.json', 'attempts.jsonl', 'events.jsonl', 'effects.jsonl', 'receipts.jsonl'].some(file => existsSync(safePath(runDir, file)))) {
       throw new RangeError('Run directory already contains run data; use resume');
     }
     return await runLocked(options, stdout.trim(), Boolean(status.stdout), lock.recovered, restart, chaos);
@@ -77,7 +79,7 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
   // A seeded file has one observed position per test. Index recorded results rather
   // than guessing that position from the manifest before launching the runner.
   const completed = new Map<number, Set<string>>();
-  const attemptsPath = join(runDir, 'attempts.jsonl');
+  const attemptsPath = safePath(runDir, 'attempts.jsonl');
   const attempts = resume ? recoverLedger(attemptsPath) : undefined;
   const rows = attempts ? validateAttempts(attempts.records) : [];
   for (const row of rows) {
@@ -93,9 +95,9 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     configHash: createHash('sha256').update(JSON.stringify(config)).digest('hex') };
   writeManifest(runDir, { ...manifest, endedAtUtc: undefined, endedAtIst: undefined });
   function event(action: string, fields = {}, ts = new Date().toISOString()) {
-    appendLine(join(runDir, 'events.jsonl'), { ts, runId, role: 'hunter', action, ...fields });
+    appendLine(safePath(runDir, 'events.jsonl'), { ts, runId, role: 'hunter', action, ...fields });
   }
-  const events = resume ? recoverLedger(join(runDir, 'events.jsonl')) : undefined;
+  const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
   if (recovered) event('stale_lock_recovered', {}, startUtc);
   event(previous ? 'resumed' : 'shift_started', { config, dirty }, startUtc);
   let recoveryPending = resume;
@@ -162,7 +164,8 @@ async function runLocked(options: ShiftOptions, commit: string, dirty: boolean, 
     recordRecovery(false);
   }
   try {
-    const slice = { runDir, model: options.model ?? 'echo', event,
+    const publisher = { publish: options.publish, gitRemote: options.gitRemote, suspended: false };
+    const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
       fixer: { repoDir: options.repoDir ?? resolve(import.meta.dirname, '..'), noFix: options.noFix,
         signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };

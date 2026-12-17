@@ -54,10 +54,10 @@ export function parseReports(ids: string[], stdout: string, code: number | null)
 }
 
 export async function runFile({
-  file, seed, timeoutMs, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
+  file, seed, timeoutMs, worktree = root, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
 }: {
   file: string; seed: number; timeoutMs: number;
-  execPath?: string; maxOutputBytes?: number;
+  worktree?: string; execPath?: string; maxOutputBytes?: number;
 }): Promise<AttemptResult[]> {
   const path = relative(root, resolve(root, file)).split(sep).join('/');
   const ids = inventory.map(entry => entry.testId).filter(id => id.startsWith(`${path}#`));
@@ -85,8 +85,8 @@ export async function runFile({
     });
   }
 
-  const launch = () => spawn(resolveExecutable(execPath), ['--test', '--test-reporter=./src/reporter.ts', path], {
-    cwd: root,
+  const launch = () => spawn(resolveExecutable(execPath), ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, path], {
+    cwd: worktree,
     detached: process.platform !== 'win32',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],

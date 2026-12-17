@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { safePath } from '../safe-path.ts';
 import {
   AgentWorkflowRunner, EchoModelProvider, OmegaRuntime, ProviderRegistry, ToolRegistry, agentStep,
   createProviderFromModel, defineWorkflow, tool, toolStep, withModelProviderOperationDeadline,
@@ -9,12 +9,16 @@ import { classify } from '../classify.ts';
 import { diagnostic, type LedgerRecord } from '../ledger.ts';
 import { buildReport, isReporterNote } from '../report.ts';
 import { readAttempts, writeRunJson } from '../run-data.ts';
-import { createCrew, verifierTarget } from './crew.ts';
+import { createCrew } from './crew.ts';
+import { verifyBatch, type Publisher } from './verify-batch.ts';
+import type { chaosHook } from '../chaos.ts';
 import { fixBatch, recoverFixes, type FixControls } from './fix-batch.ts';
 
 interface Slice {
   runDir: string;
   fixer: FixControls;
+  publisher: Publisher;
+  chaos?: ReturnType<typeof chaosHook>;
   model: string | ModelProvider;
   maxSeed?: number;
   firstSeed?: number;
@@ -52,7 +56,7 @@ function loadCheckpoint(path: string, history: LedgerRecord[], valid: Set<string
 
 export async function runWorkflowSlice(slice: Slice) {
   const { runDir, model, event, history } = slice;
-  const path = join(runDir, 'omega-checkpoint.json');
+  const path = safePath(runDir, 'omega-checkpoint.json');
   const saved = history && loadCheckpoint(path, history,
     await recoverFixes(runDir, slice.fixer.repoDir, history, event));
   const checkpoint = saved?.checkpoint;
@@ -122,10 +126,12 @@ export async function runWorkflowSlice(slice: Slice) {
         handoff('fixer', 'verifier');
         return batch;
       } })),
-    toolStep('verifier', tool({ name: 'verifier', description: 'Placeholder for execution checks.', inputSchema: {},
-      execute() {
-        if (!slice.fixer.noFix) handoff('verifier', verifierTarget(false, 1));
-        return 'not yet implemented';
+    toolStep('verifier', tool({ name: 'verifier', description: 'Guard, replay and issue receipts for candidates.', inputSchema: {},
+      async execute() {
+        if (slice.fixer.noFix) return { verdicts: [] };
+        const result = await verifyBatch({ ...slice, event: (action, fields) => event(action, { slice: input, ...fields }) });
+        handoff('verifier', 'reporter');
+        return result;
       } })),
     agentStep('reporter', crew.reporter, { inputFrom: 'nodes.classify.content.prose' }),
     toolStep('report', tool({ name: 'write_report', description: 'Write the ledger-based report.', inputSchema: { summary: 'string' },

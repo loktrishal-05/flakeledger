@@ -37,6 +37,7 @@ async function search(regex: RegExp, { include, path, maxResults = 200 }: Input,
       files.add(file);
     }
   }
+  if (hits.length === 0) return { ok: true, output: 'No matches found', meta: { matches: 0, files: 0 } };
   return { ...output(hits.join('\n'), truncated), meta: { matches: hits.length, files: files.size } };
 }
 

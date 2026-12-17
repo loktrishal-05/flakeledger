@@ -19,6 +19,7 @@ export const glob: Tool<Input> = {
       if (entry) hits.push({ file, time: entry.info.mtimeMs });
     }
     hits.sort((a, b) => b.time - a.time || a.file.localeCompare(b.file));
+    if (hits.length === 0) return { ok: true, output: 'No files found' };
     return output(hits.slice(0, 200).map(hit => hit.file).join('\n'), hits.length > 200);
   },
 };

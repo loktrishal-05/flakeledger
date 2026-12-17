@@ -1,3 +1,4 @@
+import type { Message } from '@future-agi/omega-core';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { addAbortSignal, type Readable } from 'node:stream';
@@ -174,7 +175,13 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
   const bus = new EventBus();
   const show = args.json ? (event: AgentEvent) => stdout.write(encodeEvent(event)) : progress(stderr);
   const flush = recordEvents(bus, id, store, show, io.env ? environmentSecrets(env) : []);
-  const session = new AgentSession({ ...options, sessionId: id, bus }, history);
+  const resumed = {
+    turn: history.reduce((max, row) => Math.max(max, row.turn), 0),
+    history: history.flatMap(({ prompt, assistantText }): Message[] => assistantText
+      ? [{ role: 'user', content: prompt }, { role: 'assistant', content: assistantText }]
+      : [{ role: 'user', content: prompt }]),
+  };
+  const session = new AgentSession({ ...options, sessionId: id, bus }, resumed);
   const start = performance.now();
   let code = 1;
   try {

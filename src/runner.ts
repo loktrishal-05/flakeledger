@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { addAbortListener } from 'node:events';
 import { resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
@@ -77,10 +78,13 @@ export function fileReport(stdout: string, code: number | null): Report {
 
 export async function runFile({
   file, seed, timeoutMs, target = false, worktree = root, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
+  signal,
 }: {
   file: string; seed: number; timeoutMs: number;
   target?: boolean; worktree?: string; execPath?: string; maxOutputBytes?: number;
+  signal?: AbortSignal;
 }): Promise<AttemptResult[]> {
+  signal?.throwIfAborted();
   const path = relative(root, resolve(root, file)).split(sep).join('/');
   const ids = target ? [testPath(worktree, file)] : inventory.map(entry => entry.testId).filter(id => id.startsWith(`${path}#`));
   if (!ids.length) throw new Error('File is not in the fixture manifest');
@@ -147,8 +151,10 @@ export async function runFile({
   const stderr = capture('stderr');
   child.on('error', error => { problem ||= error.message; });
   const timer = setTimeout(() => stop(`Timeout after ${timeoutMs} ms`), timeoutMs);
+  const abort = signal && addAbortListener(signal, () => stop('Aborted'));
   const code = await new Promise<number | null>(resolve => child.once('close', resolve));
   clearTimeout(timer);
+  abort?.[Symbol.dispose]();
   if (problem) return finish(ids.map(() => errorReport(problem)), stderr());
   const reports = target ? [fileReport(stdout(), code)] : parseReports(ids, stdout(), code);
   return finish(reports, stderr());

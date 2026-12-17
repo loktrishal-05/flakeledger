@@ -107,7 +107,8 @@ export function createProvider(resolved: ReturnType<typeof resolveModel>): Model
     case 'tirion':
       throw new Error('tirion provider arrives in task C06');
   }
-  return createRetryingModelProvider(provider, { maxRetries: 2 });
+  // Free tiers (Groq: 8k tokens/min) answer 429 with Retry-After; wait it out within a bounded budget.
+  return createRetryingModelProvider(provider, { maxRetries: 6, totalRetryBudgetMs: 120_000 });
 }
 
 type ModelRow = {

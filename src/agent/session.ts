@@ -21,6 +21,7 @@ type Choice = Exclude<EventPayload<'tool.approval'>['decision'], 'pending'>;
 export type SessionOptions = {
   sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
+  env?: NodeJS.ProcessEnv;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   compaction?: { auto?: boolean; threshold?: number };
   onTitle?: (title: string) => void;
@@ -78,15 +79,20 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   const parsed = entry.validate(input);
   if (!parsed.ok) return { approved: false, reason: parsed.error };
   const { kind } = entry;
-  const target = entry.target(parsed.value);
-  // A literal target containing glob characters must not grant access to other targets.
-  const sessionGrants = [...grants.toSessionGrants(), ...grants.toConfigRules()]
-    .filter(rule => rule.tool === tool && rule.pattern === target);
-  const decision = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants }), interactive);
   if (mode === 'plan' && kind === 'edit') return { approved: false, reason: 'plan mode is read-only' };
-  const { action, reason } = decision;
-  if (action !== 'ask') return { approved: action === 'allow', reason };
-  return confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
+  const targets = entry.targets?.(parsed.value) ?? [entry.target(parsed.value)];
+  const rules = [...grants.toSessionGrants(), ...grants.toConfigRules()];
+  for (const target of targets) {
+    // A literal target containing glob characters must not grant access to other targets.
+    const sessionGrants = rules.filter(rule => rule.tool === tool && rule.pattern === target);
+    const { action, reason } = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants }), interactive);
+    if (action === 'deny') return { approved: false, reason };
+    if (action === 'ask') {
+      const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
+      if (!answer.approved) return answer;
+    }
+  }
+  return { approved: true };
 }
 
 async function confirmTool(run: Run, request: ApprovalRequest) {
@@ -255,7 +261,7 @@ export class AgentSession {
         return events.slice(-n).map(event => `#${event.seq} turn ${event.turn} ${event.type}`);
       },
     };
-    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit };
+    const ctx = { sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit, env: options.env };
     const run = { options, ctx, emit, grants: this.#grants };
     emit('turn.start', { prompt, files: [...files] });
     let result: TurnResult;

@@ -1,0 +1,15 @@
+{
+  "task": "A01",
+  "tool": "tirion",
+  "session_id": "sess_9e88b1c25fd403de",
+  "outcome": "completed",
+  "exit_code": 0,
+  "model": "gpt-6.3-astra",
+  "billing": "subscription",
+  "input_tokens": 546164,
+  "output_tokens": 11257,
+  "tool_calls": 27,
+  "wall_seconds": 1062,
+  "finished_at": "2026-12-17T13:50:11.607Z",
+  "note": "written by the orchestrator from the Tirion result file: the wrapper shell was stopped for low memory while Tirion ran to completion"
+}

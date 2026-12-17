@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { repositoryRoot } from './target.ts';
 import { safePath } from './safe-path.ts';
 import { parseArgs } from 'node:util';
-import { diagnostic } from './ledger.ts';
+import { diagnostic, redactedJson } from './ledger.ts';
 import { chaosPoints } from './chaos.ts';
 import { buildReport } from './report.ts';
 import { RunLockedError } from './run-lock.ts';
@@ -19,6 +19,7 @@ const help = `Usage: flakeledger [--help | --version]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
+  models [--remote] [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
 --fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
@@ -33,9 +34,35 @@ Recovery testing only: --chaos-kill-at selects ${chaosPoints.join(' or ')} (defa
 Planned commands (not yet implemented):
   chaos`;
 
+async function printModels(cwd: string, args: string[]) {
+  const { values: { remote, json } } = parseArgs({ args, options: {
+    remote: { type: 'boolean' }, json: { type: 'boolean' },
+  } });
+  const { loadConfig } = await import('./config/load.ts');
+  const { DEFAULT_MODEL_GUIDANCE, listModels, pickDefaultModel } = await import('./agent/providers.ts');
+  const { config, errors } = loadConfig({ cwd });
+  const models = await listModels(config, process.env, { remote: remote && errors.length === 0 });
+  const defaultModel = pickDefaultModel(config, process.env);
+  const guidance = defaultModel === null ? DEFAULT_MODEL_GUIDANCE : undefined;
+  if (json) {
+    console.log(redactedJson({ models, defaultModel, guidance, errors }));
+  } else {
+    const width = models.reduce((max, model) => Math.max(max, diagnostic(model.ref).length), 'MODEL'.length);
+    console.log(`${'MODEL'.padEnd(width)}  ${'KEY'.padEnd(10)}  CONTEXT`);
+    for (const model of models) {
+      const key = model.needsKey ? (model.hasKey ? 'set' : 'missing') : 'not needed';
+      console.log(`${diagnostic(model.ref).padEnd(width)}  ${key.padEnd(10)}  ${model.contextWindow ?? '-'}${model.error ? `  ${model.error}` : ''}`);
+    }
+    for (const error of errors) console.error(diagnostic(`${error.path}: ${error.message}`));
+    console.log(diagnostic(`Default model: ${defaultModel ?? `none. ${guidance}`}`));
+  }
+  return errors.length ? 1 : 0;
+}
+
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
+    if (command === 'models') return await printModels(cwd, args);
     if (command === 'config') {
       const { values: { json, ...flags } } = parseArgs({ args, options: {
         json: { type: 'boolean' }, model: { type: 'string' }, theme: { type: 'string' },
@@ -137,6 +164,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'run':
     case 'resume':
     case 'config':
+    case 'models':
     case 'doctor':
     case 'verify-run':
     case 'report':

@@ -29,6 +29,7 @@ export function metadata(start: SessionStart, events: readonly AgentEvent[]): Se
   };
   for (const event of events) {
     if (Date.parse(event.at) > Date.parse(meta.updatedAt)) meta.updatedAt = event.at;
+    if (event.type === 'session.title') meta.title = event.title;
     if (event.type === 'turn.end') meta.turns++;
     if (event.type === 'usage') {
       meta.inputTokens += event.inputTokens;

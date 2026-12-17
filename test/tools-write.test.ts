@@ -140,6 +140,19 @@ test('bash streams both pipes, scrubs environment secrets and reports exit codes
 
 const sleep = 'node -e "console.log(process.pid); setTimeout(()=>{}, 30000)" && echo finished';
 
+// A killed process can linger briefly, or as an unreaped zombie on Linux CI, before the kernel drops it.
+async function gone(pid: number, deadline = Date.now() + 5000): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+    if (process.platform === 'linux' && readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)?.startsWith('Z')) return true;
+  } catch {
+    return true;
+  }
+  if (Date.now() > deadline) return false;
+  await new Promise(resolve => setTimeout(resolve, 100));
+  return gone(pid, deadline);
+}
+
 test('bash timeout terminates the sleeping descendant', async t => {
   const { run } = project(t);
   const result = await run('bash', { command: sleep, timeoutMs: 2000 });
@@ -148,7 +161,7 @@ test('bash timeout terminates the sleeping descendant', async t => {
   assert.ok(Number(result.meta?.durationMs) < 15000, 'child must not finish its 30-second sleep');
   const pid = Number.parseInt(result.output, 10);
   assert.ok(pid > 0);
-  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.equal(await gone(pid), true, `process ${pid} still running after the timeout kill`);
 });
 
 test('bash aborts from live progress before timeout', async t => {

@@ -196,9 +196,12 @@ test('a real PATCHING kill spends the reservation and resume cleans up before at
   cli(dir, 'run', 1, 'fix-started');
   const start = ledger(dir, 'events').at(-1)!;
   assert.equal(start.action, 'fix_started');
+  const reservations = () => ledger(dir, 'events').filter(e => e.action === 'budget_hold');
+  assert.equal(reservations().length, 1);
   const root = join(dir, '..', '.flakeledger', 'worktrees');
   assert.ok(readdirSync(root).some(name => name.endsWith('-a1')));
   cli(dir, 'resume');
+  assert.equal(reservations()[1]?.used, 2);
   const events = ledger(dir, 'events').filter(e => e.testId === start.testId && e.action === 'fix_finished');
   assert.deepEqual(events.map(e => [e.attempt, e.state]), [[1, 'INTERRUPTED'], [2, 'PATCHED'], [3, 'PATCHED']]);
   const checks = ledger(dir, 'events').filter(e => e.testId === start.testId && e.action === 'verification_finished');

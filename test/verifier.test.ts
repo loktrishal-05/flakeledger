@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyRun } from '../src/verify-run.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -93,7 +94,8 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   });
   const options = { repoDir, runDir, minutes: 2, maxSeed: 4,
     runner: async ({ file, seed }: { file: string; seed: number }) => file === task.file ? [{ testId: task.testId,
-      seed, order: 0, outcome: seed === 4 || seed === 25 ? 'fail' as const : 'pass' as const, startedAt: '', endedAt: '',
+      seed, order: 0, outcome: seed === 4 || seed === 25 ? 'fail' as const : 'pass' as const,
+      startedAt: new Date(0).toISOString(), endedAt: new Date(1).toISOString(),
       durationMs: 1, outputTail: 'fixture' }] : [] };
   await runShift(options);
   await runShift({ ...options, resume: true });
@@ -103,6 +105,9 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   assert.equal(rows.filter(e => e.action === 'publication_finished').length, 1);
   assert.equal(ledger(runDir, 'receipts').length, 1);
   assert.equal(existsSync(join(runDir, 'effects.jsonl')), false);
+
+  const audit = verifyRun(runDir);
+  assert.ok(audit.ok, audit.summary);
 
   // Resume after a recorded push, with a local ref standing in for the remote branch.
   const [receipt] = ledger(runDir, 'receipts');
@@ -204,10 +209,20 @@ for (const status of ['OK', 'ERROR']) {
     assert.equal(await review(), undefined);
     assert.equal(ledger(runDir, 'receipts').length, 1);
     budget = 5000;
+    let checks = 0;
+    const stops: string[] = [];
+    const stopAt = status === 'OK' ? 1 : 2;
+    const interrupted = await reviewDraft({ ...batch, event: action => stops.push(action),
+      fixer: { ...batch.fixer, stopRequested: () => ++checks === stopAt } }, receipt, url);
+    assert.equal(interrupted, undefined);
+    assert.deepEqual(stops, ['stopped_before_effect']);
+    assert.equal(JSON.parse(readFileSync(pr, 'utf8'))[0].body, undefined);
+    assert.equal(calls, 1);
+    calls = 0;
     const decision = await review();
     assert.equal(decision?.state, status === 'OK' ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW');
     assert.equal((await review())?.state, decision?.state);
-    assert.equal(calls, 1);
+    assert.equal(calls, stopAt === 1 ? 1 : 0);
     const rows = ledger(runDir, 'receipts');
     assert.equal(rows.length, 2);
     assert.equal(rows[1]?.status, decision?.state);

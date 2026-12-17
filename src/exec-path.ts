@@ -3,6 +3,12 @@ import { delimiter, isAbsolute, join } from 'node:path';
 
 const resolved = new Map<string, string>();
 
+export function nodeScript(command: string) {
+  if (!/^node\s/i.test(command)) return undefined;
+  const script = command.slice(4).trimStart();
+  return script && !/[\r\n\u2028\u2029]/.test(script) ? script : undefined;
+}
+
 function executable(path: string) {
   try {
     if (!statSync(path).isFile()) return false;

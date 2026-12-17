@@ -160,6 +160,19 @@ test('resume reserves a short budget for pending fixes before extending Hunter',
   assert.ok(events.findIndex(e => e.state === 'PATCHED') < events.findIndex(e => e.runKey === rows[2]!.runKey));
 });
 
+test('a spent Tirion budget survives resume and Hunter keeps advancing', async t => {
+  const config = shift(t, 'guards');
+  await runShift({ ...config, maxTirionCalls: 1 });
+  const report = await runShift({ ...config, resume: true, maxSeed: 3, maxTirionCalls: 10 });
+  const events = loadLines(join(config.runDir, 'events.jsonl')).records;
+  assert.deepEqual(events.filter(e => String(e.action).startsWith('budget_')).map(e => e.action),
+    ['budget_hold', 'budget_warning', 'budget_debit', 'budget_exhausted']);
+  assert.equal(events.filter(e => e.action === 'fix_started').length, 1);
+  assert.equal(events.find(e => e.action === 'fix_finished')?.sessionId, 'fake-session');
+  assert.match(report, /Tirion calls reserved: 1\/1 · Debited: 1/);
+  assert.match(report, /Attempts run: 3 /);
+});
+
 test('Omega hands back guard evidence twice, then stops even on resume', async t => {
   const config = shift(t, 'guards');
   const { runDir } = config;

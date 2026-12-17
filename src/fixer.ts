@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { resolveExecutable } from './exec-path.ts';
+import { nodeScript, resolveExecutable } from './exec-path.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -129,11 +129,7 @@ export function metadata(stdout: string) {
   }
 }
 
-export function nodeScript(command: string) {
-  if (!/^node\s/i.test(command)) return undefined;
-  const script = command.slice(4).trimStart();
-  return script && !/[\r\n\u2028\u2029]/.test(script) ? script : undefined;
-}
+export { nodeScript };
 
 async function invoke(options: Options, prompt: string, worktree: string) {
   const command = (options.tirionCmd ?? process.env.FLAKELEDGER_TIRION ?? 'tirion').trim();

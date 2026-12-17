@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { safePath } from './safe-path.ts';
+import { budgetTotals } from './budget.ts';
 import { classify } from './classify.ts';
 import type { LedgerRecord } from './ledger.ts';
 import type { Verified } from './verifier.ts';
@@ -66,6 +67,13 @@ function timeline(runDir: string) {
     ? `UTC: ${start} to ${end}  \nIST: ${ist(start)} to ${ist(end)}  \nActive time: ${activeMs} ms`
     : 'Window and active time unavailable (no events).';
   const work = events.filter(row => row.action === 'attempt_done');
+  let longestGap = 0;
+  for (let i = 1; i < work.length; i++) {
+    longestGap = Math.max(longestGap, Date.parse(String(work[i]!.ts)) - Date.parse(String(work[i - 1]!.ts)));
+  }
+  const { used, limit, debits } = budgetTotals(events);
+  const activity = `Longest gap between work events: ${longestGap} ms  \n` +
+    `Tirion calls reserved: ${used}/${Number.isFinite(limit) ? limit : 'unknown'} · Debited: ${debits}`;
   const heartbeats = events.filter(row => row.action === 'heartbeat').length;
   const summary = events.findLast(row => row.action === 'report_summary' ||
     row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
@@ -83,10 +91,10 @@ function timeline(runDir: string) {
   const drafts = events.filter(e => e.action === 'publication_finished' && e.url);
   const approvals = [...new Map(drafts.map(e => [e.url, e])).values()].map(e =>
     `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
-  return { window, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  return { window, activity, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
-export function buildReport(runDir: string): string {
+export function renderReport(runDir: string): string {
   const rows = readAttempts(runDir);
   const unique = new Map(rows.map(row => [row.runKey, row]));
   const results = classify([...unique.values()]);
@@ -110,7 +118,7 @@ export function buildReport(runDir: string): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, work, fixes, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
+  const { window, activity, work, fixes, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -137,7 +145,7 @@ export function buildReport(runDir: string): string {
   const report = [
     '# Morning report', '', window, '',
     `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
-    `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, '',
+    `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, activity, '',
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
@@ -150,6 +158,11 @@ export function buildReport(runDir: string): string {
     '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
+  return report;
+}
+
+export function buildReport(runDir: string): string {
+  const report = renderReport(runDir);
   writeFileSync(safePath(runDir, 'morning-report.md'), report);
   return report;
 }

@@ -74,6 +74,7 @@ export async function runWorkflowSlice(slice: Slice) {
   const reporter: ModelProvider = {
     id: providerId, supports: ['text'],
     async generate(request) {
+      if (slice.fixer.stopRequested?.()) return { content: 'Unavailable' };
       let content: unknown;
       let invalid = false;
       try {
@@ -101,6 +102,7 @@ export async function runWorkflowSlice(slice: Slice) {
   };
   type Role = keyof typeof crew;
   function handoff(from: Role, to: Role) {
+    if (slice.fixer.stopRequested?.()) return;
     if (!crew[from].spec.handoffs?.includes(to)) throw new Error('Undeclared handoff');
     if (!history?.some(e => e.action === 'handoff' && e.slice === input && e.from === from && e.to === to)) {
       event('handoff', { role: from, from, to, slice: input });
@@ -121,14 +123,14 @@ export async function runWorkflowSlice(slice: Slice) {
       } })),
     toolStep('fixer', tool({ name: 'fixer', description: 'Propose bounded fixes for intermittent tests.', inputSchema: {},
       async execute() {
-        if (slice.fixer.noFix) return { candidates: [] };
+        if (slice.fixer.noFix || slice.fixer.stopRequested?.()) return { candidates: [] };
         const batch = await fixBatch(runDir, (action, fields) => event(action, { slice: input, ...fields }), slice.fixer);
         handoff('fixer', 'verifier');
         return batch;
       } })),
     toolStep('verifier', tool({ name: 'verifier', description: 'Guard, replay and issue receipts for candidates.', inputSchema: {},
       async execute() {
-        if (slice.fixer.noFix) return { verdicts: [] };
+        if (slice.fixer.noFix || slice.fixer.stopRequested?.()) return { verdicts: [] };
         const result = await verifyBatch({ ...slice, event: (action, fields) => event(action, { slice: input, ...fields }) });
         handoff('verifier', 'reporter');
         return result;

@@ -6,8 +6,8 @@ import type { Sandbox } from '@future-agi/omega-core';
 
 const allowed = /^(?:PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TZ|TIRION_.*)$/i;
 
-export function environment() {
-  return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
+export function environment(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] =>
     entry[1] !== undefined && allowed.test(entry[0]) && !/_(TOKEN|KEY|PAT|SECRET)$/i.test(entry[0])));
 }
 

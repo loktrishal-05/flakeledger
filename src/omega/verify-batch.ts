@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { chaosHook } from '../chaos.ts';
 import { classify } from '../classify.ts';
 import { git } from '../fixer.ts';
-import { scrub, type LedgerRecord } from '../ledger.ts';
+import { effectKey, scrub, type LedgerRecord } from '../ledger.ts';
 import { HeadMismatch, publish, publicationCommands, type PublicationOptions } from '../publisher.ts';
 import { buildReceipt, savedGate, writeReceipt, type Receipt } from '../receipt.ts';
 import { pollGate } from '../sonar.ts';
@@ -73,13 +73,21 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
     }
     return pr;
   }
+  function stopped() {
+    if (!fixer.stopRequested?.() && !fixer.signal.aborted) return false;
+    batch.event('stopped_before_effect', { role: 'publisher', receiptId: receipt.receiptId, candidateSha: headSha, url });
+    return true;
+  }
   const draft = await view();
   const result = savedGate(runDir, receipt) ?? await pollGate({ headSha, pullRequest: draft.number, repoDir: fixer.repoDir,
     fetch: publisher.sonarFetch, signal: fixer.signal, timeoutMs: Math.min(60_000, fixer.remainingMs()) });
-  if (result.gate === 'unknown') return;
+  if (stopped() || result.gate === 'unknown') return;
   const current = await view();
   const body = writeReceipt(runDir, receipt, result);
-  if (current.body !== body) await gh('pr', 'edit', String(current.number), '--body', body);
+  if (current.body !== body) {
+    if (stopped()) return;
+    await gh('pr', 'edit', String(current.number), '--body', body);
+  }
   return { ...result, state: result.gate === 'pass' ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW',
     verification: result.gate === 'pass' ? 'VERIFIED' : 'UNVERIFIED' };
 }
@@ -90,7 +98,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const task = repairTask(String(fix.testId), commit);
   const receipt = buildReceipt(runId, task, fix, result);
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
-    candidateSha: result.candidateSha, verification: 'UNVERIFIED' };
+    candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
   if (batch.publisher.suspended) return;
   try {
     if ((await git(repoDir, 'rev-parse', 'HEAD')).trim() !== commit) {
@@ -103,6 +111,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
       return;
     }
     event('publication_finished', { ...fields, state: 'SONAR_PENDING', url });
+    if (batch.fixer.stopRequested?.()) return;
     const review = await reviewDraft(batch, receipt, url);
     if (review) event('publication_finished', { ...fields, url, ...review });
   } catch (error) {
@@ -140,6 +149,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
     if (seeds.verdict !== 'intermittent') continue;
     const id = seeds.testId;
     for (let round = 0; round < 3 && !fixer.signal.aborted; round++) {
+      if (fixer.stopRequested?.()) break;
       const history = readLedger(runDir, 'events');
       const last = latest(history).get(id);
       if (!last) break;
@@ -156,7 +166,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
         const result = await check(batch, fix, seeds, maxSeed);
         verdicts.push(result.verdict);
         const retry = finish(batch, history, fix, result);
-        if (result.verdict === 'REPLAY_OK') await deliver(batch, fix, result);
+        if (result.verdict === 'REPLAY_OK' && !fixer.stopRequested?.()) await deliver(batch, fix, result);
         if (!retry) break;
       } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state))) break;
       const next = await fixBatch(runDir, event, fixer, id);

@@ -737,8 +737,8 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T07 | Omega crew + checkpointed workflow | done (75/75 tests; real run: checkpoints + handoff chain on Omega, MATCH) | #7 | dev-log/T07.json, T07-fix.json; Codex review: 9 findings, 7 fixed (reporter failure isolation, model-independent fingerprint, prose cannot claim outcomes) |
 | T08 | Fixer via headless Tirion in a worktree | done (96/96 tests; real E2E: real Tirion patched 4/4 flaky tests, all passed guards) | #8 | dev-log/T08*.json, dev-log/e2e-fixer-2026-12-17.md; Codex2 + Codex reviews: 26 findings, 16 fixed (env allowlist, Omega CommandSubagentRunner, real result-json parsing, Hunter/Fixer budget) |
 | T09 | Verifier (replay) + publisher (intent ledger) | done (111/111 tests; real E2E: 4/4 patched by Tirion, 4/4 REPLAY_OK, receipts written) | #9 | dev-log/T09*.json, dev-log/e2e-pipeline-2026-12-17.md; Codex2 review: 11 findings, 8 fixed (sibling-test regression check, candidate identity, remote-head check, publish failure isolation) |
-| T10 | SonarQube Cloud gate (secretless CI) | queued | | |
-| T11 | doctor, verify-run, STOP file, Tirion call budget, heartbeat, overnight supervisor + scheduling | queued | | |
+| T10 | SonarQube Cloud gate (secretless CI) | done (129/129 tests; gate OK on PR, new-code coverage 95.9%) | #10 | dev-log/T10.json; automatic analysis switched off; action SHAs verified upstream; all 13 main issues fixed |
+| T11 | doctor, verify-run, STOP file, Tirion call budget, heartbeat, overnight supervisor + scheduling | done (160/160 tests; real doctor PASS; verify-run catches tampering at the exact seq) | (this PR) | dev-log/T11.json, T11-fix.json; Codex review: 10 findings, 9 fixed (official 6h check, gap threshold, publication matching, timestamp validation, full redaction scan) |
 | T12 | Final README with real results, tool disclosure, known limits | queued | | |
 
-**Open items:** SonarQube Cloud onboarding needs a browser session (the Chrome extension was not connected at 00:05 IST, 17 Dec). The workflow is built behind a switch until then.
+**SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

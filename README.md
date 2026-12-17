@@ -26,9 +26,31 @@ node bin/flakeledger.ts run --run-dir runs/omega-demo --minutes 2 --max-seed 4
 node bin/flakeledger.ts report --run-dir runs/omega-demo
 ```
 
-Omega runs the Hunter batch, classification and Markdown writer as code tools. The workflow records Hunter → Fixer → Verifier → Reporter handoffs in `events.jsonl`. Fixer and Verifier are placeholders: they do not patch, replay, retry or publish. Only Reporter runs as a model step. Echo repeats a sentence derived from the verdicts. For generated prose, set `FLAKELEDGER_MODEL` to `groq:<model>` with `GROQ_API_KEY` or `google:<model>` with `GEMINI_API_KEY`. The reporter gets aggregate results, not logs, and has no tools. The report accepts only short plain prose without digits; code computes all counts and verdicts from the ledger.
+Omega runs the Hunter batch, classification and Markdown writer as code tools. The workflow records Hunter → Fixer → Verifier → Reporter handoffs in `events.jsonl`. Fixer invokes Tirion in a worktree; Verifier guards and replays candidate patches. Publishing draft PRs requires explicit `--publish` on each invocation. Only Reporter runs as a model step. Echo repeats a sentence derived from the verdicts. For generated prose, set `FLAKELEDGER_MODEL` to `groq:<model>` with `GROQ_API_KEY` or `google:<model>` with `GEMINI_API_KEY`. The reporter gets aggregate results, not logs, and has no tools. The report accepts only short plain prose without digits; code computes all counts and verdicts from the ledger.
 
 Each Omega checkpoint is appended to `events.jsonl` and saved by atomic replacement of `omega-checkpoint.json`. To test recovery, add `--chaos-kill-at omega-checkpoint` to `run` in a fresh directory, then use `node bin/flakeledger.ts resume --run-dir <same-directory>` without the kill flag. The first checkpoint covers input; add `--chaos-kill-after 2` to stop after the Hunter batch instead. Omega skips completed nodes. An interrupted batch can run again, skipping durable attempts. Resuming a finished shift starts another slice with the same ledgers, so you can raise `--max-seed`.
+
+## Running overnight
+
+From the checkout, run `node bin/flakeledger.ts doctor` first. Fix any FAIL (nonzero exit); WARN includes optional GitHub publishing and public SonarQube connectivity. Put Tirion on PATH or set `FLAKELEDGER_TIRION` to its executable. Keep the machine awake and plugged in.
+
+Start **one** supervisor with a fresh run ID and a duration in minutes:
+
+```powershell
+.\scripts\overnight.ps1 -RunId night-01 -Minutes 360
+```
+
+```sh
+sh scripts/overnight.sh night-01 360
+```
+
+Both default to a unique ID and six hours. They start `run`, then wait 10 seconds after a nonzero exit and retry `resume` with only the time left before the original deadline. After a clean exit with time remaining, they continue with Hunter-only `resume --no-fix` until that same deadline, including on subsequent retries. Create an empty `runs/night-01/STOP`, `.flakeledger/STOP` or `STOP` in the checkout to drain the current step, record `shift_stopped` and finalize the report. Remove it before resuming. A crash before manifest creation requires a fresh run. Neither script enables publishing.
+
+For direct `run` or `resume`, `--max-tirion-calls N` defaults to 12 per run. Reservations count even across crashes; resume can tighten but not raise the cap. At exhaustion hunting continues. Use `--no-fix` for hunting only. `--heartbeat-sec N` defaults to 300. Heartbeats indicate liveness, not work: the report separates active time (excluding restart gaps) from the longest gap between `attempt_done` events.
+
+Omega has no clock. For a nightly **resume** at 23:00 local time, first initialize `runs/nightly` with `node bin/flakeledger.ts run --run-dir runs/nightly --minutes 1`. On Windows, `.\scripts\schedule-windows.ps1` only prints a `schtasks /Create` command; review it before running in cmd.exe. On Unix, adapt `scripts/schedule-cron.txt` for your checkout and PATH before adding the line to crontab. Use the same commit and run directory; the call budget does not reset nightly. Do not schedule a concurrent supervisor for that directory.
+
+After shutdown, run `node bin/flakeledger.ts verify-run --run-dir runs/night-01`. This read-only audit checks local evidence, including ledger chains, completion events, report recount, manifest and redaction. It prints the manifest span and largest gap between completed attempts or heartbeats, including the shift boundaries. Gaps above 15 minutes fail (override with `--max-gap-min N`). Add `--official` to require at least six hours and `--online` to compare published PR heads with GitHub via `gh`. Offline checks use local receipts, effects and gate results only.
 
 ## Recovery test
 

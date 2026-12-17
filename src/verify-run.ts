@@ -1,0 +1,182 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { effectKey, environmentSecrets, InvalidLedgerJson, loadLines, scrub, verifyChain, type LedgerRecord } from './ledger.ts';
+import { renderReport } from './report.ts';
+import { ist, readManifest, validateAttempts } from './run-data.ts';
+import { safePath } from './safe-path.ts';
+
+function scanText(text: string, secrets: string[]) {
+  const normalized = text.replaceAll('\\', '/');
+  if (scrub(text, secrets) !== text || /gh[ousr]_[A-Za-z0-9_]+/.test(text) ||
+      /\/(?:users|home)\/+[^/\s]+/i.test(normalized) || normalized.includes('/root/')) {
+    throw new Error('Possible home path or token');
+  }
+}
+
+function scanFiles(dir: string, secrets = environmentSecrets().filter(value => value.length >= 8)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    scanText(entry.name, secrets);
+    const path = safePath(dir, entry.name);
+    if (entry.isDirectory()) scanFiles(path, secrets);
+    else if (entry.isFile()) scanText(readFileSync(path, 'utf8'), secrets);
+    else throw new Error('Unexpected file type');
+  }
+}
+
+class BrokenChain extends Error {}
+
+function ledger(dir: string, name: string) {
+  const broken = (seq: number) => new BrokenChain(`${name}.jsonl hash chain broken at seq ${seq}`);
+  try {
+    const { records, droppedTail } = loadLines(safePath(dir, `${name}.jsonl`));
+    const check = verifyChain(records);
+    if (!check.ok || droppedTail) throw broken(check.firstBadSeq ?? records.length + 1);
+    return records;
+  } catch (error) {
+    if (error instanceof InvalidLedgerJson) throw broken(error.firstBadSeq);
+    throw error;
+  }
+}
+
+function timestamp(value: unknown) {
+  if (typeof value !== 'string' || new Date(value).toISOString() !== value) throw new Error('Invalid timestamp');
+  return Date.parse(value);
+}
+
+function largestGap(events: LedgerRecord[], start: number, end: number) {
+  let previous = start;
+  let largest = 0;
+  for (const { action, ts } of events) {
+    if (action !== 'attempt_done' && action !== 'heartbeat') continue;
+    const current = timestamp(ts);
+    if (current < previous || current > end) throw new Error('Invalid work chronology');
+    largest = Math.max(largest, current - previous);
+    previous = current;
+  }
+  return Math.max(largest, end - previous);
+}
+
+function validTime(utc: unknown, local: unknown) {
+  return typeof utc === 'string' && new Date(utc).toISOString() === utc && ist(utc) === local;
+}
+
+function auditManifest(dir: string, events: LedgerRecord[]) {
+  const manifest = readManifest(dir);
+  const { startUtc, startIst, endedAtUtc, endedAtIst, commit } = manifest;
+  const last = events.at(-1);
+  if (!validTime(startUtc, startIst) || !validTime(endedAtUtc, endedAtIst) || startUtc > endedAtUtc! ||
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(commit) ||
+      events.find(e => e.action === 'shift_started')?.ts !== startUtc || last?.ts !== endedAtUtc ||
+      !['shift_finished', 'shift_stopped'].includes(String(last?.action))) throw new Error('Run manifest');
+  return { commit, start: Date.parse(startUtc), end: Date.parse(endedAtUtc!) };
+}
+
+function auditAttempts(records: LedgerRecord[], events: LedgerRecord[], commit: string) {
+  const attempts = validateAttempts(records);
+  const remaining = new Map(attempts.map(row => [row.runKey, row]));
+  if (remaining.size !== attempts.length) throw new Error('Duplicate runKey');
+  for (const row of attempts) {
+    if (timestamp(row.startedAt) > timestamp(row.endedAt)) throw new Error('Reversed attempt');
+    if (row.commit !== commit || !['pass', 'fail', 'error'].includes(row.outcome)) throw new Error('Invalid attempt');
+  }
+  for (const event of events) {
+    if (event.action !== 'attempt_done') continue;
+    const key = String(event.runKey);
+    if (remaining.get(key)?.outcome !== event.outcome || !remaining.delete(key)) throw new Error('Unexpected attempt_done');
+  }
+  if (remaining.size) throw new Error('Missing attempt_done');
+  const counts = ['pass', 'fail', 'error'].map(outcome =>
+    `${outcome}: ${attempts.filter(row => row.outcome === outcome).length}`);
+  return { count: attempts.length, line: `Attempts run: ${attempts.length} (${counts.join(', ')})` };
+}
+
+function publicationHead(event: LedgerRecord, receipt: LedgerRecord, done: Map<unknown, LedgerRecord>, ready: boolean) {
+  const sha = event.candidateSha;
+  const change = receipt.change as { candidateSha?: string } | undefined;
+  if (typeof sha !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha) || change?.candidateSha !== sha) {
+    throw new Error('Candidate mismatch');
+  }
+  // Older publication_finished events identify the effect through the receipt.
+  const key = effectKey(String(receipt.taskId), 'pr', sha);
+  const effect = done.get(key);
+  if (!effect || (event.effectKey !== undefined && event.effectKey !== key) ||
+      (effect.kind !== undefined && effect.kind !== 'pr') || (effect.externalId !== undefined && effect.externalId !== event.url)) {
+    throw new Error('Missing matching PR effect');
+  }
+  const sonar = receipt.sonar as { gate?: string } | undefined;
+  if (ready && (sonar?.gate !== 'pass' || (event.gate !== undefined && event.gate !== 'pass'))) {
+    throw new Error('Missing passing gate');
+  }
+  return sha;
+}
+
+function auditPublication(dir: string, events: LedgerRecord[], effects: LedgerRecord[], receipts: LedgerRecord[]) {
+  const completed = effects.filter(row => row.phase === 'DONE');
+  const done = new Map(completed.map(row => [row.effectKey, row]));
+  if (done.size !== completed.length) throw new Error('Duplicate DONE');
+  const byId = new Map(receipts.map(row => [row.receiptId, row]));
+  const heads = new Map<string, string>();
+  for (const event of events) {
+    const ready = event.state === 'READY_FOR_REVIEW' || event.action === 'READY_FOR_REVIEW';
+    const published = ready || event.action === 'pr_opened';
+    if (!published && (event.action !== 'publication_finished' || event.state === 'STALE')) continue;
+    const receipt = byId.get(event.receiptId);
+    if (!receipt || typeof event.receiptId !== 'string') throw new Error('Missing receipt');
+    if (!published && !event.url) continue;
+    const sha = publicationHead(event, receipt, done, ready);
+    if (typeof event.url !== 'string' || !event.url || (heads.has(event.url) && heads.get(event.url) !== sha)) {
+      throw new Error('Invalid PR reference');
+    }
+    heads.set(event.url, sha);
+  }
+  for (const [task, row] of new Map(receipts.map(r => [r.taskId, r]))) {
+    if (typeof task !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(task)) throw new Error('Invalid receipt');
+    const snapshot = JSON.parse(readFileSync(safePath(dir, `receipts/${task}.json`), 'utf8'));
+    if (!isDeepStrictEqual(snapshot, row)) throw new Error('Receipt mismatch');
+  }
+  return heads;
+}
+
+// Read only: recovery and report writing would destroy the evidence being checked.
+export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}) {
+  let stage = 'ledgers';
+  let timing = '';
+  try {
+    const attempts = ledger(dir, 'attempts');
+    const events = ledger(dir, 'events');
+    const effects = ledger(dir, 'effects');
+    const receipts = ledger(dir, 'receipts');
+    stage = 'manifest';
+    const { commit, start, end } = auditManifest(dir, events);
+    const gap = largestGap(events, start, end);
+    timing = `; span: ${end - start} ms; largest gap: ${gap} ms`;
+    stage = 'shift timing';
+    if (gap > maxGapMin * 60_000 || (official && end - start < 6 * 3_600_000)) throw new Error('Timing limit');
+    stage = 'file safety';
+    scanFiles(dir);
+    stage = 'attempts and attempt_done';
+    const { count, line } = auditAttempts(attempts, events, commit);
+    stage = 'effects and receipts';
+    const heads = auditPublication(dir, events, effects, receipts);
+    stage = 'report recount';
+    const report = readFileSync(safePath(dir, 'morning-report.md'), 'utf8');
+    if (!report.split('\n').includes(line) || report !== renderReport(dir)) throw new Error('Report mismatch');
+    return { ok: true, heads, summary: `PASS verified ${count} attempts, ${events.length} events, effects, receipts, manifest, report and file safety${timing}` };
+  } catch (error) {
+    const failure = error instanceof BrokenChain ? error.message : `verify-run: ${stage}`;
+    return { ok: false, summary: `FAIL ${failure}${timing}` };
+  }
+}
+
+export async function verifyHeads(heads: Map<string, string>, gh: (...args: string[]) => Promise<string>) {
+  try {
+    for (const [url, sha] of heads) {
+      if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/.test(url)) return false;
+      const pr = JSON.parse(await gh('pr', 'view', url, '--json', 'headRefOid'));
+      if (pr.headRefOid !== sha) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

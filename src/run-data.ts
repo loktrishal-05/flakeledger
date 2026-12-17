@@ -9,7 +9,7 @@ interface RunManifest {
   runId: string;
   commit: string;
   dirty: boolean;
-  config: { minutes: number; maxSeed?: number; sliceSeeds?: number; heartbeatSec: number; timeoutMs: number };
+  config: { minutes: number; maxSeed?: number; sliceSeeds?: number; heartbeatSec: number; maxTirionCalls?: number; timeoutMs: number };
   configHash: string;
   node: string;
   platform: string;

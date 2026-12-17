@@ -18,6 +18,11 @@ const help = `Usage: flakeledger [--help | --version]
   report --run-dir runs/<id> [--repo <dir>]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
+  sessions list [--json]
+  sessions show|verify <id> [--json]
+  sessions export <id> [--out file]
+  sessions import <file>
+  sessions delete <id>
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
   models [--remote] [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
@@ -63,6 +68,10 @@ async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
     if (command === 'models') return await printModels(cwd, args);
+    if (command === 'sessions') {
+      const { sessionsCommand } = await import('./session/cli.ts');
+      return await sessionsCommand(args, cwd);
+    }
     if (command === 'config') {
       const { values: { json, ...flags } } = parseArgs({ args, options: {
         json: { type: 'boolean' }, model: { type: 'string' }, theme: { type: 'string' },
@@ -169,6 +178,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'verify-run':
     case 'report':
     case 'redteam':
+    case 'sessions':
       return execute(command, argv.slice(1));
     case '--version':
       console.log(pkg.version);

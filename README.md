@@ -1,86 +1,130 @@
 # FlakeLedger
 
-FlakeLedger aims to give maintainers flaky-test fixes they can verify. The planned overnight workflow records test seeds and execution order, distinguishes intermittent failures from consistent failures and runner errors, and asks Tirion to patch confirmed flakes. It will replay failing seeds, try fresh ones, check for weakened tests and report the SonarQube result alongside the evidence in a draft pull request. A human decides whether to merge.
+FlakeLedger finds intermittent tests overnight, asks Tirion for fixes and gives reviewers a receipt showing which failures the patch survived on replay.
 
-**Status: early development, nothing measured yet.** The CLI can run seeded fixtures, resume interrupted runs and generate a morning report. No ledger status will be set from a model's claim.
+**Models propose; code and execution decide.**
+
+## Results
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Hunter detection | 4 intermittent tests out of 7 across 140 attempts; 1 consistently failing, 2 not reproduced | [Verdicts and failing seeds](dev-log/e2e-pipeline-2026-12-17.md#verdicts) |
+| Patched by Tirion | 4/4 intermittent tests | [Sessions and attempts](dev-log/e2e-pipeline-2026-12-17.md#fixer) |
+| Verified by replay | 4/4 `REPLAY_OK` | [Replay results and receipt](dev-log/e2e-pipeline-2026-12-17.md) |
+| Cheat patches blocked | 14/14; the legitimate sorting fix passed | [Separate redteam run](runs/redteam.json) |
+| Duplicate publishing effects | 0 by construction: publishing was off, so no pushes or PRs | [Local-only pipeline run](dev-log/e2e-pipeline-2026-12-17.md) |
+
+This was a development run on the bundled fixture. For example, the [checkout receipt](dev-log/e2e-pipeline-2026-12-17.md#example-receipt-order-flake) shows all 8 previously failing seeds and 20 fresh seeds passing. It still says `NEEDS_REVIEW`: there was no PR gate result. Duplicate effects during live publishing and the official unattended run: **not measured yet**.
+
+## How it works
+
+```text
+Hunter       record seed, test order and outcome; classify from the ledger
+  -> Fixer       Omega CommandSubagentRunner -> headless Tirion in a Git worktree
+  -> Verifier    guards -> base re-check -> replay failing and fresh seeds in a clean worktree
+  -> Publisher   intent ledger -> push -> draft PR -> SonarQube gate (opt-in)
+  -> Reporter    morning-report.md with verdicts, failures and links to receipts
+```
+
+State machine (successful publication): `DETECTED → QUEUED → PATCHING → PATCHED → GUARD_OK → REPLAY_OK → PUSH_INTENT → PUSHED → PR_INTENT → PR_OPEN → SONAR_PENDING → READY_FOR_REVIEW`.
+
+Hunter looks for both a pass and a failure on the same test. A runner error alone is not a flake. The Verifier checks that the original failure reproduces on the base commit before crediting the patch. The Reporter computes counts from the ledger; model-written prose is labeled separately.
 
 ## Quick start
 
-Use Node.js 22.18 or newer. TypeScript runs directly in Node without a build step.
+From a Git checkout, use [the Node.js version required by `package.json`](package.json) or newer. Node runs TypeScript directly. No build step is needed.
 
 ```sh
 npm ci
 npm test
-npm run fl -- --help
-node bin/flakeledger.ts --version
+node bin/flakeledger.ts doctor
 ```
 
-Both forms run the `flakeledger` entry point. Use `--help` or `--version` alone. Unknown commands and extra arguments exit with status 2.
-
-## How FlakeLedger uses Future AGI Omega
-
-`run` and `resume` use `@future-agi/omega-core` 1.4.2. Try a bounded shift with the default offline `echo` model:
+**Try Hunter first.** If `doctor` reports a missing Tirion executable, you can still run this block. It needs neither a model account nor GitHub publishing access. Use a fresh run directory each time. The seed and time limits below follow the [recorded pipeline command](dev-log/e2e-pipeline-2026-12-17.md).
 
 ```sh
-node bin/flakeledger.ts run --run-dir runs/omega-demo --minutes 2 --max-seed 4
-node bin/flakeledger.ts report --run-dir runs/omega-demo
+node bin/flakeledger.ts run --run-dir runs/hunt --minutes 50 --max-seed 20 --no-fix
+node bin/flakeledger.ts report --run-dir runs/hunt
+node bin/flakeledger.ts verify-run --run-dir runs/hunt
+node bin/flakeledger.ts redteam --out runs/hunt/redteam.json
 ```
 
-Omega runs the Hunter batch, classification and Markdown writer as code tools. The workflow records Hunter → Fixer → Verifier → Reporter handoffs in `events.jsonl`. Fixer invokes Tirion in a worktree; Verifier guards and replays candidate patches. Publishing draft PRs requires explicit `--publish` on each invocation. Only Reporter runs as a model step. Echo repeats a sentence derived from the verdicts. For generated prose, set `FLAKELEDGER_MODEL` to `groq:<model>` with `GROQ_API_KEY` or `google:<model>` with `GEMINI_API_KEY`. The reporter gets aggregate results, not logs, and has no tools. The report accepts only short plain prose without digits; code computes all counts and verdicts from the ledger.
+Open `runs/hunt/morning-report.md` and compare the verdicts with [the fixture manifest](fixture/MANIFEST.json). `verify-run` audits local evidence, including hash chains, completion events, report counts, timing and redaction. `redteam` tries deliberately bad diffs against the guards; inspect `runs/hunt/redteam.json` for the rule behind each rejection.
 
-Each Omega checkpoint is appended to `events.jsonl` and saved by atomic replacement of `omega-checkpoint.json`. To test recovery, add `--chaos-kill-at omega-checkpoint` to `run` in a fresh directory, then use `node bin/flakeledger.ts resume --run-dir <same-directory>` without the kill flag. The first checkpoint covers input; add `--chaos-kill-after 2` to stop after the Hunter batch instead. Omega skips completed nodes. An interrupted batch can run again, skipping durable attempts. Resuming a finished shift starts another slice with the same ledgers, so you can raise `--max-seed`.
-
-## Running overnight
-
-From the checkout, run `node bin/flakeledger.ts doctor` first. Fix any FAIL (nonzero exit); WARN includes optional GitHub publishing and public SonarQube connectivity. Put Tirion on PATH or set `FLAKELEDGER_TIRION` to its executable. Keep the machine awake and plugged in.
-
-Start **one** supervisor with a fresh run ID and a duration in minutes:
-
-```powershell
-.\scripts\overnight.ps1 -RunId night-01 -Minutes 360
-```
+**Run the Fixer and Verifier.** Sign in to Tirion, put `tirion` on `PATH` or set `FLAKELEDGER_TIRION` to its executable, configure your Git identity and resolve any `doctor` failures. This step uses your Tirion account and can take longer than the Hunter demo.
 
 ```sh
-sh scripts/overnight.sh night-01 360
+node bin/flakeledger.ts run --run-dir runs/repair --minutes 50 --max-seed 20 --no-publish
+node bin/flakeledger.ts report --run-dir runs/repair
+node bin/flakeledger.ts verify-run --run-dir runs/repair
 ```
 
-Both default to a unique ID and six hours. They start `run`, then wait 10 seconds after a nonzero exit and retry `resume` with only the time left before the original deadline. After a clean exit with time remaining, they continue with Hunter-only `resume --no-fix` until that same deadline, including on subsequent retries. Create an empty `runs/night-01/STOP`, `.flakeledger/STOP` or `STOP` in the checkout to drain the current step, record `shift_stopped` and finalize the report. Remove it before resuming. A crash before manifest creation requires a fresh run. Neither script enables publishing.
-
-For direct `run` or `resume`, `--max-tirion-calls N` defaults to 12 per run. Reservations count even across crashes; resume can tighten but not raise the cap. At exhaustion hunting continues. Use `--no-fix` for hunting only. `--heartbeat-sec N` defaults to 300. Heartbeats indicate liveness, not work: the report separates active time (excluding restart gaps) from the longest gap between `attempt_done` events.
-
-Omega has no clock. For a nightly **resume** at 23:00 local time, first initialize `runs/nightly` with `node bin/flakeledger.ts run --run-dir runs/nightly --minutes 1`. On Windows, `.\scripts\schedule-windows.ps1` only prints a `schtasks /Create` command; review it before running in cmd.exe. On Unix, adapt `scripts/schedule-cron.txt` for your checkout and PATH before adding the line to crontab. Use the same commit and run directory; the call budget does not reset nightly. Do not schedule a concurrent supervisor for that directory.
-
-After shutdown, run `node bin/flakeledger.ts verify-run --run-dir runs/night-01`. This read-only audit checks local evidence, including ledger chains, completion events, report recount, manifest and redaction. It prints the manifest span and largest gap between completed attempts or heartbeats, including the shift boundaries. Gaps above 15 minutes fail (override with `--max-gap-min N`). Add `--official` to require at least six hours and `--online` to compare published PR heads with GitHub via `gh`. Offline checks use local receipts, effects and gate results only.
+Inspect `runs/repair/receipts/` for successful replays. To publish instead, use a writable `origin`, authenticated Git and GitHub CLI, and explicitly select `--publish` on each `run` or `resume` that should publish. `verify-run --online` additionally checks PR heads against GitHub.
 
 ## Recovery test
 
-From the repository root, run one of these demos **separately from the six-hour run**:
+Run either command from the checkout, separately from the overnight shift. The scripts use a fresh directory and resume with fixing enabled, so set up Tirion first.
+
+**PowerShell**
 
 ```powershell
 .\scripts\recovery-demo.ps1
 ```
 
+**POSIX shell**
+
 ```sh
 sh scripts/recovery-demo.sh
 ```
 
-Each demo creates a fresh `runs/recovery-<id>` directory, kills the CLI after five durable attempts, then resumes with `--max-seed 4`. The initial kill must terminate abnormally without running the exit handler. Look for `Duplicate runKeys: 0` and `OK` for both hash chains. The directory retains the ledgers and `morning-report.md` for inspection.
+The forced kill is intentional. The script checks that exit handlers did not run, then resumes using the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys`. The [checker](scripts/check-recovery.ts) also matches durable attempts to completion events and reports restart latency.
 
-**Recovery testing only:** `run` and `resume` accept `--chaos-kill-at attempt-appended` (after syncing the attempt, before its work event) or `--chaos-kill-at attempt-done` (after syncing the event). Add `--chaos-kill-after N` to select the Nth new attempt in this invocation (default 1). The count alone selects `attempt-appended`. Omit both flags to finish normally. Use `resume` for an existing run; it restores missing work events without repeating durable attempts. The recovery event records the previous ledger tips, any discarded partial line, unique completed keys and milliseconds from shift startup to dispatching the first unfinished file (`null` if no work starts).
+For a real interruption, use `node bin/flakeledger.ts resume --run-dir runs/repair` on the same commit. Omega restores checkpoints; the append-only ledgers let Hunter skip durable attempts and repair missing completion events. For an unfinished publish intent, the [Publisher](src/publisher.ts) checks the remote branch or PR head before repeating an action. The demo tests attempt recovery, not GitHub recovery.
 
-## Design documents
+## Running overnight
 
-- [Master report](MASTER_REPORT.md) — requirements and design; takes precedence over the plan.
-- [Acceptance checklist](ACCEPTANCE.md) — evidence required for submission.
-- [Plan](PLAN.md) — setup, milestones and schedule.
+Keep the machine plugged in and awake. Run `doctor`, then start **one** supervisor with a fresh ID. Choose the command for your shell:
 
-## Tools used
+```powershell
+.\scripts\overnight.ps1 -RunId night
+```
 
-- Tirion — primary coding agent.
-- Future AGI Omega — shift workflow and reporter runtime.
-- SonarQube Cloud — quality gate (coming).
-- Claude Code — planning documents and build orchestration.
-- OpenAI Codex CLI, OpenCode and Antigravity — code review and research.
+```sh
+sh scripts/overnight.sh night
+```
+
+- **Deadline:** override the duration in minutes with `-Minutes` in PowerShell or a trailing argument in `sh`. Both supervisors retry failures with `resume` using only the time left. After a clean exit they continue Hunter-only until the deadline. Neither enables publishing.
+- **Stop:** create `runs/night/STOP`, `.flakeledger/STOP` or `STOP` at the checkout root. Let the current step drain and the report finish. Remove the file before resuming.
+- **Budget:** direct `run` and `resume` accept `--max-tirion-calls N`. Reservations survive crashes; resume can lower but not raise the cap. Hunting can continue after exhaustion. `--heartbeat-sec N` controls liveness signals, not evidence of completed work. See `node bin/flakeledger.ts --help` for defaults.
+- **Schedule:** initialize `runs/nightly` with `run` first. [Windows](scripts/schedule-windows.ps1) prints a Task Scheduler command for review; on Unix adapt the [cron example](scripts/schedule-cron.txt) to your checkout and `PATH`. Both schedule `resume`, not a fresh budget. Avoid concurrent writers.
+- **Audit:** after shutdown, run `node bin/flakeledger.ts verify-run --run-dir runs/night --official` to enforce the unattended duration and gap checks. Keep the original artifacts intact.
+
+## Safety and anti-cheat
+
+- [Guards](src/guards.ts) reject disabled, exclusive or commented-out tests, drops in test or assertion counts, swallowed assertions, retries, timeout increases beyond policy, analysis suppressions and Node preload hooks.
+- The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
+- Draft PRs start **UNVERIFIED**. Only a passing SonarQube gate for the candidate can make it `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; missing evidence is never a pass. **No auto-merge. A human reviews and merges.**
+- Run artifacts scrub recognized secrets and home paths. The [Tirion environment allowlist](src/omega/tirion.ts) passes executable lookup, system, temporary, home, app-data, locale and timezone variables plus `TIRION_*`, excluding names ending in `_TOKEN`, `_KEY`, `_PAT` or `_SECRET`. GitHub publishing credentials are not forwarded to Tirion through that environment.
+
+## Sponsor tools
+
+- **Tirion** was the primary coding agent. It wrote the code and tests ([build session IDs](dev-log/), [example session](dev-log/T08.json)). At runtime it proposes patches as the Fixer. See [actual candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches).
+- **Future AGI Omega** runs the [workflow](src/omega/shift-workflow.ts), checkpoints and role handoffs. Its `CommandSubagentRunner` launches headless Tirion.
+- **SonarQube Cloud** is the quality gate. [Secretless CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`.
+
+## Other AI tools used
+
+- **Claude Code** — planning documents and build orchestration.
+- **OpenAI Codex CLI** — code review.
+- **OpenCode** with a free non-OpenAI, non-Anthropic model — code review.
+- **Antigravity (`agy`)** — API research.
+
+## Known limits
+
+- The [sample receipt's `notVerified`](dev-log/e2e-pipeline-2026-12-17.md#example-receipt-order-flake) lists “SonarQube Cloud gate” and “Tests outside the replay set”. Replay samples the bundled fixture; it cannot prove correctness or rule out another failure.
+- A Git worktree is **not an OS sandbox**. Tirion and replayed code run with local user permissions. Environment filtering does not prevent filesystem access. Use a trusted checkout and review artifacts before sharing.
+- The worker's lifetime is not tied to the parent's. A hard kill can leave a worker running; check for surviving processes before restarting. Omega's upstream Windows support is partial. A crash before manifest creation requires a fresh run.
+- Hash chains help detect edits, not prove authorship. An offline audit cannot confirm remote PR state.
 
 ## License
 

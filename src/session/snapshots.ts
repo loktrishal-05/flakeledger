@@ -37,7 +37,8 @@ function runner(cwd: string, dir: string, index: string): Git {
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk));
     child.stderr.resume();
-    child.stdin.on('error', () => failure('input failed'));
+    // git may exit before reading stdin (EPIPE); a real failure still shows in the exit code.
+    child.stdin.on('error', () => undefined);
     child.on('error', () => failure('could not start'));
     child.on('close', code => {
       clearTimeout(timer);

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 // Only terminal test events belong on stdout, never fixture logs or diagnostics.
 interface ReporterEvent {
   type: string;
@@ -5,7 +7,8 @@ interface ReporterEvent {
     name: string;
     skip?: boolean | string;
     todo?: boolean | string;
-    details: { error?: Error & { failureType?: string } };
+    file?: string;
+    details: { type?: string; error?: Error & { failureType?: string } };
   };
 }
 
@@ -19,10 +22,13 @@ export default async function* reporter(events: AsyncIterable<ReporterEvent>) {
     if (skipped && !fileMode) continue;
     const suiteFailure = fileMode && error?.failureType === 'subtestsFailed';
     if (suiteFailure) continue; // The individual failures were reported separately.
-    const harnessError = skipped || (type === 'test:fail' && error?.failureType !== 'testCodeFailure');
+    // Node synthesizes a path-named result for an empty file or a failed worker.
+    const fileResult = fileMode && (!data.file || resolve(data.name) === resolve(data.file));
+    const harnessError = skipped || fileResult || (type === 'test:fail' && error?.failureType !== 'testCodeFailure');
     yield JSON.stringify({
       name: data.name,
-      outcome: type === 'test:pass' ? 'pass' : 'fail',
+      outcome: harnessError ? 'error' : type.slice(5),
+      testLevel: !fileResult && data.details.type !== 'suite',
       message: error?.message ?? '',
       harnessError,
     }) + '\n';

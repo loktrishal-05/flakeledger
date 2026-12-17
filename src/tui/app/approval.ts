@@ -1,3 +1,4 @@
+import type { Answer, Question } from '../../agent/tools/types.ts';
 import type { EventPayload } from '../../agent/events.ts';
 import type { ApprovalRequest } from '../../agent/session.ts';
 import { isRecord } from '../../config/schema.ts';
@@ -23,7 +24,32 @@ export class Approvals {
   #offset = 0;
   #last = 0;
   #shown?: string;
-  get pending() { return this.#queue.size > 0; }
+  #questions: { q: Question; resolve: (value: Answer) => void; picks: Set<number>; text: string }[] = [];
+  get questioning() { return this.#questions.length > 0; }
+  get pending() { return this.questioning || this.#queue.size > 0; }
+
+  question(q: Question) {
+    return new Promise<Answer>(resolve => this.#questions.push({ q, resolve, text: '', picks: new Set() }));
+  }
+
+  #respond(event: InputEvent) {
+    const current = this.#questions[0]!;
+    const { q, picks, text } = current;
+    if (event.type === 'paste') current.text += event.text;
+    if (event.type !== 'key') return;
+    if (event.name === 'escape' || event.name === 'enter') {
+      const values = Array.from(picks, i => q.options![i]!);
+      const selected = q.multiple && values.length ? values : values[0];
+      this.#questions.shift()?.resolve(event.name === 'escape' ? undefined : text || selected);
+    } else if (event.name === 'backspace') current.text = [...text].slice(0, -1).join('');
+    else if (event.text) {
+      const index = Number(event.text) - 1;
+      if (!text && q.options?.[index]) {
+        if (!q.multiple) picks.clear();
+        if (!picks.delete(index)) picks.add(index);
+      } else current.text += event.text;
+    }
+  }
 
   ask(req: ApprovalRequest) {
     const answer = this.#queue.get(req.callId)?.answer ?? Promise.withResolvers<Choice>();
@@ -40,9 +66,13 @@ export class Approvals {
     }
   }
 
-  cancel() { for (const id of this.#queue.keys()) this.resolve(id, 'deny'); }
+  cancel() {
+    for (const item of this.#questions.splice(0)) item.resolve(undefined);
+    for (const id of this.#queue.keys()) this.resolve(id, 'deny');
+  }
 
   handle(event: InputEvent) {
+    if (this.questioning) return this.#respond(event);
     const first = this.#queue.keys().next().value;
     if (first === undefined || event.type !== 'key') return;
     if (event.name === 'down') this.#offset = Math.min(this.#offset + 1, this.#last);
@@ -54,10 +84,20 @@ export class Approvals {
   draw(buf: ScreenBuffer, r: Rect, ctx: AppContext) {
     this.#shown = undefined;
     const first = this.#queue.values().next().value;
-    if (!first || !r.height || !r.width) return 0;
-    const { tool, target, input } = first.req;
+    if (!r.height || !r.width) return 0;
     const style = ctx.palette.style('blocked', { bold: true });
     const rows = (text: string): Line[] => wrap(text, r.width, { hard: true }).map(text => [{ text, style }]);
+    const current = this.#questions[0];
+    if (current) {
+      const { q, picks, text } = current;
+      const options = q.options?.map((item, i) => `[${i + 1}] ${picks.has(i) ? '* ' : ''}${item}`) ?? [];
+      const lines = [q.question, ...options, 'Type or pick by number | Enter submit | Esc skip', '> ' + text]
+        .flatMap(rows).slice(-r.height);
+      drawText(buf, { ...r, y: r.y + r.height - lines.length, height: lines.length }, lines);
+      return lines.length;
+    }
+    if (!first) return 0;
+    const { tool, target, input } = first.req;
     const body = rows(`Approve ${tool}: ${JSON.stringify(target)}`);
     const diff = preview(input);
     if (diff) body.push(...highlight(diff, 'diff', ctx.palette).slice(0, 6));

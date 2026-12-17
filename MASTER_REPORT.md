@@ -741,7 +741,8 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | T11 | doctor, verify-run, STOP file, Tirion call budget, heartbeat, overnight supervisor + scheduling | done (160/160 tests; real doctor PASS; verify-run catches tampering at the exact seq) | #11 | dev-log/T11.json, T11-fix.json; Codex review: 10 findings, 9 fixed (official 6h check, gap threshold, publication matching, timestamp validation, full redaction scan) |
 | T12 | Final README with real results, tool disclosure, known limits | done (README leads with measured results; every number cites dev-log/ or runs/) | #12 | dev-log/T12.json, runs/redteam.json |
 | T13 | Overnight supervisor --publish / --max-seed passthrough | done (160/160 tests) | #13 | dev-log/T13.json |
-| T14a | Fixer hardening from official-run evidence | done (162/162 tests) | (this PR) | dev-log/T14a.json; trigger: the official run on 9ad94ea recorded a no_change attempt as terminal ERROR |
+| T14a | Fixer hardening from official-run evidence | done (162/162 tests) | #14 | dev-log/T14a.json; trigger: the official run on 9ad94ea recorded a no_change attempt as terminal ERROR |
+| T14 | Target-repo mode (--repo, flakeledger.json, examples/demo-shop) | done (175/175 tests; real demo-shop hunt: 5/5 verdicts match flakeledger.json) | (this PR) | dev-log/T14.json, T14-fix.json; Codex2 review: 7 findings, 7 fixed; OpenCode review returned no findings (the model stopped early) |
 | RUN6H | Official 6-hour unattended run (R06), publishing on | queued | | |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.

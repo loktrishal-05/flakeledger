@@ -1,6 +1,6 @@
 import type { VerifyEmit } from '../verify.ts';
 
-export type ToolKind = 'read' | 'edit' | 'execute' | 'other';
+export type ToolKind = 'read' | 'edit' | 'execute' | 'other' | 'mcp';
 export type FileChange = {
   path: string; kind: 'added' | 'modified' | 'deleted'; additions: number; deletions: number;
 };
@@ -18,6 +18,7 @@ export type JsonSchema = {
 };
 export type Tool<I = any> = {
   name: string; description: string; kind: ToolKind; parameters: JsonSchema;
+  readOnlyHint?: boolean;
   validate(input: unknown): { ok: true; value: I } | { ok: false; error: string };
   target(input: I): string;
   targets?(input: I): string[];

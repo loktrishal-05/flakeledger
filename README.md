@@ -61,6 +61,28 @@ node bin/flakeledger.ts verify-run --run-dir runs/repair
 
 Inspect `runs/repair/receipts/` for successful replays. To publish instead, use a writable `origin`, authenticated Git and GitHub CLI, and explicitly select `--publish` on each `run` or `resume` that should publish. `verify-run --online` additionally checks PR heads against GitHub.
 
+## Use it on your project
+
+In a trusted Git checkout, commit `flakeledger.json` alongside your Node project. Install its dependencies first. Each test ID is a repo-relative file (`.test.ts`, `.test.js` or `.test.mjs`); one failed test fails that file's attempt. For example:
+
+```json
+{
+  "tests": ["test/cart.test.ts"],
+  "allowedEdit": "test-and-imports"
+}
+```
+
+From FlakeLedger, with the checkout at `../shop`:
+
+```sh
+npm run fl -- run --repo ../shop --run-dir runs/shop --minutes 5 --max-seed 20 --no-fix
+npm run fl -- resume --repo ../shop --run-dir runs/shop --minutes 15
+npm run fl -- report --repo ../shop --run-dir runs/shop
+npm run fl -- verify-run --repo ../shop --run-dir runs/shop
+```
+
+Hunter supplies `FLAKE_SEED`; tests that ignore it simply repeat. Optionally add `expected` mapping every file to `intermittent`, `consistently_failing` or `not_reproduced`, and `sonarProjectKey` for gate checks. Without a key the gate stays unknown. Fixes use HEAD and may edit only the test and its direct local static imports, subject to guards. Ignore `.flakeledger/` in the target. Only `--publish` enables draft PRs against its origin. Try the [demo shop](examples/demo-shop/) as a separate checkout.
+
 ## Recovery test
 
 Run either command from the checkout, separately from the overnight shift. The scripts use a fresh directory and resume with fixing enabled, so set up Tirion first.

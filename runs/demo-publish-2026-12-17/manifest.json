@@ -1,0 +1,47 @@
+{
+  "runId": "demo-publish-2026-12-17",
+  "startUtc": "2026-12-17T05:46:58.861Z",
+  "startIst": "2026-12-17T11:16:58.861+05:30",
+  "commit": "611c9aa2f8e581ee7ea8943a927b5ebd1463d4fd",
+  "dirty": false,
+  "origin": "https://github.com/loktrishal-05/flakeledger-demo-shop.git",
+  "originFingerprint": "ed388ae784b2239408b951e5535f0ef3cec80567b4ba42827ff2e0462452e8af",
+  "expectedVerdicts": [
+    {
+      "testId": "test/catalog.test.js",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "test/cart.test.js",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "test/delivery.test.js",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "test/discount.test.js",
+      "expectedVerdict": "consistently_failing"
+    },
+    {
+      "testId": "test/total.test.js",
+      "expectedVerdict": "not_reproduced"
+    }
+  ],
+  "target": true,
+  "sonarProjectKey": "loktrishal-05_flakeledger-demo-shop",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 75,
+    "maxSeed": 20,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 10000
+  },
+  "configHash": "c9ea770df7699046a48f35db28af2a8f6bccbb5c5fe9849880ed4a85c77a0b4d",
+  "endedAtUtc": "2026-12-17T06:26:58.198Z",
+  "endedAtIst": "2026-12-17T11:56:58.198+05:30"
+}

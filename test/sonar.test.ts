@@ -50,6 +50,7 @@ test('only an unambiguous completed SonarCloud check for the candidate can pass'
     return JSON.stringify({ check_runs: checks });
   });
   assert.equal(await run(check), 'pass');
+  assert.equal(await run({ ...check, app: { slug: 'sonarqubecloud' } }), 'pass');
   assert.deepEqual(command, ['api', `repos/{owner}/{repo}/commits/${headSha}/check-runs`]);
   assert.equal(await run({ ...check, conclusion: 'failure' }), 'fail');
   for (const change of [{ name: 'CI' }, { head_sha: 'stale' }, { status: 'queued' },
@@ -61,9 +62,43 @@ test('only an unambiguous completed SonarCloud check for the candidate can pass'
   assert.equal(await prCheckConclusion(headSha, async () => 'bad'), 'unknown');
 });
 
+function listing(qualityGateStatus: string, sha = headSha) {
+  return Response.json({ pullRequests: [
+    { key: '9', commit: { sha: headSha }, status: { qualityGateStatus: 'OK' } },
+    { key: '8', commit: { sha }, status: { qualityGateStatus } },
+  ] });
+}
+
+test('head-bound PR list takes priority and fetches conditions only on failure', async () => {
+  for (const status of ['OK', 'ERROR']) {
+    const calls: string[] = [];
+    const result = await pollGate({ ...poll, projectKey: 'shop & co', fetch: async url => {
+      calls.push(new URL(String(url)).pathname + new URL(String(url)).search);
+      if (calls.length === 1) return listing(status);
+      return Response.json({ projectStatus: { status: 'ERROR', conditions: [
+        { status: 'ERROR', metricKey: 'coverage', actualValue: '60', comparator: 'LT', errorThreshold: '80' },
+      ] } });
+    } });
+    assert.equal(calls[0], '/api/project_pull_requests/list?project=shop+%26+co');
+    assert.equal(calls.length, status === 'OK' ? 1 : 2);
+    assert.equal(result.gate, status === 'OK' ? 'pass' : 'fail');
+    assert.deepEqual(result.reasons, status === 'OK' ? [] : ['coverage: 60 (failed LT 80)']);
+  }
+});
+
+test('stale PR and unbound status require a trusted check on this head', async () => {
+  for (const slug of ['other', 'sonarqubecloud']) {
+    const result = await pollGate({ ...poll, timeoutMs: 50, initialDelayMs: 1000,
+      fetch: async url => String(url).includes('/project_pull_requests/') ? listing('OK', 'old') : response('OK'),
+      gh: async () => JSON.stringify({ check_runs: [{ ...check, app: { slug } }] }) });
+    assert.equal(result.gate, slug === 'other' ? 'unknown' : 'pass');
+  }
+});
+
 test('poll retries unbound OK and stale status, then accepts exact revision', async () => {
   let attempts = 0;
-  const result = await pollGate({ ...poll, gh: async () => '{}', fetch: async () => {
+  const result = await pollGate({ ...poll, gh: async () => '{}', fetch: async url => {
+    if (String(url).includes('/project_pull_requests/')) return Response.json({ pullRequests: [] });
     attempts++;
     if (attempts === 1) return response('OK');
     return attempts === 2 ? response('ERROR', 'old') : response('OK', headSha);
@@ -84,7 +119,7 @@ test('deadline and cancellation leave no implicit success, even for a hanging de
 
 test('SHA check is a fallback, not an override for explicit failure', async () => {
   assert.equal((await pollGate({ ...poll, fetch: async () => response('NONE') })).gate, 'pass');
-  const failure = await pollGate({ ...poll, fetch: async () => response('ERROR') });
+  const failure = await pollGate({ ...poll, fetch: async () => response('ERROR', headSha) });
   assert.equal(failure.gate, 'fail');
   assert.deepEqual(failure.reasons, ['SonarCloud Code Analysis failed']);
 });

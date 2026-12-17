@@ -30,8 +30,9 @@ for (const key of [undefined, 'demo_shop']) test(`demo checkout: hunt, replay an
   const polls: (string | null)[] = [];
   const report = await runShift({ repoDir, runDir, allowDirty: Boolean(key), minutes: 3, maxSeed: 2, maxTirionCalls: 1, publish: true,
     sonarFetch: async url => {
-      polls.push(new URL(String(url)).searchParams.get('projectKey'));
-      return Response.json({ projectStatus: { status: 'OK', revision: readFileSync(remote, 'utf8') } });
+      polls.push(new URL(String(url)).searchParams.get('project'));
+      return Response.json({ pullRequests: [{ key: '1', commit: { sha: readFileSync(remote, 'utf8') },
+        status: { qualityGateStatus: 'OK' } }] });
     },
     async gitRemote(...args) {
       if (args[0] === 'ls-remote') return refLine;
@@ -58,6 +59,8 @@ for (const key of [undefined, 'demo_shop']) test(`demo checkout: hunt, replay an
   const calls = JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8'));
   const create = calls.find((args: string[]) => args[1] === 'create');
   assert.ok(create);
+  assert.match(create[create.indexOf('--head') + 1], /^fix\/catalog-[a-f0-9]{12}$/);
+  assert.equal(create[create.indexOf('--title') + 1], 'Fix flaky test: test/catalog.test.js');
   const body = create[create.indexOf('--body') + 1];
   if (key) assert.match(body, /awaiting SonarQube/);
   else {

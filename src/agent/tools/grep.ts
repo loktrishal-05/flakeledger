@@ -1,0 +1,57 @@
+import fs from 'node:fs/promises';
+import { basename } from 'node:path';
+import { inputs, positive, text } from './input.ts';
+import type { Tool, ToolContext, ToolResult } from './types.ts';
+import { globToMatcher, isBinary, output, regularFile, scopedFiles } from './util.ts';
+
+type Input = { pattern: string; path?: string; include?: string; ignoreCase?: boolean; maxResults?: number };
+
+async function fileLines(file: string, ctx: ToolContext) {
+  const entry = await regularFile(ctx.cwd, file);
+  if (!entry || entry.info.size > 2 * 1024 * 1024) return [];
+  const buffer = await fs.readFile(entry.abs, { signal: ctx.signal });
+  if (isBinary(buffer)) return [];
+  return buffer.toString('utf8').split(/\r?\n/);
+}
+
+async function search(regex: RegExp, { include, path, maxResults = 200 }: Input, ctx: ToolContext): Promise<ToolResult> {
+  const matcher = include && globToMatcher(include);
+  const hits: string[] = [];
+  const files = new Set<string>();
+  let bytes = 0;
+  let truncated = false;
+  scan: for (const { file, local } of await scopedFiles(ctx, path)) {
+    ctx.signal.throwIfAborted();
+    if (matcher && !matcher.test(local) && !matcher.test(basename(local))) continue;
+    const lines = await fileLines(file, ctx);
+    if (lines.at(-1) === '') lines.pop();
+    for (const [index, line] of lines.entries()) {
+      if (!regex.test(line)) continue;
+      if (hits.length >= maxResults || bytes >= 50_000) {
+        truncated = true;
+        break scan;
+      }
+      const hit = `${file}:${index + 1}: ${line}`;
+      hits.push(hit);
+      bytes += Buffer.byteLength(hit) + 1;
+      files.add(file);
+    }
+  }
+  return { ...output(hits.join('\n'), truncated), meta: { matches: hits.length, files: files.size } };
+}
+
+export const grep: Tool<Input> = {
+  name: 'grep', kind: 'read', description: 'Search text files by regular expression with an optional include glob.',
+  ...inputs<Input>({ pattern: text, path: text, include: text, ignoreCase: { type: 'boolean' }, maxResults: positive(200) }, ['pattern']),
+  target: input => input.path ?? '.',
+  title: input => `Grep ${input.pattern}`,
+  async execute(input, ctx) {
+    let regex: RegExp;
+    try {
+      regex = new RegExp(input.pattern, input.ignoreCase ? 'i' : '');
+    } catch {
+      return { ok: false, output: 'Error: Invalid regular expression' };
+    }
+    return search(regex, input, ctx);
+  },
+};

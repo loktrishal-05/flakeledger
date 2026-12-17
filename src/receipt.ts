@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { win32 } from 'node:path';
 import { safePath } from './safe-path.ts';
 import type { FixTask } from './fixer.ts';
 import { appendLine, recoverLedger, type LedgerRecord } from './ledger.ts';
@@ -7,11 +8,25 @@ import { writeRunJson } from './run-data.ts';
 import type { pollGate } from './sonar.ts';
 import type { Verified } from './verifier.ts';
 
-export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified, sonarProjectKey?: string) {
+function taskSlug(task: FixTask) {
+  const source = task.hypothesis === 'unknown' ? win32.basename(task.file).split('.')[0] : task.hypothesis;
+  return source?.toLowerCase().match(/[a-z0-9]+/g)?.join('-').slice(0, 40).replace(/-$/, '') || 'test';
+}
+
+function recordedTaskId(runDir: string, runId: string, testId: string) {
+  const rows = recoverLedger(safePath(runDir, 'receipts.jsonl')).records;
+  const row = rows.findLast(r => r.runId === runId && (r.test as { id?: string } | undefined)?.id === testId);
+  if (!row) return;
+  if (typeof row.taskId !== 'string') throw new Error('Invalid recorded task id');
+  return row.taskId;
+}
+
+export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified, sonarProjectKey?: string, runDir?: string) {
   const { candidateSha, evidence, change } = result;
   const { failingSeeds, passingSeeds, freshSeeds, p, missProbability } = evidence;
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-  const taskId = `${task.hypothesis}-${hash(JSON.stringify([runId, task.testId])).slice(0, 12)}`;
+  const recorded = runDir ? recordedTaskId(runDir, runId, task.testId) : undefined;
+  const taskId = recorded ?? `${taskSlug(task)}-${hash(JSON.stringify([runId, task.testId])).slice(0, 12)}`;
   return {
     receiptId: hash(JSON.stringify([runId, taskId, candidateSha, failingSeeds, freshSeeds])), taskId, runId,
     roles: ['hunter', 'fixer', 'verifier', 'reporter'],

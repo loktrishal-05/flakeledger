@@ -99,7 +99,7 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const { runDir, fixer: { repoDir }, event } = batch;
   const { runId, commit } = readManifest(runDir);
   const task = repairTask(String(fix.testId), commit, batch.fixer.inventory);
-  const receipt = buildReceipt(runId, task, fix, result, batch.fixer.inventory?.sonarProjectKey);
+  const receipt = buildReceipt(runId, task, fix, result, batch.fixer.inventory?.sonarProjectKey, runDir);
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
     candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
   if (batch.publisher.suspended) return;

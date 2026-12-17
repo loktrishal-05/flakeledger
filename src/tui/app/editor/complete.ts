@@ -1,3 +1,4 @@
+import { builtins, type Command } from "../../../agent/commands.ts";
 import { graphemes, type TextBuffer } from "./buffer.ts";
 
 export type Trigger = { kind: "file" | "command" | "agent"; query: string; start: number };
@@ -37,6 +38,14 @@ export function substringMatch(query: string, items: string[]): Match[] {
     // A match at the start of a path segment or word (src/add.ts for "ad") beats one inside a word (README).
     const boundary = start === 0 || /[\\/._\-\s]/u.test(parts[start - 1]!);
     return [{ item, score: (boundary ? 1000 : 0) - start, positions: needle.map((_, i) => start + i) }];
+  });
+}
+
+export function slashCompleter(commands: Command[]) {
+  const items = builtins.map(name => ({ name, description: "Built-in" }));
+  return new Completer({
+    files: () => [], agents: () => [],
+    commands: () => [...items, ...commands.filter(cmd => !cmd.warning)],
   });
 }
 

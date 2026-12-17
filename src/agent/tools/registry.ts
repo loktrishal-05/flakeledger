@@ -1,4 +1,9 @@
 import { scrub } from '../../ledger.ts';
+import { applyPatch } from './apply-patch.ts';
+import { bash } from './bash.ts';
+import { edit } from './edit.ts';
+import { todo } from './todo.ts';
+import { write } from './write.ts';
 import { glob } from './glob.ts';
 import { grep } from './grep.ts';
 import { list } from './list.ts';
@@ -7,6 +12,10 @@ import type { Tool, ToolContext, ToolResult } from './types.ts';
 
 export function readOnlyTools(): Tool[] {
   return [read, list, glob, grep];
+}
+
+export function allTools(): Tool[] {
+  return [...readOnlyTools(), write, edit, applyPatch, bash, todo];
 }
 
 export class ToolRegistry {

@@ -56,8 +56,8 @@ test('all config sections and variants validate without transforming values', ()
     },
     permissions: ['allow', 'ask', 'deny'].map(action => ({ tool: 'read', action, pattern: '*' } as const)) as FlakeConfig['permissions'],
     mode: 'auto', theme: 'custom', motion: 'full', keybinds: { send: 'enter' }, instructions: ['note'],
-    mcp: { local: { type: 'stdio', command: 'demo', args: ['arg'], env: { LANG: 'C' }, enabled: true },
-      remote: { type: 'http', url: 'endpoint', headers: {}, enabled: false } },
+    mcp: { local: { type: 'local', command: ['demo', 'arg'], env: { LANG: 'C' }, enabled: true },
+      remote: { type: 'remote', url: 'https://example.test/mcp', headers: {}, enabled: false } },
     tui: { sidebar: 'hide', scrollSpeed: 2, plain: true }, compaction: { auto: false, reserveTokens: 30 },
   };
   assert.deepEqual(validateConfig(input, 'test'), { config: input, errors: [] });
@@ -73,8 +73,8 @@ test('invalid types, variants, unknown and missing fields give precise paths and
     [{ providers: { p: { type: 'tirion', models: { m: { reasoning: 1, maxOutput: Infinity } } } } },
       ['providers.p.models.m.reasoning', 'providers.p.models.m.maxOutput']],
     [{ permissions: {} }, ['permissions']], [{ permissions: [{ action: 'skip' }] }, ['permissions.0.tool', 'permissions.0.action']],
-    [{ mcp: { a: null, b: {}, c: { type: 'stdio', args: [1] }, d: { type: 'http', command: 'x' } } },
-      ['mcp.a', 'mcp.b.type', 'mcp.c.command', 'mcp.c.args.0', 'mcp.d.url', 'mcp.d.command']],
+    [{ mcp: { a: null, b: {}, c: { type: 'local', command: ['demo', 1] }, d: { type: 'remote', command: 'x' } } },
+      ['mcp.a', 'mcp.b.type', 'mcp.c.command.1', 'mcp.d.url', 'mcp.d.command']],
     [{ tui: { sidebar: 'left', plain: 0 }, compaction: { reserveTokens: 'one' } }, ['tui.sidebar', 'tui.plain', 'compaction.reserveTokens']],
   ];
   for (const [value, paths] of cases) {

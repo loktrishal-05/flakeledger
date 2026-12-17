@@ -75,13 +75,13 @@ function capture(ctx: ToolContext) {
       emit(value.slice(0, end));
     };
   }
-  return { stream, result() {
-    const capped = capOutput(scrub(data, secrets));
+  return { stream, result(stdoutOnly: boolean) {
+    const capped = capOutput(scrub(data, secrets), stdoutOnly ? { maxLines: Infinity } : {});
     return { text: capped.text, truncated: clipped || capped.truncated };
   } };
 }
 
-function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext): Promise<ToolResult> {
+function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext, stdoutOnly = false): Promise<ToolResult> {
   ctx.signal.throwIfAborted();
   const start = performance.now();
   const { file, args, ...options } = shell(command);
@@ -101,7 +101,8 @@ function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext): Promise<
     const abort = () => stop(false);
     const timer = setTimeout(() => stop(true), timeoutMs);
     ctx.signal.addEventListener('abort', abort, { once: true });
-    for (const pipe of [child.stdout, child.stderr]) {
+    if (stdoutOnly) child.stderr.resume();
+    for (const pipe of stdoutOnly ? [child.stdout] : [child.stdout, child.stderr]) {
       const receive = output.stream();
       pipe.setEncoding('utf8').on('data', receive).once('end', () => receive());
     }
@@ -110,14 +111,21 @@ function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext): Promise<
       clearTimeout(timer);
       ctx.signal.removeEventListener('abort', abort);
       const exitCode = timedOut || aborted ? -1 : code ?? -1;
-      const capped = output.result();
+      const capped = output.result(stdoutOnly);
       let status = `exit code ${exitCode}`;
       if (timedOut) status += ` (timed out after ${timeoutMs / 1000}s)`;
       if (aborted) status += ' (aborted)';
-      resolve({ ok: exitCode === 0, output: `${capped.text}\n${status}`, truncated: capped.truncated,
+      resolve({ ok: exitCode === 0, output: stdoutOnly ? capped.text : `${capped.text}\n${status}`, truncated: capped.truncated,
         meta: { exitCode, timedOut, durationMs: performance.now() - start } });
     });
   });
+}
+
+export async function commandOutput(command: string, cwd: string) {
+  const result = await run({ command, timeoutMs: 10000 }, {
+    cwd, signal: new AbortController().signal, sessionId: '', readFiles: new Set(),
+  }, true);
+  return result.ok ? result.output : `[command failed: exit ${result.meta?.exitCode}]`;
 }
 
 export const bash: Tool<Input> = {

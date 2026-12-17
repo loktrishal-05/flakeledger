@@ -80,7 +80,8 @@ function timeline(runDir: string) {
       ...(last.receiptId ? [`  - Receipt: ${last.receiptId}${last.url ? `; draft: ${last.url}` : ''}`] : []),
       ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
   });
-  const approvals = events.filter(e => e.action === 'publication_finished' && e.url).map(e =>
+  const drafts = events.filter(e => e.action === 'publication_finished' && e.url);
+  const approvals = [...new Map(drafts.map(e => [e.url, e])).values()].map(e =>
     `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
   return { window, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }

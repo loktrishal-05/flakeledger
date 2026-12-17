@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { resolveExecutable } from '../src/exec-path.ts';
 import { appendLine, effectKey, loadLines, verifyChain } from '../src/ledger.ts';
-import { publish } from '../src/publisher.ts';
+import { HeadMismatch, publish } from '../src/publisher.ts';
+import { reviewDraft } from '../src/omega/verify-batch.ts';
+import { safePath } from '../src/safe-path.ts';
 import { buildReceipt } from '../src/receipt.ts';
 import { verify } from '../src/verifier.ts';
 import { runShift } from '../src/shift.ts';
@@ -178,6 +180,48 @@ test('default is local only: chained receipt, honest uncertainty and one-line re
   assert.match(markdown, /UNVERIFIED: awaiting SonarQube/);
   assert.ok(markdown.includes(`git revert ${row.change.candidateSha}`));
 });
+
+for (const status of ['OK', 'ERROR']) {
+  test(`draft gate ${status}: persist the decision once, reconcile edits and reject changed heads`, async t => {
+    const { runDir, receipt } = await prepare(t);
+    process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+    t.after(() => { delete process.env.FLAKELEDGER_GH; });
+    await publish({ runDir, repoDir: runDir, receipt });
+    const pr = safePath(runDir, 'pr.json');
+    const url = 'draft/1';
+    const headRefOid = receipt.change.candidateSha;
+    writeFileSync(pr, JSON.stringify([{ number: 1, url, headRefOid }]));
+    let calls = 0;
+    let budget = 0;
+    const batch = { runDir, event() {}, fixer: { repoDir: runDir, signal: new AbortController().signal,
+      remainingMs: () => budget, onReady() {} }, publisher: { suspended: false, sonarFetch: async () => {
+        calls++;
+        return Response.json({ projectStatus: { status, conditions: [
+          { status: 'ERROR', metricKey: 'new_coverage', comparator: 'LT', actualValue: '65', errorThreshold: '80' },
+        ] } });
+      } } };
+    const review = () => reviewDraft(batch, receipt, url);
+    assert.equal(await review(), undefined);
+    assert.equal(ledger(runDir, 'receipts').length, 1);
+    budget = 5000;
+    const decision = await review();
+    assert.equal(decision?.state, status === 'OK' ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW');
+    assert.equal((await review())?.state, decision?.state);
+    assert.equal(calls, 1);
+    const rows = ledger(runDir, 'receipts');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[1]?.status, decision?.state);
+    const [{ body }] = JSON.parse(readFileSync(pr, 'utf8'));
+    assert.equal(body, readFileSync(safePath(runDir, `receipts/${receipt.taskId}.md`), 'utf8'));
+    assert.match(body, /SonarQube gate.*pullRequest=1/);
+    if (status === 'OK') assert.match(body, /^## VERIFIED/);
+    else assert.match(body, /new_coverage: 65 \(failed LT 80\)/);
+    const commands: string[][] = JSON.parse(readFileSync(safePath(runDir, 'calls.json'), 'utf8'));
+    assert.equal(commands.filter(args => args[1] === 'edit').length, 1);
+    writeFileSync(pr, JSON.stringify([{ number: 1, url, headRefOid: 'different' }]));
+    await assert.rejects(review, HeadMismatch);
+  });
+}
 
 function runPublisher(runDir: string, ...args: string[]) {
   return spawnSync(resolveExecutable(process.execPath), [join(import.meta.dirname, 'fakes', 'publish.ts'), ...args],

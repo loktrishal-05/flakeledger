@@ -4,8 +4,9 @@ import type { chaosHook } from '../chaos.ts';
 import { classify } from '../classify.ts';
 import { git } from '../fixer.ts';
 import { scrub, type LedgerRecord } from '../ledger.ts';
-import { HeadMismatch, publish, type PublicationOptions } from '../publisher.ts';
-import { buildReceipt } from '../receipt.ts';
+import { HeadMismatch, publish, publicationCommands, type PublicationOptions } from '../publisher.ts';
+import { buildReceipt, savedGate, writeReceipt, type Receipt } from '../receipt.ts';
+import { pollGate } from '../sonar.ts';
 import { readAttempts, readLedger, readManifest } from '../run-data.ts';
 import { verify, type Verified } from '../verifier.ts';
 import { verifierTarget } from './crew.ts';
@@ -61,6 +62,28 @@ function finish(batch: Batch, history: LedgerRecord[], fix: LedgerRecord, result
   return retry;
 }
 
+export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
+  const { runDir, fixer, publisher } = batch;
+  const { gh } = publicationCommands(fixer.repoDir, fixer.signal);
+  const headSha = receipt.change.candidateSha;
+  async function view() {
+    const pr = JSON.parse(await gh('pr', 'view', url, '--json', 'number,headRefOid,body'));
+    if (pr.headRefOid !== headSha || !Number.isSafeInteger(pr.number) || pr.number < 1) {
+      throw new HeadMismatch('No matching PR head');
+    }
+    return pr;
+  }
+  const draft = await view();
+  const result = savedGate(runDir, receipt) ?? await pollGate({ headSha, pullRequest: draft.number, repoDir: fixer.repoDir,
+    fetch: publisher.sonarFetch, signal: fixer.signal, timeoutMs: Math.min(60_000, fixer.remainingMs()) });
+  if (result.gate === 'unknown') return;
+  const current = await view();
+  const body = writeReceipt(runDir, receipt, result);
+  if (current.body !== body) await gh('pr', 'edit', String(current.number), '--body', body);
+  return { ...result, state: result.gate === 'pass' ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW',
+    verification: result.gate === 'pass' ? 'VERIFIED' : 'UNVERIFIED' };
+}
+
 async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const { runDir, fixer: { repoDir }, event } = batch;
   const { runId, commit } = readManifest(runDir);
@@ -75,7 +98,13 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
       return;
     }
     const url = await publish({ runDir, repoDir, receipt, ...batch.publisher, chaos: batch.chaos });
-    event('publication_finished', { ...fields, state: url ? 'SONAR_PENDING' : 'NEEDS_REVIEW', url });
+    if (!url) {
+      event('publication_finished', { ...fields, state: 'NEEDS_REVIEW' });
+      return;
+    }
+    event('publication_finished', { ...fields, state: 'SONAR_PENDING', url });
+    const review = await reviewDraft(batch, receipt, url);
+    if (review) event('publication_finished', { ...fields, url, ...review });
   } catch (error) {
     if (error instanceof HeadMismatch) {
       event('publication_finished', { ...fields, state: 'NEEDS_REVIEW', reason: error.message });
@@ -98,12 +127,12 @@ function covers({ candidateSha, evidence }: Verified, failingSeeds: number[]) {
 
 function publicationDone(history: LedgerRecord[], testId: string, candidateSha: string, publisher: Publisher) {
   return publisher.suspended || history.some(e => e.action === 'publication_finished' && e.testId === testId &&
-    e.candidateSha === candidateSha && (!publisher.publish || e.url || e.reason));
+    e.candidateSha === candidateSha && (!publisher.publish || (e.state !== 'SONAR_PENDING' && (e.url || e.reason))));
 }
 
 export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationOptions & { publisher?: Publisher }) {
-  const { runDir, event, fixer, publish, gitRemote } = input;
-  const batch = { ...input, publisher: input.publisher ?? { publish, gitRemote, suspended: false } };
+  const { runDir, event, fixer, publish, gitRemote, sonarFetch } = input;
+  const batch = { ...input, publisher: input.publisher ?? { publish, gitRemote, sonarFetch, suspended: false } };
   const rows = [...new Map(readAttempts(runDir).map(row => [row.runKey, row])).values()];
   const maxSeed = rows.reduce((max, row) => Math.max(max, row.seed), 0);
   const verdicts: string[] = [];

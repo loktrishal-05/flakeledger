@@ -134,9 +134,12 @@ function scripts(text: string | undefined) {
 function timeouts(text: string) {
   const constants = new Map<string, number>();
   // Do not treat a line break before an operator as the end of a numeric initializer.
-  const declarations = /\bconst\s+([\w$]+)\s*(?::\s*number\s*)?=\s*(?=\S)([^;\n]+)(?=;|$|\n(?!\s*[+*/%.?&|^<>=-]))/g;
-  for (const [, name, value] of text.matchAll(declarations)) {
-    constants.set(name!, constants.has(name!) ? NaN : numericLiteral(value!.trim()));
+  const declarations = /\bconst\s+([\w$]+)\s*(?::\s*number\s*)?=\s*(?=\S)([^;\n]+)/g;
+  for (const match of text.matchAll(declarations)) {
+    const [, name, value] = match;
+    const end = match.index + match[0].length;
+    const continued = text[end] === '\n' && /^\s*[+*/%.?&|^<>=-]/.test(text.slice(end));
+    constants.set(name!, continued || constants.has(name!) ? Number.NaN : numericLiteral(value!.trim()));
   }
   const options = text.matchAll(/[{,]\s*(timeout(?:Ms)?)\s*(?::([^,}]+)|(?=[,}]))/g);
   return Array.from(options, match => {
@@ -146,7 +149,7 @@ function timeouts(text: string) {
 }
 
 function numericLiteral(value: string) {
-  if (!/^\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d+)?$/i.test(value) || /_(?!\d)/.test(value)) return NaN;
+  if (!/^\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d+)?$/i.test(value) || /_(?!\d)/.test(value)) return Number.NaN;
   return Number(value.replaceAll('_', ''));
 }
 
@@ -216,11 +219,18 @@ function assertionCount(body: string) {
 
 const forbidden: [string, RegExp, string][] = [
   ['skip', /\.\s*(?:skip|todo)\b|\b(?:test|it|describe)\s*(?:\.\s*only\b|\[\s*['"`](?:skip|todo|only)['"`]\s*\])/i, 'Disabled or exclusive test'],
-  ['commented-test', /(?:\/\/|\/\*)[^\n]*\b(?:test|it)\s*\(/, 'Commented test'],
+  ['commented-test', /^\/[/*][^\n]*\b(?:test|it)\s*\(/m, 'Commented test'],
   ['retry', /\bretr(?:y|ies)["']?\s*[:=(]|--(?:test-)?retr(?:y|ies)\b|\b(?:rerun\w*|runTests?)\s*\(|\b(?:npm test|node --test)\b/i, 'Retry or test rerun'],
   ['suppression', /NOSONAR|eslint-disable|@ts-(?:ignore|expect-error)/, 'Analysis suppression'],
   ['preload', /--(?:require|import)\b|\bNODE_OPTIONS\b/, 'Node preload hook'],
 ];
+
+function comments(text: string) {
+  return text.split('\n').map(line => {
+    const start = line.search(/\/[/*]/);
+    return start < 0 ? line : line.slice(start);
+  }).join('\n');
+}
 
 // A changed line may still contain an unchanged command or option.
 function newTokenLine(pattern: RegExp, before: string, after: string) {
@@ -258,11 +268,12 @@ export function checkPatch({ diff, baseFiles, candidateFiles, policy = {} }: Pat
     const removed = edit.removed.join('\n');
     const added = edit.added.join('\n');
     for (const [rule, pattern, detail] of forbidden) {
-      const line = newTokenLine(pattern, removed, added);
+      const scan = rule === 'commented-test' ? comments : (text: string) => text;
+      const line = newTokenLine(pattern, scan(removed), scan(added));
       if (line !== undefined) reject(rule, file, detail, edit.lines[line - 1]);
       else if (candidate !== undefined) {
         // A new option can span both changed and unchanged lines.
-        const fullLine = newTokenLine(pattern, base ?? '', candidate);
+        const fullLine = newTokenLine(pattern, scan(base ?? ''), scan(candidate));
         if (fullLine !== undefined) reject(rule, file, detail, fullLine);
       }
     }

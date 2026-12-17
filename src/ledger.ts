@@ -41,7 +41,7 @@ function compareKeys(a: string, b: string) {
   return a < b ? -1 : 1;
 }
 
-function canonicalJson(record: object) {
+export function canonicalJson(record: object) {
   return JSON.stringify(record, (_, value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
     return Object.fromEntries(Object.keys(value).sort(compareKeys).map(key => [key, value[key]]));

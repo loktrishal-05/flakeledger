@@ -1,0 +1,14 @@
+# Default gitleaks rules plus one narrow allowlist.
+# FlakeLedger run ledgers under runs/ hold SHA-256 digests in fields such as runKey, effectKey,
+# hash, prevHash and diffHash. The generic-api-key rule flags these because of the "Key" names.
+# A finding is skipped only when BOTH hold: the value is exactly 64 lowercase hex characters
+# AND the file is under runs/.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 digests in FlakeLedger run ledgers (not credentials)"
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^[a-f0-9]{64}$''']
+paths = ['''^runs/''']

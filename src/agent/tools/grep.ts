@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { basename } from 'node:path';
-import { inputs, positive, text } from './input.ts';
+import { inputs, optionalText, positive, text } from './input.ts';
 import type { Tool, ToolContext, ToolResult } from './types.ts';
 import { globToMatcher, isBinary, output, regularFile, scopedFiles } from './util.ts';
 
@@ -43,7 +43,7 @@ async function search(regex: RegExp, { include, path, maxResults = 200 }: Input,
 
 export const grep: Tool<Input> = {
   name: 'grep', kind: 'read', description: 'Search text files by regular expression with an optional include glob.',
-  ...inputs<Input>({ pattern: text, path: text, include: text, ignoreCase: { type: 'boolean' }, maxResults: positive(200) }, ['pattern']),
+  ...inputs<Input>({ pattern: text, path: optionalText, include: optionalText, ignoreCase: { type: 'boolean' }, maxResults: positive(200) }, ['pattern']),
   target: input => input.path ?? '.',
   title: input => `Grep ${input.pattern}`,
   async execute(input, ctx) {

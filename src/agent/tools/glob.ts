@@ -1,4 +1,4 @@
-import { inputs, text } from './input.ts';
+import { inputs, optionalText, text } from './input.ts';
 import type { Tool } from './types.ts';
 import { globToMatcher, output, regularFile, scopedFiles } from './util.ts';
 
@@ -6,7 +6,7 @@ type Input = { pattern: string; path?: string };
 
 export const glob: Tool<Input> = {
   name: 'glob', kind: 'read', description: 'Find files by glob relative to a directory, newest first.',
-  ...inputs<Input>({ pattern: text, path: text }, ['pattern']),
+  ...inputs<Input>({ pattern: text, path: optionalText }, ['pattern']),
   target: input => input.path ?? '.',
   title: input => `Glob ${input.pattern}`,
   async execute({ pattern, path }, ctx) {

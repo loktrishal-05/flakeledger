@@ -204,3 +204,15 @@ test('glob and grep say so explicitly when nothing matches', async t => {
   assert.equal(grep.output, 'No matches found');
   assert.deepEqual(grep.meta?.matches, 0);
 });
+
+test('optional string inputs given as empty or null are treated as not given', async t => {
+  const { run, write } = project(t);
+  write('src/a.ts', 'export const a = 1;\n');
+  const list = await run('list', { path: '', depth: 1 });
+  assert.equal(list.ok, true);
+  assert.match(list.output, /src\//);
+  const grep = await run('grep', { pattern: 'export', path: null, include: '' });
+  assert.equal(grep.ok, true);
+  assert.match(grep.output, /src\/a\.ts:1/);
+  assert.equal((await run('glob', { pattern: '' })).ok, false);
+});

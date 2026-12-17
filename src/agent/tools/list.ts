@@ -1,4 +1,4 @@
-import { inputs, positive, text } from './input.ts';
+import { inputs, optionalText, positive } from './input.ts';
 import type { Tool } from './types.ts';
 import { output, scopedFiles } from './util.ts';
 
@@ -32,7 +32,7 @@ function render(tree: Tree, lines: string[], indent = ''): boolean {
 
 export const list: Tool<Input> = {
   name: 'list', kind: 'read', description: 'List the project tree under a directory, directories first.',
-  ...inputs<Input>({ path: text, depth: positive(2) }),
+  ...inputs<Input>({ path: optionalText, depth: positive(2) }),
   target: input => input.path ?? '.',
   title: input => `List ${input.path ?? '.'}`,
   async execute({ path, depth = 2 }, ctx) {

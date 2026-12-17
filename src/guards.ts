@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { code, moduleRequests, tokens } from './imports.ts';
 
 export interface GuardPolicy {
   maxTimeoutMs?: number;
@@ -24,7 +25,7 @@ type Reject = (rule: string, file: string, detail: string, line?: number) => voi
 
 export function protectedPath(file: string) {
   return /(?:^|\/)(?:\.github|node_modules|runs|ledger)(?:\/|$)/i.test(file)
-    || /(?:^|\/)(?:src\/guards\.ts|flakeledger\.json|fixture\/manifest\.json|sonar-project\.properties|\.sonarcloud\.properties|\.npmrc|npm-shrinkwrap\.json|[^/]*\.lockb?|[^/]*-lock\.(?:json|yaml|yml))$/i.test(file)
+    || /(?:^|\/)(?:src\/(?:guards|imports)\.ts|flakeledger\.json|fixture\/manifest\.json|sonar-project\.properties|\.sonarcloud\.properties|\.npmrc|npm-shrinkwrap\.json|[^/]*\.lockb?|[^/]*-lock\.(?:json|yaml|yml))$/i.test(file)
     || /(?:^|\/)(?:\.?(?:mocha|jest|ava|tap|nyc)rc|(?:jest|vitest|mocha|playwright|cypress|karma|ava|node[-.]test|test(?:-runner)?)\.config|\.tap|\.node-test)(?:\.[^/]*)?$/i.test(file);
 }
 
@@ -101,36 +102,17 @@ function parseDiff(diff: string, reject: Reject) {
   return { files, changed };
 }
 
-// Keep separators so stripping comments cannot join unrelated identifiers.
-function code(text: string) {
-  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, (token: string, offset: number) => {
-    const lines = token.replace(/[^\n]/g, ' ');
-    if (token.startsWith('/')) return lines;
-    // Preserve quoted option keys; other strings must not disappear from expressions.
-    const key = token.slice(1, -1);
-    if (/^(?:timeout|timeoutMs|skip|todo)$/.test(key) && /^\s*:/.test(text.slice(offset + token.length))) return ` ${key} `;
-    return '#' + lines.slice(1);
-  });
-}
-
 export function testInventory(source: string) {
   const text = code(source);
   const names = new Set(['assert']);
-  // Locate imports in masked code, then inspect the original module specifier.
-  for (const match of text.matchAll(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^{}]*)\}\s*from\s*#/g)) {
-    const specifier = source.slice(match.index + match[0].length - 1);
-    if (!/^(['"])node:assert(?:\/strict)?\1/.test(specifier)) continue;
-    for (const binding of match[1]!.split(',')) {
-      const local = binding.trim().split(/\s+as\s+/).at(-1);
-      if (local) names.add(local);
-    }
+  const parts = tokens(source, text);
+  for (const { specifier, bindings } of moduleRequests(parts)) {
+    if (specifier !== 'node:assert' && specifier !== 'node:assert/strict') continue;
+    for (const local of bindings) names.add(local);
   }
   const counts = inventory(text);
-  for (const call of text.matchAll(/(?<![\w$])([\w$]+)\s*\(/g)) {
-    if (!names.has(call[1]!)) continue;
-    let index = call.index - 1;
-    while (index >= 0 && /\s/.test(text[index]!)) index--;
-    if (text[index] !== '.') counts.assertions++;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i - 1] !== '.' && parts[i + 1] === '(' && names.has(parts[i]!)) counts.assertions++;
   }
   return counts;
 }

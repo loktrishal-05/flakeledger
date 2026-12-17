@@ -1,0 +1,121 @@
+import { execFile } from 'node:child_process';
+import { lstatSync, realpathSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { resolveExecutable } from '../../exec-path.ts';
+import type { ToolContext, ToolResult } from './types.ts';
+
+export { globToMatcher } from './matcher.ts';
+
+function checkInside(root: string, file: string) {
+  const rel = path.relative(root, file);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new RangeError('Path outside project');
+  }
+}
+
+export function resolveInside(cwd: string, p: string): string {
+  if (!p.trim() || p.includes('\0')) throw new RangeError('Invalid path');
+  const file = path.resolve(cwd, p);
+  checkInside(cwd, file);
+  let ancestor = file;
+  while (!lstatSync(ancestor, { throwIfNoEntry: false })) {
+    if (ancestor === path.dirname(ancestor)) throw new RangeError('Missing root');
+    ancestor = path.dirname(ancestor);
+  }
+  // lstat finds dangling links too: realpath must fail rather than trust their parent.
+  const resolved = path.resolve(realpathSync(ancestor), path.relative(ancestor, file));
+  checkInside(realpathSync(cwd), resolved);
+  return resolved;
+}
+
+export function relativeLabel(cwd: string, abs: string) {
+  return path.relative(cwd, abs).split(path.sep).join('/') || '.';
+}
+
+export function capOutput(text: string, { maxBytes = 50_000, maxLines = 2_000 } = {}) {
+  const lines = text.split('\n');
+  const bytes = Buffer.from(lines.slice(0, maxLines).join('\n'));
+  if (lines.length <= maxLines && bytes.length <= maxBytes) return { text, truncated: false };
+  let end = Math.min(bytes.length, maxBytes);
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+  const prefix = bytes.toString('utf8', 0, end);
+  const complete = end === bytes.length ? maxLines : prefix.split('\n').length - 1;
+  return { text: `${prefix}\n[truncated: ${lines.length - complete} more lines]`, truncated: true };
+}
+
+export function output(text: string, truncated = false): ToolResult {
+  const capped = capOutput(text);
+  return { ok: true, output: capped.text, truncated: truncated || capped.truncated };
+}
+
+export function isBinary(buffer: Buffer) {
+  return buffer.subarray(0, 8192).includes(0);
+}
+
+const excluded = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.venv']);
+const fileLimit = 50_000;
+
+async function walk(cwd: string, signal: AbortSignal) {
+  const files: string[] = [];
+  const pending = [cwd];
+  while (pending.length && files.length < fileLimit) {
+    signal.throwIfAborted();
+    const dir = pending.pop()!;
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (excluded.has(entry.name)) continue;
+      const child = path.join(dir, entry.name);
+      if (entry.isDirectory()) pending.push(child);
+      if (entry.isFile()) files.push(relativeLabel(cwd, child));
+      if (files.length >= fileLimit) break;
+    }
+  }
+  return files;
+}
+
+async function projectFiles(cwd: string, signal: AbortSignal) {
+  let git: string;
+  try {
+    git = resolveExecutable('git');
+  } catch {
+    return walk(cwd, signal);
+  }
+  const run = promisify(execFile);
+  try {
+    const { stdout } = await run(git, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+      { cwd, signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: { ...process.env, LC_ALL: 'C' } });
+    return stdout.split('\0').filter(Boolean);
+  } catch (error) {
+    signal.throwIfAborted();
+    // Never expose ignored files by silently walking after an index or permission error.
+    const stderr = (error as { stderr?: string }).stderr;
+    if (!stderr?.includes('not a git repository') && !stderr?.includes('must be run in a work tree')) throw error;
+    return walk(cwd, signal);
+  }
+}
+
+export async function listProjectFiles(cwd: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const files = await projectFiles(cwd, signal);
+  return [...new Set(files)].sort((a, b) => a.localeCompare(b)).slice(0, fileLimit);
+}
+
+export async function scopedFiles(ctx: ToolContext, scope = '.') {
+  const base = relativeLabel(realpathSync(ctx.cwd), resolveInside(ctx.cwd, scope));
+  const files = await listProjectFiles(ctx.cwd, ctx.signal);
+  const prefix = base === '.' ? '' : `${base}/`;
+  return files.filter(file => file === base || file.startsWith(prefix))
+    .map(file => ({ file, local: file === base ? path.basename(file) : file.slice(prefix.length) }));
+}
+
+// Git's index may contain links, submodules and files no longer on disk.
+export async function regularFile(cwd: string, file: string) {
+  try {
+    const abs = resolveInside(cwd, file);
+    const info = await stat(abs);
+    if (info.isFile()) return { abs, info };
+  } catch {
+    return undefined;
+  }
+}

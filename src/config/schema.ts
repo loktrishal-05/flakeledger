@@ -17,9 +17,10 @@ type Provider = {
   headers?: Strings;
   models?: Record<string, Model>;
 };
-type Server =
-  | { type: 'stdio'; command: string; args?: string[]; env?: Strings; enabled?: boolean }
-  | { type: 'http'; url: string; headers?: Strings; enabled?: boolean };
+export type McpServer = { enabled?: boolean; timeoutMs?: number } & (
+  | { type: 'local'; command: string[]; env?: Strings; cwd?: string }
+  | { type: 'remote'; url: string; headers?: Strings }
+);
 
 export type FlakeConfig = {
   $schema?: string;
@@ -34,7 +35,7 @@ export type FlakeConfig = {
   keybinds?: Strings;
   command?: Record<string, { template: string; description?: string; agent?: string; model?: string }>;
   instructions?: string[];
-  mcp?: Record<string, Server>;
+  mcp?: Record<string, McpServer>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
   compaction?: { auto?: boolean; threshold?: number; reserveTokens?: number };
 };
@@ -65,10 +66,13 @@ function list(check: Check): Check {
   };
 }
 
-function dictionary(check: Check): Check {
+function dictionary(check: Check, validKey?: (key: string) => boolean): Check {
   return (value, path, report) => {
     if (!isRecord(value)) return report(path, 'expected object');
-    for (const [key, item] of Object.entries(value)) check(item, `${path}.${key}`, report);
+    for (const [key, item] of Object.entries(value)) {
+      if (validKey && !validKey(key)) report(path, 'invalid MCP server name');
+      else check(item, `${path}.${key}`, report);
+    }
   };
 }
 
@@ -101,13 +105,29 @@ const providers = dictionary((value, path, report) => {
     report(`${path}.type`, 'required');
   }
 });
-const stdio = shape({ type: text, command: text, args: list(text), env: strings, enabled: bool }, 'command');
-const http = shape({ type: text, url: text, headers: strings, enabled: bool }, 'url');
+const serverOptions = {
+  type: text, enabled: bool,
+  timeoutMs: scalar('integer from 1 to 300000', v => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 300_000),
+};
+const command: Check = (value, path, report) => {
+  if (!Array.isArray(value) || typeof value[0] !== 'string' || !value[0].trim()) {
+    return report(path, 'expected non-empty command array');
+  }
+  list(scalar('string without NUL', v => typeof v === 'string' && !v.includes('\0')))(value, path, report);
+};
+const url = scalar('HTTPS URL or localhost HTTP URL', value => {
+  const parsed = typeof value === 'string' ? URL.parse(value) : null;
+  return !!parsed && !parsed.username && !parsed.password && !parsed.hash &&
+    (parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)));
+});
+const local = shape({ ...serverOptions, command, cwd: text, env: strings }, 'command');
+const remote = shape({ ...serverOptions, url, headers: strings }, 'url');
 const server: Check = (value, path, report) => {
   if (!isRecord(value)) return report(path, 'expected object');
-  if (value.type === 'stdio') stdio(value, path, report);
-  else if (value.type === 'http') http(value, path, report);
-  else report(`${path}.type`, 'expected stdio | http');
+  if (value.type === 'local') local(value, path, report);
+  else if (value.type === 'remote') remote(value, path, report);
+  else report(`${path}.type`, 'expected local | remote');
 };
 
 const root = shape({
@@ -118,7 +138,7 @@ const root = shape({
   permissions: list(shape({ tool: text, pattern: text, action: choice('allow', 'ask', 'deny') }, 'tool', 'action')),
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
   command: dictionary(shape({ template: text, description: text, agent: text, model: text }, 'template')),
-  keybinds: strings, instructions: list(text), mcp: dictionary(server),
+  keybinds: strings, instructions: list(text), mcp: dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
 } satisfies Record<keyof FlakeConfig, Check>);

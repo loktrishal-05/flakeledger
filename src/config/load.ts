@@ -55,15 +55,16 @@ function priorFields(old: unknown, value: Record<string, unknown>, path: string,
   sources: Map<string, string>) {
   if (!isRecord(old)) return {};
   if (prefix !== 'mcp.' || old.type === value.type) return old;
-  // A transport switch keeps only the common enabled setting.
+  // A transport switch keeps shared settings and drops transport-specific fields.
+  const common = new Set(['enabled', 'timeoutMs']);
   for (const field of Object.keys(old)) {
     const child = `${path}.${field}`;
     const item = old[field];
     if (isRecord(item)) {
       for (const key of Object.keys(item)) sources.delete(`${child}.${key}`);
-    } else if (field !== 'enabled') sources.delete(child);
+    } else if (!common.has(field)) sources.delete(child);
   }
-  return Object.hasOwn(old, 'enabled') ? { enabled: old.enabled } : {};
+  return Object.fromEntries(Object.entries(old).filter(([field]) => common.has(field)));
 }
 
 // Use own properties even for user-defined map entries named __proto__ or constructor.

@@ -49,9 +49,9 @@ test('ordered layers merge objects, replace arrays and concatenate rules and ins
   write(global, { theme: 'global', providers: { p: { type: 'scripted', baseUrl: 'base' } },
     permissions: [rule('ask')], instructions: ['global'], compaction: { reserveTokens: 5 } });
   write(root, { theme: 'parent', instructions: ['root'], permissions: [rule('deny')],
-    mcp: { x: { type: 'stdio', command: 'demo', args: ['old'], env: { LANG: 'C' }, enabled: true } } });
+    mcp: { x: { type: 'local', command: ['demo', 'old'], env: { LANG: 'C' }, enabled: true } } });
   write(cwd, { theme: 'child', instructions: ['cwd'], providers: { p: { type: 'scripted', models: { m: { reasoning: true } } } },
-    mcp: { x: { type: 'stdio', command: 'demo', args: ['new'] } } });
+    mcp: { x: { type: 'local', command: ['demo', 'new'] } } });
   const { config, files, errors, sources } = loadConfig(options);
   assert.deepEqual(errors, []);
   assert.deepEqual(files, ['~/global/config.json', '~/repo/.flakeledger/config.json', '.flakeledger/config.json']);
@@ -60,13 +60,13 @@ test('ordered layers merge objects, replace arrays and concatenate rules and ins
   assert.deepEqual(config.permissions, [rule('ask'), rule('deny')]);
   assert.deepEqual(config.compaction, { auto: true, reserveTokens: 5 });
   assert.deepEqual(config.providers?.p, { type: 'scripted', baseUrl: 'base', models: { m: { reasoning: true } } });
-  assert.deepEqual(config.mcp?.x, { type: 'stdio', command: 'demo', args: ['new'], env: { LANG: 'C' }, enabled: true });
+  assert.deepEqual(config.mcp?.x, { type: 'local', command: ['demo', 'new'], env: { LANG: 'C' }, enabled: true });
   assert.equal(sources.get('providers.p.baseUrl'), 'global:~/global/config.json');
   assert.equal(sources.get('mcp.x.env.LANG'), 'project:~/repo/.flakeledger/config.json');
   assert.equal(sources.get('providers.p.models.m.reasoning'), 'project:.flakeledger/config.json');
-  write(cwd, { mcp: { x: { type: 'http', url: 'endpoint' } } });
+  write(cwd, { mcp: { x: { type: 'remote', url: 'https://example.test/mcp' } } });
   const switched = loadConfig(options);
-  assert.deepEqual(switched.config.mcp?.x, { type: 'http', url: 'endpoint', enabled: true });
+  assert.deepEqual(switched.config.mcp?.x, { type: 'remote', url: 'https://example.test/mcp', enabled: true });
   assert.equal(switched.sources.has('mcp.x.env.LANG'), false);
 });
 

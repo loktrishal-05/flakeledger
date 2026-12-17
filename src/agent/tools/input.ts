@@ -8,11 +8,17 @@ export const positive = (value?: number) => ({ type: 'integer', minimum: 1, defa
 export const optionalText = { type: 'string' };
 export const content = { type: 'string', minLength: 0 };
 export const nonemptyContent = { type: 'string', minLength: 1 };
-type Field = typeof text | typeof optionalText | (ReturnType<typeof positive> & { maximum?: number }) | { type: 'boolean' };
+type Integer = ReturnType<typeof positive> & { maximum?: number };
+type Field = typeof text | typeof optionalText | Integer | { type: 'boolean' }
+  | { type: 'string'; enum: readonly string[] }
+  | { type: 'array'; items: Integer; minItems?: number; maxItems: number };
 
-function valid(field: Field, value: unknown) {
+function valid(field: Field, value: unknown): boolean {
   const { type } = field;
   if (field === optionalText) return typeof value === 'string' && !value.includes('\0');
+  if ('enum' in field) return typeof value === 'string' && field.enum.includes(value);
+  if ('items' in field) return Array.isArray(value) && value.length >= (field.minItems ?? 0)
+    && value.length <= field.maxItems && Array.from(value).every(item => valid(field.items, item));
   if ('minimum' in field) return typeof value === 'number' && Number.isSafeInteger(value)
     && value >= field.minimum && value <= (field.maximum ?? Number.MAX_SAFE_INTEGER);
   if ('minLength' in field && field !== text) return typeof value === 'string' && value.length >= field.minLength;

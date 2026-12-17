@@ -23,9 +23,9 @@ export function BUILTIN_RULES(mode: Mode, readOnlyHint = false): Rule[] {
     { tool: 'kind:read', action: 'allow' },
     { tool: 'kind:edit', action: mode === 'plan' ? 'deny' : mode === 'build' ? 'ask' : 'allow' },
     { tool: 'kind:execute', action: mode === 'auto' ? 'allow' : 'ask' },
+    { tool: 'kind:fetch', action: mode === 'plan' ? 'deny' : mode === 'auto' ? 'allow' : 'ask' },
     { tool: 'kind:other', action: 'allow' },
     { tool: 'kind:mcp', action: mode === 'auto' || mode === 'plan' && readOnlyHint ? 'allow' : mode === 'build' ? 'ask' : 'deny' },
-    ...(mode === 'plan' ? [{ tool: 'webfetch', action: 'ask' as const }] : []),
   ];
 }
 
@@ -133,10 +133,22 @@ export function evaluate({
     }
   }
 
+  if (kind === 'fetch' && mode === 'plan') {
+    const rule = strictest(configRules, tool, target, kind);
+    if (rule?.action !== 'allow' || !configRules.some(r => r.pattern && r.action === 'allow'
+      && matches(r, tool, target, kind))) {
+      return { action: 'deny', reason: 'plan mode requires an allowed host' };
+    }
+    return { action: 'allow', rule, reason: 'host allowed by config' };
+  }
+
+  const defaults = BUILTIN_RULES(mode, readOnlyHint).slice(dangerousRules.length);
+  // Older sessions classified webfetch as "other".
+  if (mode === 'plan' && kind === 'other' && tool === 'webfetch') defaults.push({ tool, action: 'ask' });
   const layers = [
     { rules: sessionGrants, label: 'session grant' },
     { rules: configRules, label: 'config rule' },
-    { rules: BUILTIN_RULES(mode, readOnlyHint).slice(dangerousRules.length), label: `${mode} mode` },
+    { rules: defaults, label: `${mode} mode` },
   ];
   for (const { rules, label } of layers) {
     const rule = strictest(rules, tool, target, kind);
@@ -175,6 +187,7 @@ export class GrantStore {
 }
 
 export function suggestPattern(tool: string, target: string): string {
+  if (tool === 'webfetch') return target;
   if (tool === 'bash') return `${commandText(target).split(' ', 1)[0]} *`;
   return `${posix.dirname(pathText(target)).replace(/\/$/, '')}/**`;
 }

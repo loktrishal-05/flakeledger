@@ -33,6 +33,7 @@ const help = `Usage: flakeledger [--help | --version]
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
   commands [--json]
   models [--remote] [--json]
+  mcp list [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
 --fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
@@ -98,6 +99,10 @@ async function execute(command: string, args: string[]) {
     if (command === 'stats') {
       const { statsCommand } = await import('./session/stats.ts');
       return await statsCommand(args, cwd);
+    }
+    if (command === 'mcp') {
+      const { mcpCommand } = await import('./ext/mcp.ts');
+      return await mcpCommand(cwd, args);
     }
     if (command === 'sessions') {
       const { sessionsCommand } = await import('./session/cli.ts');
@@ -247,6 +252,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'config':
     case 'commands':
     case 'models':
+    case 'mcp':
     case 'doctor':
     case 'verify-run':
     case 'report':

@@ -3,6 +3,7 @@ import { commandOutput } from '../../agent/tools/bash.ts';
 import { TextBuffer } from './editor/buffer.ts';
 import { slashCompleter } from './editor/complete.ts';
 import type { AgentEvent } from '../../agent/events.ts';
+import type { McpStatus } from '../../agent/mcp.ts';
 import type { Mode } from '../../agent/permissions.ts';
 import type { ApprovalRequest } from '../../agent/session.ts';
 import { isRecord } from '../../config/schema.ts';
@@ -38,9 +39,10 @@ export type SessionOptions = {
   onSessions?(): unknown;
   onCompact?(): unknown;
   onVerify?(): unknown;
+  getMcpStatus?(): McpStatus[] | undefined;
 };
 
-const commands = '/help  /clear  /mode plan|build|auto  /model <ref>  /theme <id>  /sessions  /new  /compact  /verify  /exit';
+const commands = '/help  /clear  /mode plan|build|auto  /model <ref>  /theme <id>  /sessions  /new  /compact  /verify  /mcp  /exit';
 export function showDialog(ctx: AppContext, title: string, text: string) {
   ctx.openDialog({
     draw(buf, r) {
@@ -174,6 +176,11 @@ export class SessionView implements View {
       case 'sessions': if (hooks.onSessions) return hooks.onSessions(); break;
       case 'compact': if (hooks.onCompact) return hooks.onCompact(); break;
       case 'verify': if (hooks.onVerify) return hooks.onVerify(); break;
+      case 'mcp': {
+        const servers = hooks.getMcpStatus?.();
+        const lines = servers?.map(s => `${s.name}  ${s.error ?? s.status}  ${s.tools} tools`);
+        return showDialog(ctx, 'MCP servers', lines?.join('\n') || (servers ? 'Connecting…' : 'none configured'));
+      }
     }
     const custom = hooks.commands?.find(cmd => cmd.name === name && !cmd.warning);
     if (custom) return this.#custom(custom, prompt.slice(name.length + 1).trimStart(), ctx);
@@ -265,7 +272,8 @@ export class SessionView implements View {
     });
     const sidebar = !this.#hidden && r.width >= 120 ? 36 : 0;
     const body = { ...r, width: r.width - sidebar, height: editorY - r.y };
-    if (sidebar) drawSidebar(buf, { ...body, x: r.x + body.width, width: sidebar }, ctx, t, this.#chain);
+    if (sidebar) drawSidebar(buf, { ...body, x: r.x + body.width, width: sidebar }, ctx, t, this.#chain,
+      this.#options.getMcpStatus);
     this.#cursor = null;
     if (editorY < statusY) {
       const width = Math.max(0, body.width - 3);

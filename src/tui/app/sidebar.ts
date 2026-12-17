@@ -1,4 +1,5 @@
 import type { Rect, ScreenBuffer } from '../term/buffer.ts';
+import type { McpStatus } from '../../agent/mcp.ts';
 import { drawProgress } from '../ui/progress.ts';
 import { drawText, type Line } from '../ui/text.ts';
 import { money } from './status.ts';
@@ -14,7 +15,8 @@ export function changeLine(ctx: AppContext, path: string, change: { additions: n
   ];
 }
 
-export function drawSidebar(buf: ScreenBuffer, r: Rect, ctx: AppContext, t: Transcript, chain?: Chain) {
+export function drawSidebar(buf: ScreenBuffer, r: Rect, ctx: AppContext, t: Transcript, chain?: Chain,
+  getMcpStatus?: () => McpStatus[] | undefined) {
   const { palette, symbols } = ctx;
   buf.fill(r, ' ', { bg: palette.style('surface').fg });
   const lines: Line[] = [];
@@ -42,7 +44,13 @@ export function drawSidebar(buf: ScreenBuffer, r: Rect, ctx: AppContext, t: Tran
     if (chain) row(chain.ok ? `chain verified ${symbols.verified}` : 'chain invalid');
   }
   label('MCP servers');
-  row('none configured');
+  const servers = getMcpStatus?.();
+  if (!servers?.length) row(servers ? 'Connecting…' : 'none configured');
+  for (const server of servers ?? []) {
+    if (server.status === 'disabled') row(`○ ${server.name}  disabled`);
+    else if (server.status === 'failed') lines.push([{ text: `× ${server.name}`, style: palette.style('failure') }]);
+    else lines.push([{ text: `● ${server.name}  ${server.tools} tools`, style: palette.style('pass') }]);
+  }
   drawText(buf, { ...r, x: r.x + 2, width: r.width - 3 }, lines, { ellipsis: true });
   if (meter >= 0 && meter < r.height) drawProgress(buf, r.x + 2, r.y + meter, 15, t.context, t.window,
     { style: palette.style('running'), emptyStyle: { bg: palette.style('rule').fg } });

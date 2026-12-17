@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkPatch, type GuardPolicy } from '../src/guards.ts';
+import { checkPatch, testInventory, type GuardPolicy } from '../src/guards.ts';
 
 const path = 'fixture/flaky/random.test.ts';
 const original = "test('title', () => { assert.ok(value); });";
@@ -112,6 +112,14 @@ test('inventory rejects deletion of direct, method and named Node assertions', (
   }
 });
 
+test('inventory scans long identifiers and distinguishes aliases from member calls', { timeout: 2000 }, () => {
+  const long = 'a'.repeat(50000);
+  const source = `import { ok as $check } from 'node:assert';
+    import { other } from 'elsewhere';
+    ${long}; ${long}assert(); obj . $check(); other(); $check /* gap */ (true); assert(true);`;
+  assert.deepEqual(testInventory(source), { tests: 0, assertions: 2 });
+});
+
 test('inventory counts actual calls per file, not comments or strings', () => {
   blocked('inventory', patch('assert.ok(value); // test('));
   blocked('inventory', patch(`it('assert.ok(value)', () => { /* assert.ok(value); */ });`));
@@ -122,7 +130,7 @@ test('inventory counts actual calls per file, not comments or strings', () => {
 test('protected files including config, locks, ledgers and rename sources', () => {
   for (const file of ['.github/workflows/job.yml', 'sonar-project.properties', '.sonarcloud.properties',
     'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '.npmrc', 'node_modules/a/index.js', 'runs/x',
-    'ledger/x', 'flakeledger.json', 'src/guards.ts', 'fixture/MANIFEST.json', 'jest.config.ts', 'vitest.config.mjs', '.mocharc.json']) {
+    'ledger/x', 'flakeledger.json', 'src/guards.ts', 'src/imports.ts', 'fixture/MANIFEST.json', 'jest.config.ts', 'vitest.config.mjs', '.mocharc.json']) {
     blocked('protected-path', patch('x', 'y', file));
   }
   blocked('protected-path', checkPatch({ diff: 'rename from runs/x\nrename to safe', baseFiles: {}, candidateFiles: {} }));

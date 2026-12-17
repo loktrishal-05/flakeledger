@@ -1,0 +1,21 @@
+export type ToolKind = 'read' | 'edit' | 'execute' | 'other';
+export type FileChange = {
+  path: string; kind: 'added' | 'modified' | 'deleted'; additions: number; deletions: number;
+};
+export type ToolContext = {
+  cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string) => void;
+  readFiles: Set<string>; env?: NodeJS.ProcessEnv;
+};
+export type ToolResult = {
+  ok: boolean; output: string; truncated?: boolean; meta?: Record<string, unknown>; changes?: FileChange[];
+};
+export type JsonSchema = {
+  type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties?: false;
+};
+export type Tool<I = any> = {
+  name: string; description: string; kind: ToolKind; parameters: JsonSchema;
+  validate(input: unknown): { ok: true; value: I } | { ok: false; error: string };
+  target(input: I): string;
+  title(input: I): string;
+  execute(input: I, ctx: ToolContext): Promise<ToolResult>;
+};

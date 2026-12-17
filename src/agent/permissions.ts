@@ -1,0 +1,185 @@
+import { posix } from 'node:path';
+
+export type Action = 'allow' | 'ask' | 'deny';
+export type Rule = { tool: string; pattern?: string; action: Action; source?: string };
+export type Mode = 'plan' | 'build' | 'auto';
+export type Decision = { action: Action; rule?: Rule; reason: string };
+
+type Kind = 'read' | 'edit' | 'execute' | 'other';
+
+const dangerousRules: readonly Rule[] = [
+  ...[
+    'rm -rf /*', 'rm -rf ~*', 'git push --force*', 'git push -f*', '* | sh',
+    'curl * | *sh', 'mkfs*', 'dd if=*', 'shutdown*', 'format *', 'del /s *',
+    'Remove-Item * -Recurse*', 'git reset --hard*',
+  ].map((pattern): Rule => ({ tool: 'bash', pattern, action: 'deny' })),
+  ...['.git/**', '**/.env', '**/.env.*', '**/*.pem']
+    .map((pattern): Rule => ({ tool: 'kind:edit', pattern, action: 'deny' })),
+];
+
+export function BUILTIN_RULES(mode: Mode): Rule[] {
+  return [
+    ...dangerousRules.map(rule => ({ ...rule })),
+    { tool: 'kind:edit', pattern: '**/package-lock.json', action: 'ask' },
+    { tool: 'kind:read', action: 'allow' },
+    { tool: 'kind:edit', action: mode === 'plan' ? 'deny' : mode === 'build' ? 'ask' : 'allow' },
+    { tool: 'kind:execute', action: mode === 'auto' ? 'allow' : 'ask' },
+    { tool: 'kind:other', action: 'allow' },
+    ...(mode === 'plan' ? [{ tool: 'webfetch', action: 'ask' as const }] : []),
+  ];
+}
+
+function compileGlob(pattern: string, bash: boolean) {
+  const literals = new Map<string, bigint>();
+  let position = 1n;
+  let question = 0n;
+  let star = 0n;
+  let globstar = 0n;
+  let directory = 0n;
+  let directoryBody = 0n;
+  for (let index = 0; index < pattern.length; index++) {
+    const char = pattern[index]!;
+    if (char === '*') {
+      const start = index;
+      while (pattern[index + 1] === '*') index++;
+      if (bash) globstar |= position;
+      else if (index === start) star |= position;
+      else if (pattern[index + 1] === '/') {
+        index++;
+        if ((directoryBody & (position >> 1n)) !== 0n) continue;
+        directory |= position;
+        position <<= 1n;
+        directoryBody |= position;
+      } else globstar |= position;
+    } else if (char === '?') {
+      question |= position;
+    } else {
+      literals.set(char, (literals.get(char) ?? 0n) | position);
+    }
+    position <<= 1n;
+  }
+  return { literals, end: position, question, star, globstar, directory, directoryBody };
+}
+
+// Walk the text once without backtracking. Bitset operations scale with pattern length.
+function matchGlob(pattern: string, text: string, bash: boolean): boolean {
+  const { literals, end, question, star, globstar, directory, directoryBody } = compileGlob(pattern, bash);
+  function close(states: bigint): bigint {
+    // Adjacent stars collapse, so the longest empty transition chain is **/ followed by a star.
+    const afterDirectory = states | ((states & directory) << 2n);
+    return afterDirectory | ((afterDirectory & (star | globstar)) << 1n);
+  }
+
+  let states = close(1n);
+  for (let index = 0; index < text.length && states !== 0n; index++) {
+    const char = text[index]!;
+    const slash = char === '/' && !bash;
+    const advance = (literals.get(char) ?? 0n) | (slash ? directoryBody : question);
+    states = close(
+      ((states & (advance | directory)) << 1n) |
+      (states & (globstar | directoryBody | (slash ? 0n : star))) |
+      (slash ? (states & directory) << 2n : 0n),
+    );
+  }
+  return (states & end) !== 0n;
+}
+
+export function wildcardMatch(pattern: string, text: string): boolean {
+  return matchGlob(pattern, text, false);
+}
+
+function commandText(value: string): string {
+  return value.trim().replace(/[ \t]+/g, ' ');
+}
+
+function pathText(value: string): string {
+  return value.replaceAll('\\', '/');
+}
+
+function matches(rule: Rule, tool: string, target: string, kind?: Kind): boolean {
+  if (rule.tool !== '*' && rule.tool !== tool && rule.tool !== `kind:${kind}`) return false;
+  if (rule.pattern === undefined) return true;
+  if (tool === 'bash') return matchGlob(commandText(rule.pattern), commandText(target), true);
+  if (kind === 'execute' || kind === 'other' || tool === 'webfetch') {
+    return wildcardMatch(rule.pattern, target);
+  }
+  return wildcardMatch(pathText(rule.pattern).replace(/^\.\//, ''), posix.normalize(pathText(target)));
+}
+
+const strictness: Record<Action, number> = { allow: 0, ask: 1, deny: 2 };
+
+function strictest(rules: readonly Rule[], tool: string, target: string, kind?: Kind): Rule | undefined {
+  let winner: Rule | undefined;
+  for (const rule of rules) {
+    if ((!winner || strictness[rule.action] > strictness[winner.action]) && matches(rule, tool, target, kind)) {
+      winner = rule;
+    }
+  }
+  return winner;
+}
+
+export function evaluate({
+  tool, kind, target, mode, configRules = [], sessionGrants = [],
+}: {
+  tool: string; kind: Kind; target: string; mode: Mode;
+  configRules?: readonly Rule[]; sessionGrants?: readonly Rule[];
+}): Decision {
+  for (const rule of dangerousRules) {
+    if (matches(rule, tool, target, kind) && !configRules.some(config =>
+      config.action === 'allow' && config.pattern === rule.pattern && matches(config, tool, target, kind),
+    )) {
+      return { action: 'deny', rule: { ...rule }, reason: `protected target matches ${rule.pattern}` };
+    }
+  }
+
+  const layers = [
+    { rules: sessionGrants, label: 'session grant' },
+    { rules: configRules, label: 'config rule' },
+    { rules: BUILTIN_RULES(mode).slice(dangerousRules.length), label: `${mode} mode` },
+  ];
+  for (const { rules, label } of layers) {
+    const rule = strictest(rules, tool, target, kind);
+    if (!rule) continue;
+    const reason = mode === 'plan' && label === 'plan mode' && rule.action === 'deny'
+      ? 'plan mode is read-only'
+      : `${label} sets ${rule.action} for ${rule.tool}${rule.pattern === undefined ? '' : ` matching ${rule.pattern}`}`;
+    return { action: rule.action, rule, reason };
+  }
+  return { action: 'deny', reason: 'no matching permission rule' };
+}
+
+type Scope = 'once' | 'session' | 'always';
+
+export class GrantStore {
+  private readonly grants: Record<Scope, Rule[]> = { once: [], session: [], always: [] };
+
+  grant(rule: Rule, scope: Scope): void {
+    this.grants[scope].push({ ...rule });
+  }
+
+  consumeOnce(tool: string, target: string, kind?: Kind): Rule | undefined {
+    const once = this.grants.once;
+    const rule = strictest(once, tool, target, kind);
+    if (rule) once.splice(once.indexOf(rule), 1);
+    return rule;
+  }
+
+  toSessionGrants(): Rule[] {
+    return this.grants.session.map(rule => ({ ...rule }));
+  }
+
+  toConfigRules(): Rule[] {
+    return this.grants.always.map(rule => ({ ...rule }));
+  }
+}
+
+export function suggestPattern(tool: string, target: string): string {
+  if (tool === 'bash') return `${commandText(target).split(' ', 1)[0]} *`;
+  return `${posix.dirname(pathText(target)).replace(/\/$/, '')}/**`;
+}
+
+export function failClosed(decision: Decision, interactive: boolean): Decision {
+  return !interactive && decision.action === 'ask'
+    ? { ...decision, action: 'deny', reason: 'approval required (headless)' }
+    : decision;
+}

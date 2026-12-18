@@ -6,11 +6,13 @@ import {
 import { compactHistory, estimate, generateTitle, pruneToolOutputs, shouldCompact } from './compact.ts';
 import { scrub } from '../ledger.ts';
 import type { SessionStore } from '../session/store.ts';
-import type { EventBus } from './event-bus.ts';
+import { EventBus } from './event-bus.ts';
 import type { FlakeConfig } from '../config/schema.ts';
 import { McpManager } from './mcp.ts';
-import { makeEvent, type EventPayload, type EventType } from './events.ts';
-import { evaluate, failClosed, GrantStore, type Mode, type Rule } from './permissions.ts';
+import { makeEvent, type EventPayload, type EventType, type SubagentTag } from './events.ts';
+import { evaluate, failClosed, GrantStore, restrictMode, type Mode, type Rule } from './permissions.ts';
+import type { AgentDefinition } from './prompt/agents.ts';
+import { task } from './tools/task.ts';
 import { todoStore } from './tools/todo.ts';
 import type { ToolRegistry } from './tools/registry.ts';
 import type { Tool, ToolContext } from './tools/types.ts';
@@ -31,14 +33,17 @@ export type SessionOptions = {
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
   store?: Pick<SessionStore, 'verify' | 'load'>;
   mcp?: FlakeConfig['mcp'];
+  agents?: readonly AgentDefinition[];
+  resolveModel?: (ref: string) => ModelOptions;
 };
+type ModelOptions = Pick<SessionOptions, 'model' | 'modelRef' | 'pricing' | 'contextWindow'>;
 export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
 type TurnOptions = {
   agent?: string;
   override?: Partial<Pick<SessionOptions, 'model' | 'modelRef' | 'pricing' | 'contextWindow' | 'mode'>>;
   files?: string[]; signal?: AbortSignal;
 };
-type Emit = <K extends EventType>(type: K, payload: EventPayload<K>) => void;
+type Emit = <K extends EventType>(type: K, payload: EventPayload<K>, subagent?: SubagentTag) => void;
 type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore };
 
 function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyHint }: Tool, { options, ctx, emit }: Run) {
@@ -49,7 +54,7 @@ function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyH
     async execute({ callId, ...input }: JsonObject, context) {
       const result = await options.registry.run(name, input, {
         ...ctx, signal: context.signal ?? ctx.signal,
-        progress: text => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }),
+        progress: (text, subagent) => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }, subagent),
       });
       for (const change of result.changes ?? []) emit('file.changed', change);
       if (!result.ok) throw new Error(result.output);
@@ -203,12 +208,25 @@ function conversation(messages: readonly Message[]) {
   return messages.slice(messages[0]?.role === 'system' ? 1 : 0);
 }
 
+function agentTools(registry: ToolRegistry, mode: Mode, allowed: AgentDefinition['tools']) {
+  return registry.select(({ name, kind }) => (allowed === 'all' || allowed.includes(name))
+    && (mode !== 'plan' || kind === 'read' || ['task', 'todo', 'webfetch'].includes(name)));
+}
+
+function agentModel(options: SessionOptions, ref?: string) {
+  if (!ref) return undefined;
+  if (!options.resolveModel) throw new Error('No model resolver configured for custom agents');
+  return options.resolveModel(ref);
+}
+
 export class AgentSession {
   #options: SessionOptions;
   #history: Message[] = [];
   #readFiles = new Set<string>();
   #grants = new GrantStore();
   #turn = 0;
+  #subagent?: SubagentTag;
+  #activeTasks = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   #mcp?: McpManager;
   #mcpSignal = new AbortController();
@@ -272,7 +290,8 @@ export class AgentSession {
     const { sessionId, cwd, bus, store } = options;
     const turn = ++this.#turn;
     const start = performance.now();
-    const emit: Emit = (type, payload) => bus.emit(makeEvent(type, { sessionId, turn, at: new Date().toISOString() }, payload));
+    const emit: Emit = (type, payload, subagent = this.#subagent) => bus.emit(makeEvent(type,
+      { sessionId, turn, at: new Date().toISOString(), ...(subagent && { subagent }) }, payload));
     const ledger = store && {
       verify: () => store.verify(sessionId),
       async recent(n: number) {
@@ -291,7 +310,8 @@ export class AgentSession {
     let result: TurnResult;
     try {
       signal.throwIfAborted();
-      const command = prompt.trim().match(/^\/verify(?:\s|$)/);
+      if (options.agents) this.#selectAgent(run, !!override?.model);
+      const command = !this.#subagent && prompt.trim().match(/^\/verify(?:\s|$)/);
       if (command) {
         result = await verifyCommand(run, prompt.trim().slice(command[0].length));
         this.#history.push({ role: 'user', content: prompt }, { role: 'assistant', content: result.text });
@@ -314,6 +334,61 @@ export class AgentSession {
       if (turn === 1 && options.onTitle) void generateTitle(options.model, prompt).then(options.onTitle);
     }
     return result;
+  }
+
+  #selectAgent(run: Run, explicitModel: boolean) {
+    const { options } = run;
+    const selected = options.agents?.find(entry => entry.id === (options.agentName ?? 'build') && entry.scope !== 'subagent');
+    if (!selected) throw new Error('Unknown primary agent');
+    const { id, model, mode, tools, prompt } = selected;
+    options.agentName = id;
+    if (id !== 'build') options.mode = restrictMode(options.mode, mode);
+    if (!explicitModel && model !== options.modelRef) Object.assign(options, agentModel(options, model));
+    options.systemPrompt = prompt ?? options.systemPrompt;
+    const registry = options.registry.select(entry => entry.name !== 'task');
+    registry.register(task((input, context) => this.#delegate(run, input, context)));
+    options.registry = agentTools(registry, options.mode, tools);
+  }
+
+  async #delegate(parent: Run, { agent: id, prompt }: { agent: string; prompt: string }, ctx: ToolContext) {
+    const { options, grants } = parent;
+    const selected = options.agents?.find(entry => entry.id === id && entry.scope !== 'primary');
+    if (!selected) throw new Error('Unknown subagent');
+    if (this.#activeTasks >= 4) throw new Error('Maximum of 4 concurrent subagents reached');
+    const signal = AbortSignal.any([parent.ctx.signal, ctx.signal]);
+    signal.throwIfAborted();
+    this.#activeTasks++;
+    const bus = new EventBus();
+    const sessionId = crypto.randomUUID();
+    try {
+      const subagent = { id: sessionId, agent: id };
+      const mode = restrictMode(options.mode, selected.mode);
+      const registry = agentTools(options.registry, mode, selected.tools).select(entry => entry.name !== 'task');
+      const child = new AgentSession({
+        ...options, ...agentModel(options, selected.model),
+        sessionId, bus, registry, mode, agents: undefined, onTitle: undefined, store: undefined,
+        compaction: { auto: false }, systemPrompt: selected.prompt ?? this.#options.systemPrompt,
+        approve: options.approve && (request => options.approve!({
+          ...request, callId: `${sessionId}:${request.callId}`, title: `${id}: ${request.title}`,
+        })),
+      });
+      child.#subagent = subagent;
+      child.#grants = grants;
+      bus.on(event => {
+        if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
+        if (event.type === 'file.changed') parent.emit('file.changed', event, event.subagent);
+      });
+      const result = await child.turn(prompt, { agent: id, signal });
+      signal.throwIfAborted();
+      if (result.reason !== 'done' && result.reason !== 'max-turns') throw new Error(`Subagent ${id} failed`);
+      const bytes = Buffer.from(result.text);
+      const truncated = bytes.length > 20_480;
+      return { ok: true, output: new TextDecoder().decode(bytes.subarray(0, 20_480), { stream: truncated }), truncated };
+    } finally {
+      todoStore.delete(sessionId);
+      bus.close();
+      this.#activeTasks--;
+    }
   }
 
   async #run(run: Run, input: string): Promise<TurnResult> {

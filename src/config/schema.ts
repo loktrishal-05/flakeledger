@@ -151,7 +151,7 @@ const root = shape({
     description: text, mode: choice('primary', 'subagent', 'all'), model: text, tools: list(text),
     permission: choice('plan', 'build', 'auto'), prompt: text,
   })),
-  keybinds: strings, instructions: list(text), dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
+  keybinds: strings, instructions: list(text), mcp: dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
 } satisfies Record<keyof FlakeConfig, Check>);

@@ -41,7 +41,7 @@ export function secretFinding(path: string, source: string) {
     const next = lines[index + 1]?.trimStart();
     return unsafeAssignment(next && /^["']/.test(next) ? line + next : line);
   })) return;
-  const client = /(^|\/)(src|app|pages|public)\/|\.(html|jsx|tsx|vue|svelte)$/i.test(path.replaceAll('\\', '/'));
+  const client = /(?:(?:^|\/)(?:src|app|pages|public)\/|\.(?:html|jsx|tsx|vue|svelte)$)/i.test(path.replaceAll('\\', '/'));
   return (client ? 'Critical client-side credential risk.' : 'Potential credential exposure.')
     + ' Use a server-side environment variable or secret manager and keep .env ignored by git.';
 }

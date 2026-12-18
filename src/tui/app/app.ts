@@ -1,3 +1,6 @@
+import { join } from 'node:path';
+import { configDir } from '../../config/paths.ts';
+import { DialogStack } from './dialogs/stack.ts';
 import { PassThrough } from 'node:stream';
 import type { FlakeConfig } from '../../config/schema.ts';
 import { ScreenBuffer } from '../term/buffer.ts';
@@ -28,11 +31,17 @@ const realtime: Clock = {
   },
 };
 
+function presentation({ env, caps }: Options, now: () => number, config: FlakeConfig, cwd = process.cwd()) {
+  const { themes } = loadThemes({ dirs: [join(configDir(), 'themes'), join(cwd, '.flakeledger', 'themes')] });
+  const { theme } = resolveTheme(config.theme ?? 'night-shift', themes);
+  const motionMode = resolveMotion({ config: config.motion, env, caps });
+  return { themes, theme, palette: new Palette(theme, caps), motionMode, motion: new Animator({ motion: motionMode, now }) };
+}
+
 export class TuiApp {
   readonly ctx: AppContext;
   readonly #options: Options;
   readonly #renderer: Renderer;
-  readonly #dialogs: View[] = [];
   readonly #done = Promise.withResolvers<number>();
   #cleanup?: () => void;
   #cancel?: () => void;
@@ -44,17 +53,16 @@ export class TuiApp {
 
   constructor(options: Options) {
     this.#options = options;
-    const { stdout, env, config, caps, clock = realtime } = options;
+    const { stdout, config, caps, clock = realtime } = options;
     const now = () => clock.now();
-    const { theme } = resolveTheme(config.theme ?? 'night-shift', loadThemes().themes);
+    const { preferences } = options.root;
+    const appearance = presentation(options, now, { ...config, ...preferences?.config }, preferences?.cwd);
     this.#renderer = new Renderer({ write: s => stdout.write(s), caps });
     this.ctx = {
-      caps, now, palette: new Palette(theme, caps), symbols: symbols(caps),
-      motion: new Animator({ motion: resolveMotion({ config: config.motion, env, caps }), now }),
+      caps, now, ...appearance, symbols: symbols(caps),
       keymap: new Keymap(config.keybinds), toasts: new ToastQueue(),
       requestRender: () => { this.#dirty = true; this.#schedule(now()); },
-      openDialog: view => { this.#dialogs.push(view); this.ctx.requestRender(); },
-      closeDialog: () => { this.#dialogs.pop(); this.ctx.requestRender(); },
+      dialogs: new DialogStack(), recent: [],
       exit: code => this.stop(code),
     };
   }
@@ -103,7 +111,10 @@ export class TuiApp {
     if (!this.#cleanup) return;
     const { ctx } = this;
     const { root } = this.#options;
-    if (this.#dialogs.at(-1)?.handle(event, ctx)) return ctx.requestRender();
+    if (ctx.dialogs.isOpen) {
+      ctx.dialogs.handle(event);
+      return ctx.requestRender();
+    }
     const { action, pending } = ctx.keymap.handle(event, ctx.now());
     if (pending) return;
     if (action === 'app.exit') {
@@ -111,7 +122,7 @@ export class TuiApp {
         if (root.promptEmpty?.() !== false) this.stop();
       } else if (ctx.now() - this.#interrupted <= 2000 || !root.interrupt?.()) this.stop();
       else this.#interrupted = ctx.now();
-    } else if ((action && root.action?.(action, ctx)) || root.handle(event, ctx)) ctx.requestRender();
+    } else if ((action && root.action?.(action, ctx)) || root.handle(event, ctx, action)) ctx.requestRender();
   }
 
   #tick() {
@@ -134,13 +145,15 @@ export class TuiApp {
     const { width, height } = ctx.caps;
     const rect = { x: 0, y: 0, width, height };
     const buf = new ScreenBuffer(width, height);
-    const views = [this.#options.root, ...this.#dialogs];
-    for (const view of views) view.draw(buf, rect, ctx);
+    const { root } = this.#options;
+    root.draw(buf, rect, ctx);
+    ctx.dialogs.draw(buf, rect, ctx.palette);
     const { palette } = ctx;
-    ctx.toasts.draw(buf, rect, time, {
+    const rows = root.approving || ctx.dialogs.isOpen ? 0 : Math.min(height, ctx.toasts.active(time).length);
+    ctx.toasts.draw(buf, { ...rect, y: Math.max(0, height - rows - 2), height: rows }, time, {
       info: palette.style('accent'), success: palette.style('pass'), warn: palette.style('blocked'), error: palette.style('failure'),
     });
-    this.#renderer.frame(buf, views.at(-1)?.cursor?.() ?? undefined);
+    this.#renderer.frame(buf, ctx.dialogs.isOpen ? undefined : root.cursor?.() ?? undefined);
     this.frames++;
   }
 

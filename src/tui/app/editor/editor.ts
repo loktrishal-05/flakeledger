@@ -5,12 +5,12 @@ import type { Palette } from "../../theme/palette.ts";
 import { merge } from "../../ui/style.ts";
 import { drawText, type Line } from "../../ui/text.ts";
 import { graphemes, splitLines, TextBuffer } from "./buffer.ts";
-import type { Completer, Completion } from "./complete.ts";
+import { detectTrigger, type Completer, type Completion } from "./complete.ts";
 import type { PromptHistory } from "./history.ts";
 import { DraftStash } from "./stash.ts";
 
 type Options = {
-  keymap: Pick<Keymap, "handle">;
+  keymap?: Pick<Keymap, "handle">;
   history: PromptHistory;
   completer: Completer;
   onSubmit: (text: string) => void;
@@ -44,13 +44,14 @@ export class PromptEditor {
     return this.rows.length ? { rows: this.rows, selected: this.selected } : undefined;
   }
 
-  handle(event: InputEvent): boolean {
+  handle(event: InputEvent, binding?: ReturnType<Keymap['handle']>): boolean {
     if (event.type === "paste") {
       this.paste(event.text);
       return true;
     }
     if (event.type !== "key") return false;
-    const { action, pending } = this.options.keymap.handle(event, Date.now());
+    // The app resolves chords once, before dispatching to the focused editor.
+    const { action, pending } = binding ?? this.options.keymap?.handle(event, Date.now()) ?? {};
     if (pending) {
       this.buffer.stopTyping();
       return true;
@@ -167,7 +168,7 @@ export class PromptEditor {
   }
 
   private submit(): boolean {
-    if (this.accept()) return true;
+    if (this.menu && detectTrigger(this.buffer)?.query !== this.rows[this.selected]?.label && this.accept()) return true;
     if (this.buffer.line().endsWith("\\")) {
       const line = this.buffer.cursor.line;
       const col = graphemes(this.buffer.line()).length;

@@ -33,7 +33,7 @@ function manager(t: TestContext, config: Record<string, McpServer>) {
 
 function run(mcp: McpManager, tool: string, input: object, abort = signal) {
   return mcp.tools().find(t => t.name === `sample_${tool}`)!.execute(input,
-    { cwd, signal: abort, sessionId: 'mcp', readFiles: new Set() });
+    { cwd, signal: abort, sessionId: 'mcp', readFiles: new Map<string, string>() });
 }
 
 function mockHttp(t: TestContext, tools: object[]) {
@@ -90,7 +90,7 @@ test('connects real stdio tools, normalizes names, formats results and stops the
     await delay(20);
   }
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-  assert.equal((await echo.execute({}, { cwd, signal, sessionId: 'mcp', readFiles: new Set() })).ok, false);
+  assert.equal((await echo.execute({}, { cwd, signal, sessionId: 'mcp', readFiles: new Map<string, string>() })).ok, false);
 });
 
 test('isolates disabled, unstartable and timed-out servers and cancels a slow call', async t => {

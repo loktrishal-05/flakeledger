@@ -79,7 +79,7 @@ function roundTrip() {
 }
 
 async function blockedUrls() {
-  const ctx = { cwd, signal: new AbortController().signal, sessionId: 'offline', readFiles: new Set<string>() };
+  const ctx = { cwd, signal: new AbortController().signal, sessionId: 'offline', readFiles: new Map<string, string>() };
   for (const [url, reason] of [
     ['http://127.0.0.1/', /Private (host|address) refused/],
     ['file:///example', /Only HTTP and HTTPS/],

@@ -24,7 +24,7 @@ const help = `Usage: flakeledger [--help | --version]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
   redteam [--out runs/redteam.json]
   stats [--days N] [--project] [--json]
-  exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes]
+  exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes] [--trust-project]
     [--file|-f path] [--json] [--output-last-message file] [--max-turns N] [--timeout seconds]
     [--continue|-c | --session id | --no-session]
   sessions list [--json]
@@ -35,6 +35,7 @@ const help = `Usage: flakeledger [--help | --version]
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
   commands [--json]
   agents [--json]
+  trust list|add|remove|status
   models [--remote] [--json]
   mcp list [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
@@ -81,8 +82,8 @@ async function printExtensions(cwd: string, args: string[], kind: 'commands' | '
   const { loadCommands } = await import('./agent/commands.ts');
   const { loadConfig } = await import('./config/load.ts');
   const { configDir } = await import('./config/paths.ts');
-  const { config, errors } = loadConfig({ cwd });
-  const options = { cwd, configDir: configDir(), config };
+  const { config, errors, trusted } = loadConfig({ cwd });
+  const options = { cwd, configDir: configDir(), config, trusted };
   if (kind === 'agents') {
     const { loadAgents } = await import('./ext/agents.ts');
     const agents = await loadAgents(options);
@@ -125,6 +126,10 @@ async function execute(command: string, args: string[]) {
     if (command === 'exec') {
       const { runExec } = await import('./exec.ts');
       return await runExec(args, { cwd });
+    }
+    if (command === 'trust') {
+      const { trustCommand } = await import('./config/trust.ts');
+      return await trustCommand(cwd, args);
     }
     if (command === 'models') return await printModels(cwd, args);
     if (command === 'stats') {
@@ -259,10 +264,25 @@ async function launch(flags: import('./tui/app/index.ts').TuiFlags) {
   try {
     const cwd = realpathSync(process.cwd());
     const { loadConfig } = await import('./config/load.ts');
-    const { config, errors } = loadConfig({ cwd, flags });
+    let loaded = loadConfig({ cwd, flags });
+    if (!loaded.trusted && process.stdin.isTTY && process.stdout.isTTY) {
+      const { createInterface } = await import('node:readline/promises');
+      const { recordTrust, trustPath } = await import('./config/trust.ts');
+      const prompt = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        console.log('Workspace trust request');
+        console.log(redactedJson(loaded.projects.map(({ config }) => ({
+          mcp: config.mcp, providers: config.providers, permissions: config.permissions,
+        })), 2).replace(/[\x00-\x1f]/g, ' '));
+        const choice = await prompt.question('1 Trust once / 2 Trust and remember / 3 Inspect only: ');
+        if (choice === '2') await recordTrust(loaded.identity, trustPath(loaded.identity), 'add');
+        if (choice === '1' || choice === '2') loaded = loadConfig({ cwd, flags, approvedDigest: loaded.identity.digest });
+      } finally { prompt.close(); }
+    }
+    const { config, errors, trusted, ceiling } = loaded;
     if (errors.length) throw new RangeError(errors.map(e => `${e.path}: ${e.message}`).join('; '));
     const { startTui } = await import('./tui/app/index.ts');
-    return await startTui({ cwd, config, flags });
+    return await startTui({ cwd, config, flags, trusted, ceiling });
   } catch (error) {
     console.error(diagnostic(error));
     return error instanceof RangeError ? 2 : 1;
@@ -279,6 +299,7 @@ export function main(argv: readonly string[], lineInput = false): number | Promi
     return 2;
   }
   switch (command) {
+    case 'trust':
     case 'run':
     case 'resume':
     case 'config':

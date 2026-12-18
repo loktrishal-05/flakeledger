@@ -9,9 +9,9 @@ export type Command = Entry & {
 };
 
 const shellPattern = /!`([^`]+)`/g;
-type Options = { cwd: string; configDir: string; config: Pick<FlakeConfig, 'command'> };
+type Options = { cwd: string; configDir: string; config: Pick<FlakeConfig, 'command'>; trusted?: boolean };
 
-export async function loadCommands({ cwd, configDir, config }: Options) {
+export async function loadCommands({ cwd, configDir, config, trusted }: Options) {
   const commands = new Map<string, Command>();
   function add(name: string, entry: Entry, source: Command['source'], path?: string) {
     const needsShell = path ? Array.from(entry.template.matchAll(shellPattern), m => m[1]!) : [];
@@ -19,6 +19,7 @@ export async function loadCommands({ cwd, configDir, config }: Options) {
     commands.set(name, { ...entry, name, description: entry.description ?? '', source, path, warning, needsShell });
   }
   for await (const { name, path, source, body, fields } of discoverDocuments(cwd, configDir, 'commands')) {
+    if (source === 'project' && trusted === false) continue;
     add(name, { template: body, description: fields.get('description'), agent: fields.get('agent'),
       model: fields.get('model') }, source, path);
   }

@@ -2,7 +2,7 @@ import { listAgents, type AgentDefinition } from '../agent/prompt/agents.ts';
 import { validateConfig, type AgentEntry, type FlakeConfig } from '../config/schema.ts';
 import { discoverDocuments } from './documents.ts';
 
-export async function loadAgents({ cwd, configDir, config }: { cwd: string; configDir: string; config: FlakeConfig }) {
+export async function loadAgents({ cwd, configDir, config, trusted }: { cwd: string; configDir: string; config: FlakeConfig; trusted?: boolean }) {
   const builtins = new Map(listAgents(config).map(agent => [agent.id, agent]));
   const entries = new Map<string, AgentEntry>();
   function add(id: string, entry: AgentEntry) {
@@ -10,6 +10,7 @@ export async function loadAgents({ cwd, configDir, config }: { cwd: string; conf
     entries.set(id, { ...entries.get(id), ...entry });
   }
   for await (const { name, fields, body, source } of discoverDocuments(cwd, configDir, 'agents')) {
+    if (source === 'project' && trusted === false) continue;
     const entry = Object.fromEntries(['description', 'mode', 'model', 'permission']
       .filter(key => fields.has(key)).map(key => [key, fields.get(key)]));
     const tools = fields.get('tools');

@@ -13,6 +13,7 @@ import type { Mode } from '../../agent/permissions.ts';
 import { createProvider, DEFAULT_MODEL_GUIDANCE, pickDefaultModel, resolveModel } from '../../agent/providers.ts';
 import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
+import { restrictMode } from '../../agent/permissions.ts';
 import type { ConfigFlags } from '../../config/load.ts';
 import { loadCommands } from '../../agent/commands.ts';
 import { loadAgents } from '../../ext/agents.ts';
@@ -31,7 +32,7 @@ import { PlainView, type PlainStreams } from '../plain.ts';
 
 export type TuiFlags = ConfigFlags & { continue?: boolean; session?: string; plain?: boolean };
 type Options = {
-  cwd: string; config: FlakeConfig; flags: TuiFlags; store?: SessionStore;
+  cwd: string; config: FlakeConfig; flags: TuiFlags; trusted?: boolean; ceiling?: Mode; store?: SessionStore;
   createApp?(view: SessionView): TuiApp;
   streams?: PlainStreams;
   compact?(session: AgentSession): unknown;
@@ -81,12 +82,13 @@ function terminal(root: SessionView, config: FlakeConfig) {
 export async function startTui(options: Options) {
   const { flags, store = new SessionStore(dataDir()), provider = createProvider } = options;
   const config = { ...options.config };
+  if (options.ceiling) config.mode = restrictMode(config.mode ?? 'build', options.ceiling);
   if (flags.theme) config.theme = flags.theme;
   const motion = flags.motion;
   if (motion === 'off' || motion === 'auto' || motion === 'full' || motion === 'reduced') config.motion = motion;
   // The store records resolve(cwd); compare against the same form (forward slashes, trailing separators).
   const cwd = resolve(options.cwd);
-  const extensions = { cwd, configDir: configDir(), config };
+  const extensions = { cwd, configDir: configDir(), config, trusted: options.trusted };
   const agents = await loadAgents(extensions);
   const primary = agents.filter(entry => entry.scope !== 'subagent');
   const selected = primary.find(entry => entry.id === (flags.agent ?? config.defaultAgent ?? 'build'));
@@ -94,7 +96,7 @@ export async function startTui(options: Options) {
   const latest = flags.continue ? await store.latest(cwd) : undefined;
   if (flags.continue && !latest) throw new Error('No session for this project');
   const registry = new ToolRegistry();
-  for (const entry of allTools()) registry.register(entry);
+  for (const entry of allTools()) if (options.trusted !== false || entry.kind === 'read') registry.register(entry);
   const mcp = new McpManager({ config: config.mcp, cwd, env: process.env, reserved: registry.list().map(t => t.name) });
   const startup = new AbortController();
   const [instructions, environment] = await Promise.all([
@@ -118,16 +120,17 @@ export async function startTui(options: Options) {
   const plain = !options.createApp && (options.streams || flags.plain || config.tui?.plain ||
     process.env.FLAKELEDGER_PLAIN === '1' || !caps.tty || !caps.unicode || !process.stdin.isTTY);
   const hooks: SessionOptions = {
-    mode: config.mode, agent: selected.id, agents, modelPinned: !!flags.model,
+    mode: config.mode, ceiling: options.ceiling, agent: selected.id, agents, modelPinned: !!flags.model,
     model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
     config, dataDir: store.dataDir,
     hidden: config.tui?.sidebar === 'hide', scrollSpeed: config.tui?.scrollSpeed,
-    cwd, commands: await loadCommands(extensions),
+    cwd, commands: (await loadCommands(extensions)).filter(command =>
+      (options.trusted !== false && options.ceiling !== 'plan') || !command.needsShell.length),
     getMcpStatus: () => Object.keys(config.mcp ?? {}).length ? mcp.status() : undefined,
     runTurn(prompt, files, turn) { active = run(prompt, files, turn); return active; },
     interrupt: () => controller?.abort(),
     onMode: (mode, name) => agent?.setMode(mode, systemPrompt(mode, name)),
-    onRestore: direction => undo.restore(direction),
+    onRestore: direction => options.trusted === false ? undefined : undo.restore(direction),
     onModel(ref) {
       baseModel = modelOptions(ref);
       agent?.setModel(baseModel.model, ref, baseModel);
@@ -206,11 +209,11 @@ export async function startTui(options: Options) {
         // A title arriving during snapshot capture is covered by the turn's final verify.
         if (sessionId === id && !controller) void verify().catch(() => undefined);
       },
-      sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
+      sessionId: id!, cwd, bus, registry, interactive: true, mode: restrictMode(view.mode, options.ceiling ?? view.mode), ceiling: options.ceiling, inspectionOnly: options.trusted === false, configRules: config.permissions ?? [],
       ...baseModel,
       ask: q => view.ask(q), webfetch: config.webfetch,
       systemPrompt: systemPrompt(view.mode, view.agent), store,
-      approve: req => projectApproval(store.dataDir, cwd, view, req),
+      approve: req => req.reason.startsWith('config rule') ? view.approve(req) : projectApproval(store.dataDir, cwd, view, req),
     }, resume);
   }
 
@@ -232,7 +235,7 @@ export async function startTui(options: Options) {
       tool === 'task' || registry.get(tool)?.kind === 'read');
     try {
       if (!readOnly) await before;
-      agent.setMode(view.mode, systemPrompt(view.mode, name));
+      agent.setMode(restrictMode(view.mode, options.ceiling ?? view.mode), systemPrompt(view.mode, name));
       await agent.turn(prompt, { agent: name, override, files, signal: controller.signal });
     } finally {
       await before;

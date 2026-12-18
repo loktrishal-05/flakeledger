@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { safePath } from './safe-path.ts';
 import type { FixTask } from './fixer.ts';
-import { appendLine, recoverLedger, type LedgerRecord } from './ledger.ts';
+import { scrub, appendLine, recoverLedger, type LedgerRecord } from './ledger.ts';
 import { writeRunJson } from './run-data.ts';
 import type { pollGate } from './sonar.ts';
 import type { Verified } from './verifier.ts';
@@ -85,8 +85,8 @@ export function writeReceipt(runDir: string, receipt: Receipt, result?: Result) 
     ? '## SonarQube gate: unknown (not configured for this repository)'
     : '## UNVERIFIED: awaiting SonarQube';
   if (complete) title = `## ${passed ? 'VERIFIED' : 'NEEDS_REVIEW'}: [SonarQube gate](${gate.link})`;
-  const body = [title, '', 'AI-authored by Tirion. Human review required.', '',
-    `Rollback: \`${receipt.revert}\``, '', '```json', JSON.stringify(row, null, 2).replaceAll('`', '\\u0060'), '```', ''].join('\n');
+  const body = scrub([title, '', 'AI-authored by Tirion. Human review required.', '',
+    `Rollback: \`${receipt.revert}\``, '', '```json', JSON.stringify(row, null, 2).replaceAll('`', '\\u0060'), '```', ''].join('\n'));
   writeFileSync(safePath(dir, `${receipt.taskId}.md`), body, { flush: true });
   return body;
 }

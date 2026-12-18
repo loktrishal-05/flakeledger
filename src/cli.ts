@@ -22,6 +22,7 @@ const help = `Usage: flakeledger [--help | --version]
   verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
   report --run-dir runs/<id> [--repo <dir>]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
+  doctor --scan
   redteam [--out runs/redteam.json]
   stats [--days N] [--project] [--json]
   exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes] [--trust-project]
@@ -153,6 +154,13 @@ async function execute(command: string, args: string[]) {
       return printConfig(cwd, json === true, flags);
     }
     if (command === 'doctor') {
+      if (args.length === 1 && args[0] === '--scan') {
+        const { publicationIssues } = await import('./security/scan.ts');
+        const issues = publicationIssues(cwd);
+        if (issues.length) console.error(issues.join('\n'));
+        else console.log('Publication scan passed');
+        return issues.length ? 1 : 0;
+      }
       if (args.length) throw new RangeError('doctor does not accept arguments');
       const { doctor } = await import('./doctor.ts');
       const result = await doctor();

@@ -8,7 +8,8 @@ import { resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { nodeScript } from './fixer.ts';
 import { remoteGuard } from './remote.ts';
-import { effectKey } from './ledger.ts';
+import { publicationIssues } from './security/scan.ts';
+import { scrub, effectKey } from './ledger.ts';
 import { environment } from './omega/tirion.ts';
 import { writeReceipt, type Receipt } from './receipt.ts';
 
@@ -51,6 +52,10 @@ export function publicationCommands(repoDir: string, signal?: AbortSignal, runDi
     git: (...args: string[]) => execute('git', args),
     guard,
     async gh(...args: string[]) {
+      if (args[1] === 'edit') {
+        const issues = publicationIssues(repoDir, args.join('\n'), runDir);
+        if (issues.length) throw new Error(issues.join('\n'));
+      }
       await guard();
       return execute(process.env.FLAKELEDGER_GH || 'gh', args);
     },
@@ -58,7 +63,7 @@ export function publicationCommands(repoDir: string, signal?: AbortSignal, runDi
 }
 
 export function draftTitle(testId: string) {
-  return Array.from(`Fix flaky test: ${testId}`).slice(0, 100).join('');
+  return Array.from(scrub(`Fix flaky test: ${testId}`)).slice(0, 100).join('');
 }
 
 export async function publish(options: Options) {
@@ -69,6 +74,8 @@ export async function publish(options: Options) {
   }
   const body = writeReceipt(runDir, receipt);
   if (!options.publish) return;
+  const issues = publicationIssues(repoDir, draftTitle(receipt.test.id) + '\n' + body, runDir);
+  if (issues.length) throw new Error(issues.join('\n'));
   const commands = publicationCommands(repoDir, undefined, runDir);
   const git = options.gitRemote ?? commands.git;
   const { gh } = commands;

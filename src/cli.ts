@@ -32,6 +32,7 @@ const help = `Usage: flakeledger [--help | --version]
   sessions delete <id>
   config [--json] [--model provider/model] [--theme name] [--motion auto|full|reduced|off] [--mode plan|build|auto] [--agent name]
   commands [--json]
+  agents [--json]
   models [--remote] [--json]
   mcp list [--json]
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
@@ -73,16 +74,26 @@ async function printModels(cwd: string, args: string[]) {
   return errors.length ? 1 : 0;
 }
 
-async function printCommands(cwd: string, args: string[]) {
+async function printExtensions(cwd: string, args: string[], kind: 'commands' | 'agents') {
   const { values } = parseArgs({ args, options: { json: { type: 'boolean' } } });
   const { loadCommands } = await import('./agent/commands.ts');
   const { loadConfig } = await import('./config/load.ts');
   const { configDir } = await import('./config/paths.ts');
   const { config, errors } = loadConfig({ cwd });
-  const rows = (await loadCommands({ cwd, configDir: configDir(), config }))
-    .map(({ name, source, description, warning }) => ({ name, source, description, warning }));
-  if (values.json) console.log(redactedJson(rows));
-  else for (const row of rows) console.log(diagnostic([`/${row.name}`, row.source, row.description, row.warning].filter(Boolean).join('  ')));
+  const options = { cwd, configDir: configDir(), config };
+  if (kind === 'agents') {
+    const { loadAgents } = await import('./ext/agents.ts');
+    const agents = await loadAgents(options);
+    const rows = agents.map(({ id, description, scope, mode, model, tools }) =>
+      ({ name: id, description, mode: scope, permission: mode, model, tools }));
+    if (values.json) console.log(redactedJson(rows));
+    else for (const row of rows) console.log(diagnostic([row.name, row.mode, row.permission, row.description].join('  ')));
+  } else {
+    const rows = (await loadCommands(options))
+      .map(({ name, source, description, warning }) => ({ name, source, description, warning }));
+    if (values.json) console.log(redactedJson(rows));
+    else for (const row of rows) console.log(diagnostic([`/${row.name}`, row.source, row.description, row.warning].filter(Boolean).join('  ')));
+  }
   for (const error of errors) console.error(diagnostic(error.message));
   return errors.length ? 1 : 0;
 }
@@ -90,7 +101,7 @@ async function printCommands(cwd: string, args: string[]) {
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
-    if (command === 'commands') return await printCommands(cwd, args);
+    if (command === 'commands' || command === 'agents') return await printExtensions(cwd, args, command);
     if (command === 'exec') {
       const { runExec } = await import('./exec.ts');
       return await runExec(args, { cwd });
@@ -251,6 +262,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'resume':
     case 'config':
     case 'commands':
+    case 'agents':
     case 'models':
     case 'mcp':
     case 'doctor':

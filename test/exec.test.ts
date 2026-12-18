@@ -198,6 +198,25 @@ test('scripted preset works without injection and remains available on resume', 
   }
 });
 
+test('provider requests, JSON, persisted session and last message exclude secrets', async t => {
+  const { run, path, store } = setup(t);
+  const key = 'gh' + 'p_' + 'synthetic'.repeat(4);
+  const privateValue = 'only' + 'InTool';
+  writeFileSync(path(note), 'password=' + privateValue);
+  writeFileSync(path('attached.txt'), key);
+  const model = scriptedModel({ turns: [read, key], stream: true });
+  const result = await run([key, '--file', 'attached.txt', '--json', '--output-last-message', 'last'], '', undefined, { model });
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.err, /masked/);
+  assert.equal(model.requests.length, 2);
+  const id = decodeEvents(result.out).events[0]!.sessionId;
+  const saved = await store.load(id);
+  assert.ok(saved.integrity.ok);
+  for (const data of [model.requests, result.out, saved, readFileSync(path('last'), 'utf8')]) {
+    for (const value of [key, privateValue]) assert.equal(JSON.stringify(data).includes(value), false);
+  }
+});
+
 for (const code of [1, 3, 124, 130]) {
   test(`exit ${code} preserves the failed session`, async t => {
     const { run, store, cwd } = setup(t);

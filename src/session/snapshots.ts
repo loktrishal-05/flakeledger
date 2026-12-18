@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../agent/sensitive.ts';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
@@ -151,7 +152,7 @@ export class SnapshotStore {
     this.skipped = [];
     for (const path of candidates) {
       const stat = await lstat(join(this.#cwd, path));
-      if (stat.isDirectory() || stat.size > 5 * 1024 * 1024) this.skipped.push(path);
+      if (!stat.isFile() || stat.nlink > 1 || isSensitivePath(path, this.#cwd, false) || stat.size > 5 * 1024 * 1024) this.skipped.push(path);
       else paths.push(path);
     }
     if (paths.length) await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], paths.join('\0'));
@@ -179,7 +180,12 @@ export class SnapshotStore {
   }
 
   diff(from: string, to = 'WORKTREE') {
-    return this.#run(async git => git(diffArgs(from, await this.#target(git, to))));
+    return this.#run(async git => {
+      const target = await this.#target(git, to);
+      const paths = (await changes(git, from, target)).map(row => row.path)
+        .filter(path => !isSensitivePath(path, this.#cwd, false));
+      return paths.length ? git([...diffArgs(from, target), ...paths]) : '';
+    });
   }
 
   changedFiles(from: string, to = 'WORKTREE') {
@@ -197,7 +203,7 @@ export class SnapshotStore {
     return this.#run(async git => {
       const before = await this.#capture(git, 'pre-restore');
       const files = await changes(git, before.ref, ref);
-      const selected = files.filter(({ path }) => !paths || paths.includes(path));
+      const selected = files.filter(({ path }) => (!paths || paths.includes(path)) && !isSensitivePath(path, this.#cwd, false));
       for (const { path, kind } of selected) {
         // Never overwrite an ignored or oversized file absent from the safety snapshot.
         if (kind === 'A' && existsSync(join(this.#cwd, path))) throw new Error('Protected file');

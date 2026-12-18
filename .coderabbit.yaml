@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews every pull request. Findings are advice: a human decides and merges,
+# and the required CI checks (tests, secrets, SonarCloud) stay the gate.
+language: en-US
+tone_instructions: Be direct and specific. Prefer deleting code over adding it. Cite the rule a finding relies on.
+early_access: false
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  review_status: true
+  poem: false
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  slop_detection:
+    enabled: true
+    include_all_authors: true
+  path_filters:
+    - "!runs/**"
+    - "!dev-log/**"
+    - "!**/*.snap"
+    - "!package-lock.json"
+  security_risk_instructions: >-
+    Flag any code that reads, logs, stores or transmits API keys, tokens, .env contents, SSH or cloud
+    credentials, or home-directory paths; any shell, path or URL built from model or file content without
+    validation; any weakening of permission, sandbox, SSRF or redaction checks; secrets in fixtures.
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_instructions:
+    - path: "src/**/*.ts"
+      instructions: |
+        Project rules (AGENTS.md): TypeScript runs natively on Node type stripping, so use erasable syntax only
+        (no enums, namespaces, parameter properties) and include the .ts extension in local imports.
+        Models propose; code and execution decide: never set ledger or task status from a model's claim.
+        Ledgers are append-only: flag any rewrite or truncation of ledger, session or run files.
+        No new runtime dependency unless the PR explains why a few lines of stdlib cannot do it.
+        Flag speculative abstractions, single-implementation interfaces, config for values that never change,
+        and code the task did not need. Shortest working diff wins.
+    - path: "src/agent/tools/**"
+      instructions: |
+        Tools are the trust boundary. Check input validation, path containment (including symlinks and
+        Windows paths), permission kind and rule coverage, output size caps, abort-signal handling, and that
+        no secret can reach tool output or a ledger.
+    - path: "src/agent/permissions.ts"
+      instructions: |
+        Deny by default. Any change that turns a deny or ask into allow needs a test and a stated reason.
+    - path: "test/**"
+      instructions: |
+        Tests use node:test and node:assert/strict only. Never weaken a test or the quality gate to make a
+        change pass: flag deleted assertions, widened regexes, skipped tests and raised timeouts without a cause.
+        Missing gate evidence is not a pass. New code should be covered (target at least 80 percent).
+    - path: ".github/**"
+      instructions: |
+        Workflows must use least-privilege permissions, pinned third-party actions, and never print secrets.
+        Flag any step that weakens a required check (test, secrets, SonarCloud, analysis).
+    - path: "docs/**"
+      instructions: |
+        Docs must describe what exists in src/ today. Flag performance or superiority claims without a measurement.
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: 'Conventional-commit style, for example feat(agent) followed by a short description.'
+  tools:
+    gitleaks:
+      enabled: true
+    osvScanner:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    shellcheck:
+      enabled: true
+    markdownlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    semgrep:
+      enabled: true
+    trivy:
+      enabled: true
+chat:
+  auto_reply: true
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - AGENTS.md
+      - docs/**/*.md

@@ -180,6 +180,15 @@ for (const mode of ['missing', 'duplicate', 'orphan', 'duplicate runKey', 'dupli
   });
 }
 
+test('audit accepts reports scrubbed with a short value at creation time', t => {
+  const { dir, finish } = fixture(t);
+  finish();
+  process.env.REPORT_SECRET = 'sample';
+  t.after(() => { delete process.env.REPORT_SECRET; });
+  assert.ok(buildReport(dir).includes('[REDACTED]'));
+  assert.ok(verifyRun(dir).ok);
+});
+
 test('redaction scans directory and file names and contents, ignoring short env values', t => {
   const { dir, file, finish } = fixture(t);
   finish();

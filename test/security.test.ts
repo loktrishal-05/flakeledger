@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { acquireLock } from '../src/run-lock.ts';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -10,6 +11,30 @@ import { writeReceipt, type Receipt } from '../src/receipt.ts';
 
 const payload = 'AbCdEfGhIjKlMnOp' + 'QrStUvWxYz012345';
 const canary = 'gh' + 'o_' + payload;
+
+test('authorization templates survive but literal suffixes are credentials', () => {
+  const template = 'Bearer ${EXAMPLE_TOKEN}';
+  for (const value of [template, template + payload]) {
+    const input = JSON.stringify({ Authorization: value });
+    assert.equal(redact(input) === input, value === template);
+  }
+});
+
+test('publication scans active runs and excludes repository metadata', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'active-run-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, '.git'));
+  writeFileSync(join(dir, '.git', 'index'), Buffer.alloc(8));
+  const lock = await acquireLock(dir);
+  try {
+    assert.deepEqual(scanForPublication([dir]), []);
+  } finally {
+    lock.release();
+  }
+  writeFileSync(join(dir, '.lock'), JSON.stringify({ token: payload }));
+  writeFileSync(join(dir, 'artifact'), Buffer.alloc(8));
+  assert.equal(scanForPublication([dir]).length, 2);
+});
 
 function masked(input: string, env = {}) {
   const clean = redact(input, { env });

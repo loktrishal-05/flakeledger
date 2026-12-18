@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import { inputs, optionalText, positive } from './input.ts';
 import type { Tool } from './types.ts';
 import { output, scopedFiles } from './util.ts';
@@ -37,7 +38,9 @@ export const list: Tool<Input> = {
   title: input => `List ${input.path ?? '.'}`,
   async execute({ path, depth = 2 }, ctx) {
     const tree: Tree = new Map();
-    for (const { local } of await scopedFiles(ctx, path)) insert(tree, local, depth);
+    for (const { local, file } of await scopedFiles(ctx, path)) {
+      insert(tree, local + (isSensitivePath(file, ctx.cwd) ? ' [protected]' : ''), depth);
+    }
     const lines: string[] = [];
     const truncated = render(tree, lines);
     return output(lines.join('\n'), truncated);

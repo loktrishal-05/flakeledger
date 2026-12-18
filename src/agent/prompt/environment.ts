@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -64,7 +65,7 @@ export async function environmentBlock({
   if (shell) lines.push(`Shell: ${basename(shell)}`);
   if (entries) {
     const names = entries.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 40)
-      .map(entry => entry.name + (entry.isDirectory() ? '/' : ''));
+      .map(entry => entry.name + (entry.isDirectory() ? '/' : '') + (isSensitivePath(entry.name, cwd) ? ' [protected]' : ''));
     lines.push(`Top-level entries: ${names.join(', ') || '(empty)'}`);
   }
   return `<environment>\n${scrub(lines.join('\n')).replaceAll('</environment>', '&lt;/environment>')}\n</environment>`;

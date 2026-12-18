@@ -1,5 +1,6 @@
 import { scrub } from '../ledger.ts';
 import { runFile, type AttemptResult } from '../runner.ts';
+import { accessible } from './tools/util.ts';
 import { testPath } from '../target.ts';
 import { positive } from './tools/input.ts';
 
@@ -15,6 +16,7 @@ export async function seedRuns({ cwd, file, seeds, timeoutMs = defaultTimeoutMs,
   cwd: string; file: string; seeds: number[]; timeoutMs?: number; signal?: AbortSignal;
 }, progress: (result: AttemptResult) => void = () => {}) {
   testPath(cwd, file);
+  accessible(cwd, file);
   const results: AttemptResult[] = [];
   for (let offset = 0; offset < seeds.length && !signal?.aborted; offset += 4) {
     const batch = await Promise.allSettled(seeds.slice(offset, offset + 4).map(async seed => {

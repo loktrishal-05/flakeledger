@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import { constants, existsSync } from 'node:fs';
 import { open, readdir, realpath } from 'node:fs/promises';
 import { dirname, posix, resolve, win32 } from 'node:path';
@@ -57,7 +58,7 @@ async function* configuredFiles(root: string, patterns: string[]) {
 
 async function readInstruction(root: string, path: string) {
   const entry = await regularFile(root, path);
-  if (!entry) return;
+  if (!entry || isSensitivePath(path, root)) return;
   try {
     const file = await open(entry.abs, constants.O_RDONLY | constants.O_NONBLOCK);
     try {

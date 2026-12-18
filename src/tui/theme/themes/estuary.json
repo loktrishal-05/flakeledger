@@ -1,0 +1,32 @@
+{
+  "id": "estuary",
+  "name": "Estuary",
+  "variant": "dark",
+  "colors": {
+    "canvas": "#0F1C22",
+    "surface": "#162930",
+    "surfaceRaised": "#213940",
+    "textPrimary": "#E2F5F4",
+    "textSecondary": "#B1CED1",
+    "textMuted": "#87ABAE",
+    "rule": "#36535B",
+    "accent": "#5DE0CB",
+    "focus": "#B7EAFF",
+    "running": "#81BFFF",
+    "pass": "#8EE491",
+    "failure": "#FF988B",
+    "unstable": "#FAD57F",
+    "runnerError": "#D1ADFF",
+    "blocked": "#FFA96E",
+    "receipt": "#9FDBE6",
+    "proposed": "#B7BAFF",
+    "diffAdded": "#A3E7BD",
+    "diffRemoved": "#FFA9A4",
+    "synKeyword": "#B7BAFF",
+    "synString": "#8EE491",
+    "synNumber": "#FAD57F",
+    "synComment": "#87ABAE",
+    "synFunction": "#81BFFF",
+    "synType": "#5DE0CB"
+  }
+}

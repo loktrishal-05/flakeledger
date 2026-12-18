@@ -1,0 +1,32 @@
+{
+  "id": "thicket",
+  "name": "Thicket",
+  "variant": "dark",
+  "colors": {
+    "canvas": "#121F16",
+    "surface": "#1D2D20",
+    "surfaceRaised": "#293C29",
+    "textPrimary": "#E8F4DC",
+    "textSecondary": "#B9CFAC",
+    "textMuted": "#92AC8D",
+    "rule": "#435B42",
+    "accent": "#A7DC69",
+    "focus": "#DFF59D",
+    "running": "#76D2E0",
+    "pass": "#77E8AF",
+    "failure": "#FF9081",
+    "unstable": "#EDD771",
+    "runnerError": "#D8B0FF",
+    "blocked": "#F5AD71",
+    "receipt": "#9AD4C2",
+    "proposed": "#DFC3ED",
+    "diffAdded": "#ABF1BB",
+    "diffRemoved": "#FFA69A",
+    "synKeyword": "#DFC3ED",
+    "synString": "#77E8AF",
+    "synNumber": "#EDD771",
+    "synComment": "#92AC8D",
+    "synFunction": "#76D2E0",
+    "synType": "#A7DC69"
+  }
+}

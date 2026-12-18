@@ -1,0 +1,32 @@
+{
+  "id": "apricot",
+  "name": "Apricot",
+  "variant": "light",
+  "colors": {
+    "canvas": "#FFF5E9",
+    "surface": "#F9E8D6",
+    "surfaceRaised": "#EEDAC3",
+    "textPrimary": "#392419",
+    "textSecondary": "#624837",
+    "textMuted": "#866B5D",
+    "rule": "#DBC0AA",
+    "accent": "#A34619",
+    "focus": "#81341C",
+    "running": "#216187",
+    "pass": "#33672B",
+    "failure": "#AF2438",
+    "unstable": "#815506",
+    "runnerError": "#813C89",
+    "blocked": "#974019",
+    "receipt": "#41626A",
+    "proposed": "#764374",
+    "diffAdded": "#24673F",
+    "diffRemoved": "#A32B34",
+    "synKeyword": "#764374",
+    "synString": "#33672B",
+    "synNumber": "#815506",
+    "synComment": "#866B5D",
+    "synFunction": "#216187",
+    "synType": "#A34619"
+  }
+}

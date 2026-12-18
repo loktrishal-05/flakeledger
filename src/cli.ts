@@ -101,6 +101,16 @@ async function printExtensions(cwd: string, args: string[], kind: 'commands' | '
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
+    if (command === 'completion') {
+      const { completionScript } = await import('./completion.ts');
+      const shell = args[0];
+      if (shell !== 'bash' && shell !== 'zsh' && shell !== 'fish' && shell !== 'powershell') {
+        console.error('Usage: flakeledger completion bash|zsh|fish|powershell');
+        return 2;
+      }
+      process.stdout.write(completionScript(shell));
+      return 0;
+    }
     if (command === 'commands' || command === 'agents') return await printExtensions(cwd, args, command);
     if (command === 'exec') {
       const { runExec } = await import('./exec.ts');
@@ -271,6 +281,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'redteam':
     case 'stats':
     case 'exec':
+    case 'completion':
     case 'sessions':
       return execute(command, argv.slice(1));
     case '--version':

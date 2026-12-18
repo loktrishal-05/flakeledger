@@ -183,7 +183,7 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
       ? [{ role: 'user', content: prompt }, { role: 'assistant', content: assistantText }]
       : [{ role: 'user', content: prompt }]),
   };
-  const session = new AgentSession({ ...options, sessionId: id, bus }, resumed);
+  const session = new AgentSession({ ...options, sessionId: id, bus, onMasked: () => stderr.write('Secret masked before model transmission.\n') }, resumed);
   const start = performance.now();
   let code = 1;
   try {
@@ -192,8 +192,9 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
     await flush();
     if (!args.json) stderr.write(usage(session, start));
     if (result.reason === 'done' || result.reason === 'max-turns') {
-      if (args.output) writeFileSync(safePath(cwd, args.output), result.text);
-      if (!args.json) stdout.write(result.text + (result.text.endsWith('\n') ? '' : '\n'));
+      const text = scrub(result.text, environmentSecrets(env).concat(environmentSecrets()));
+      if (args.output) writeFileSync(safePath(cwd, args.output), text);
+      if (!args.json) stdout.write(text + (text.endsWith('\n') ? '' : '\n'));
       code = result.reason === 'done' ? 0 : 3;
     }
     return code;

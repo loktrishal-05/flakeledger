@@ -12,7 +12,7 @@ function project(t: TestContext) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'tools-')));
   const controller = new AbortController();
   const chunks: string[] = [];
-  const ctx: ToolContext = { cwd, signal: controller.signal, sessionId: t.name, readFiles: new Set(),
+  const ctx: ToolContext = { cwd, signal: controller.signal, sessionId: t.name, readFiles: new Map<string, string>(),
     progress: chunk => chunks.push(chunk) };
   t.after(() => {
     todoStore.delete(ctx.sessionId);
@@ -28,11 +28,11 @@ function project(t: TestContext) {
 }
 
 test('write creates parents and requires a successful read before overwriting', async t => {
-  const { run, get } = project(t);
+  const { run, get, registry, ctx } = project(t);
   const path = 'sub/file';
   const created = await run('write', { path, content: 'hello 🌎\n' });
   assert.deepEqual(created.changes, [{ path, kind: 'added', additions: 1, deletions: 0 }]);
-  assert.match((await run('write', { path, content: '' })).output, /Read the file before overwriting it/);
+  assert.match((await registry.run('write', { path, content: '' }, { ...ctx, sessionId: 'other', readFiles: new Map() })).output, /Read the file before overwriting it/);
   assert.equal(get(path), 'hello 🌎\n');
   await run('read', { path });
   const result = await run('write', { path, content: '' });
@@ -70,9 +70,10 @@ test('edit fallback trims trailing whitespace per line and preserves CRLF', asyn
 });
 
 test('patch preflights every file and hunk before add, delete and update', async t => {
-  const { patch, put, get, cwd } = project(t);
+  const { patch, put, get, cwd, run } = project(t);
   put('old', 'old');
   put('file', 'head\r\na\r\nb\r\nc\r\n');
+  for (const path of ['old', 'file']) await run('read', { path });
   const body = '*** Add File: sub/new\n+abc\n*** Delete File: old\n*** Update File: file\n@@ head\n a\n-b\n+B\n@@\n';
   assert.equal((await patch(body + '-missing\n+C')).ok, false);
   assert.equal(get('old'), 'old');
@@ -212,4 +213,50 @@ test('admission precedes every mutation including earlier files in a patch', asy
   ]) assert.match(result.output, /Critical client-side/);
   assert.equal(get(path), 'safe');
   assert.equal(existsSync(join(cwd, 'other')), false);
+});
+
+test('patch requires each existing target to be read and forgets deleted paths', async t => {
+  const { put, run, patch, get, ctx } = project(t);
+  const path = 'note';
+  put(path, 'one');
+  const update = '*** Update File: note\n@@\n-one\n+two';
+  const remove = '*** Delete File: note';
+  for (const section of [update, remove]) {
+    const result = await patch(section);
+    assert.equal(result.ok, false);
+    assert.match(result.output, /note.*Read/);
+    assert.equal(get(path), 'one');
+  }
+  await run('read', { path });
+  for (const section of [update, remove]) assert.equal((await patch(section)).ok, true);
+  assert.equal(ctx.readFiles.size, 0);
+});
+
+test('ranged reads detect external changes beyond the range across all mutations', async t => {
+  const { put, run, patch, get } = project(t);
+  const path = 'note';
+  put(path, 'one\r\ntwo');
+  await run('read', { path, limit: 1 });
+  const changed = 'one\r\nnew';
+  put(path, changed);
+  const replace = () => run('edit', { path, oldString: 'one', newString: 'a\nb' });
+  for (const result of [
+    await replace(), await run('write', { path, content: 'lost' }),
+    await patch('*** Delete File: note'), await patch('*** Update File: note\n@@\n-one\n+two'),
+  ]) {
+    assert.equal(result.ok, false);
+    assert.match(result.output, /stale.*re-read note/i);
+  }
+  assert.equal(get(path), changed);
+  await run('read', { path });
+  assert.equal((await replace()).ok, true);
+  assert.equal(get(path), 'a\r\nb\r\nnew');
+});
+
+test('own creation and overwrite refresh the next edit', async t => {
+  const { run, get } = project(t);
+  const path = 'mine';
+  for (const content of ['first', 'second']) assert.equal((await run('write', { path, content })).ok, true);
+  assert.equal((await run('edit', { path, oldString: 'second', newString: 'third' })).ok, true);
+  assert.equal(get(path), 'third');
 });

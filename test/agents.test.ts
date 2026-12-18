@@ -243,3 +243,14 @@ test('the TUI launches a flagged custom agent and renders tagged delegation prog
   const [session] = await store.list({ cwd });
   assert.equal(session?.agent, 'review');
 });
+
+test('task cannot inherit a parent read or refresh its stale hash', async t => {
+  const overwrite = call('write', { path: 'note.txt', content: 'child change' });
+  const parent = scriptedModel({ turns: [read, delegate(), overwrite, 'done'] });
+  const child = scriptedModel({ turns: [overwrite, read, overwrite, 'done'] });
+  const { session, events } = await setup(t, parent, child, { mode: 'auto' });
+  await session.turn('start');
+  const results = events.flatMap(event => event.type === 'tool.result' ? [event.output] : []);
+  assert.match(JSON.stringify(child.requests[1]?.messages), /Read the file before overwriting it/);
+  assert.match(results.at(-1)!, /Stale file, re-read note.txt/);
+});

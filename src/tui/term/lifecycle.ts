@@ -1,3 +1,4 @@
+import { scrub } from '../../ledger.ts';
 import type { EventEmitter } from "node:events";
 import type { Renderer } from "./renderer.ts";
 
@@ -34,7 +35,7 @@ export function installRestore(renderer: Pick<Renderer, "stop">, { process, onSi
   function crash(error: unknown) {
     restore();
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
-    process.stderr.write(message + "\n");
+    process.stderr.write(scrub(message) + "\n");
     process.exit(1);
   }
 

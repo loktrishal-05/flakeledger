@@ -131,12 +131,9 @@ export class McpManager {
         const directory = server.cwd === undefined ? cwd : safePath(cwd, server.cwd);
         if (!statSync(directory).isDirectory()) throw new Error('Invalid MCP working directory');
         const [command, ...args] = server.command;
-        let stderr = Buffer.alloc(0);
         client = new McpStdioClient({
           command: resolveExecutable(command!), args, cwd: directory, env: expand(server.env, env, secrets, server.envAllow), requestTimeoutMs,
-          stderr(chunk) {
-            stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-8192));
-          },
+          stderr() { /* Discard untrusted diagnostics, including split secrets. */ },
         });
       } else {
         const headers = expand(server.headers, env, secrets, server.envAllow);

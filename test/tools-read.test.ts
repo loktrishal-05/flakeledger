@@ -14,7 +14,7 @@ function project(t: TestContext) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'tools-')));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const controller = new AbortController();
-  const ctx: ToolContext = { cwd, signal: controller.signal, sessionId: 'test', readFiles: new Set() };
+  const ctx: ToolContext = { cwd, signal: controller.signal, sessionId: 'test', readFiles: new Map<string, string>() };
   const registry = new ToolRegistry();
   for (const tool of readOnlyTools()) registry.register(tool);
   function write(file: string, data = 'hello') {
@@ -81,7 +81,7 @@ test('read counts CRLF lines, numbers ranges and records successful reads only',
   write('binary', 'a\0b');
   assert.match((await run('read', { path: 'binary' })).output, /binary/i);
   assert.equal((await run('read', { path: '.' })).ok, false);
-  assert.deepEqual([...ctx.readFiles], [abs]);
+  assert.deepEqual([...ctx.readFiles.keys()], [abs]);
   assert.equal(isBinary(Buffer.alloc(8193, 1).fill(0, 8192)), false);
 });
 

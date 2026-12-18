@@ -29,7 +29,7 @@ before(async () => {
 });
 after(() => { server.close(); server.closeAllConnections(); });
 
-const ctx = { cwd: '.', sessionId: 'test', readFiles: new Set<string>(), signal: new AbortController().signal };
+const ctx = { cwd: '.', sessionId: 'test', readFiles: new Map<string, string>(), signal: new AbortController().signal };
 function local(path = '', extra = {}, signal = ctx.signal) {
   return webfetch.execute({ url: base + '/' + path, ...extra }, { ...ctx, signal, webfetch: { allowPrivate: true } });
 }

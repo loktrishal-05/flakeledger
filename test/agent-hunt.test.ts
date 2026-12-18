@@ -24,7 +24,7 @@ function project(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'agent-hunt-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const controller = new AbortController();
-  const ctx = { cwd, signal: controller.signal, sessionId: 'test', readFiles: new Set<string>() };
+  const ctx = { cwd, signal: controller.signal, sessionId: 'test', readFiles: new Map<string, string>() };
   const registry = new ToolRegistry();
   for (const tool of allTools()) registry.register(tool);
   const write = (path: string, condition: string, body = '') => writeFileSync(join(cwd, path), `

@@ -12,7 +12,7 @@ test('question validates choices and passes answers through', async () => {
   for (const options of [['a'], Array(7).fill('a'), ['', 'b'], [1, 2]]) {
     assert.equal(question.validate({ ...q, options }).ok, false);
   }
-  const ctx = { cwd: '.', readFiles: new Set<string>(), signal: new AbortController().signal, sessionId: 'test' };
+  const ctx = { cwd: '.', readFiles: new Map<string, string>(), signal: new AbortController().signal, sessionId: 'test' };
   for (const answer of ['red', 'other color', ['red', 'blue'], undefined]) {
     const input = { ...q, multiple: Array.isArray(answer) };
     const result = await question.execute(input, { ...ctx, ask: async value => {

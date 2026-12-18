@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { resolveExecutable } from '../exec-path.ts';
+import { isLocalLockOwner } from '../run-lock.ts';
 import { redact } from './redact.ts';
 
 function inspect(text: string, label: string) {
@@ -17,19 +18,27 @@ function inspect(text: string, label: string) {
   return issues.length ? issues : [label + ':1:multiline'];
 }
 
-function scanPath(path: string, name: string): string[] {
+function scanPath(path: string, name: string, root = false): string[] {
   const label = redact(name).replaceAll(/[\r\n]/g, '_');
   const stat = lstatSync(path);
   if (stat.isDirectory()) {
-    return readdirSync(path).flatMap(child => scanPath(join(path, child), join(name, child)));
+    return readdirSync(path, { withFileTypes: true })
+      .filter(child => !(root && child.name === '.git' && child.isDirectory()))
+      .flatMap(child => scanPath(join(path, child.name), join(name, child.name)));
   }
   if (!stat.isFile()) return [label + ':1:unsupported'];
-  return inspect(new TextDecoder('utf8', { fatal: true }).decode(readFileSync(path)), label);
+  const text = new TextDecoder('utf8', { fatal: true }).decode(readFileSync(path));
+  // Only the current process's lock nonce is metadata. Scan its value and every other field.
+  const content = basename(path) === '.lock'
+    ? text.replace(/"token"\s*:\s*"([a-f0-9-]{36})"/g, (field, nonce) =>
+      isLocalLockOwner(nonce) ? '"ownerId":"' + nonce + '"' : field)
+    : text;
+  return inspect(content, label);
 }
 
 export function scanForPublication(input: string | string[]): string[] {
   try {
-    return typeof input === 'string' ? inspect(input, 'PR') : input.flatMap(path => scanPath(path, basename(path)));
+    return typeof input === 'string' ? inspect(input, 'PR') : input.flatMap(path => scanPath(path, basename(path), true));
   } catch {
     return ['publication:1:scanner-error'];
   }

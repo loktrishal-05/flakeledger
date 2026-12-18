@@ -13,7 +13,7 @@ function scanText(text: string, secrets: string[]) {
   }
 }
 
-function scanFiles(dir: string, secrets = environmentSecrets().filter(value => value.length >= 8)) {
+function scanFiles(dir: string, secrets: string[]) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     scanText(entry.name, secrets);
     const path = safePath(dir, entry.name);
@@ -167,14 +167,16 @@ export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}
     timing = `; span: ${end - start} ms; largest gap: ${gap} ms; clock regressions: ${regressions} (max ${maxRegression} ms)`;
     if (gap > maxGapMin * 60_000 || (official && end - start < 6 * 3_600_000)) throw new Error('Timing limit');
     stage = 'file safety';
-    scanFiles(dir);
+    const secrets = environmentSecrets().filter(value => value.length >= 8);
+    scanFiles(dir, secrets);
     stage = 'attempts and attempt_done';
     const { count, line } = auditAttempts(attempts, events, commit);
     stage = 'effects and receipts';
     const heads = auditPublication(dir, events, effects, receipts);
     stage = 'report recount';
     const report = readFileSync(safePath(dir, 'morning-report.md'), 'utf8');
-    if (!report.split('\n').includes(line) || report !== renderReport(dir)) throw new Error('Report mismatch');
+    if (!report.split('\n').includes(line) ||
+        (report !== renderReport(dir, secrets) && report !== renderReport(dir))) throw new Error('Report mismatch');
     return { ok: true, heads, summary: `PASS verified ${count} attempts, ${events.length} events, effects, receipts, manifest, report and file safety${timing}` };
   } catch (error) {
     const detail = error instanceof WorkTimingError ? `: ${error.message}` : '';

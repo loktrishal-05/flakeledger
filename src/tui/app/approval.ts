@@ -98,7 +98,7 @@ export class Approvals {
     }
     if (!first) return 0;
     const { tool, target, input } = first.req;
-    const body = rows(`Approve ${tool}: ${JSON.stringify(target)}`);
+    const body = rows(`Approve ${tool}: ${JSON.stringify(target)}\n${first.req.reason}${tool === "bash" ? "\n" + first.req.title : ""}`);
     const diff = preview(input);
     if (diff) body.push(...highlight(diff, 'diff', ctx.palette).slice(0, 6));
     const footer = rows(legend);

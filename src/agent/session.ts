@@ -1,3 +1,4 @@
+import { classifyCommand } from '../security/command.ts';
 import { withToolCorrections } from './tool-corrections.ts';
 import { isTirion } from './providers/tirion.ts';
 import { addAbortListener } from 'node:events';
@@ -102,10 +103,22 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   for (const target of targets) {
     // A literal target containing glob characters must not grant access to other targets.
     const sessionGrants = rules.filter(rule => rule.tool === tool && rule.pattern === target);
-    const { action, reason } = failClosed(evaluate({ root: run.ctx.cwd, tool, kind, target, mode, configRules, sessionGrants, readOnlyHint: entry.readOnlyHint }), interactive);
+    let { action, reason } = failClosed(evaluate({ root: run.ctx.cwd, tool, kind, target, mode, configRules, sessionGrants, readOnlyHint: entry.readOnlyHint }), interactive);
+    let title = entry.title(parsed.value);
+    if (tool === 'bash') {
+      const policy = classifyCommand(target, run.ctx.cwd);
+      title = JSON.stringify(policy);
+      if (action !== 'deny') {
+        if (policy.classification === 'restricted' || policy.classification === 'unknown') {
+          action = mode === 'build' && !options.headless && interactive ? 'ask' : 'deny';
+        } else if (policy.classification === 'build') action = interactive ? 'ask' : 'deny';
+      }
+      reason = (reason.startsWith('config rule') ? reason + '; ' : '') + policy.reason + (action === 'deny' ? ' ? run it yourself or approve in the TUI build mode' : '');
+      if (action !== 'ask') run.emit('tool.approval', { callId, tool, reason, decision: action === 'deny' ? 'deny' : 'allow-once' });
+    }
     if (action === 'deny') return { approved: false, reason };
     if (action === 'ask') {
-      const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
+      const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title, reason });
       if (!answer.approved) return answer;
     }
   }

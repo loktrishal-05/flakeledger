@@ -9,6 +9,10 @@ export class RunLockedError extends Error {}
 const LOCK_REFRESH_MS = 5000;
 const localOwners = new Set<string>();
 
+export function isLocalLockOwner(token: string) {
+  return localOwners.has(token);
+}
+
 function create(path: string, owner: string) {
   try {
     writeFileSync(path, owner, { flag: 'wx' });

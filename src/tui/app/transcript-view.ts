@@ -45,8 +45,9 @@ function toolLines(card: ToolCard, width: number, ctx: AppContext, expanded: boo
     { text: ` ${mark}`, style: palette.style(result && !result.ok ? 'failure' : color) },
     { text: time, style: palette.style('textMuted', { dim: true }) },
   ]];
+  const progress = card.tool === 'task' ? card.progress : result ? [] : card.progress.slice(-3);
+  for (const text of progress) lines.push([{ text }]);
   if (result && expanded) return lines.concat(details(card, ctx));
-  if (!result) for (const text of card.progress.slice(-3)) lines.push([{ text }]);
   return lines;
 }
 

@@ -1,10 +1,11 @@
 import { expandCommand, type Command } from '../../agent/commands.ts';
 import { commandOutput } from '../../agent/tools/bash.ts';
 import { TextBuffer } from './editor/buffer.ts';
-import { slashCompleter } from './editor/complete.ts';
+import { detectTrigger, slashCompleter } from './editor/complete.ts';
 import type { AgentEvent } from '../../agent/events.ts';
 import type { McpStatus } from '../../agent/mcp.ts';
-import type { Mode } from '../../agent/permissions.ts';
+import { restrictMode, type Mode } from '../../agent/permissions.ts';
+import type { AgentDefinition } from '../../agent/prompt/agents.ts';
 import type { ApprovalRequest } from '../../agent/session.ts';
 import { isRecord } from '../../config/schema.ts';
 import { diagnostic } from '../../ledger.ts';
@@ -27,8 +28,10 @@ import type { AppContext, View } from './view.ts';
 export type SessionOptions = {
   mode?: Mode; agent?: string; model?: string; branch?: string; hidden?: boolean; scrollSpeed?: number;
   cwd?: string;
+  modelPinned?: boolean;
   runShell?: typeof commandOutput;
   commands?: Command[];
+  agents?: AgentDefinition[];
   runTurn(prompt: string, files: string[], turn?: { agent?: string; model?: string }): unknown;
   interrupt?(): void;
   onCommand?(name: string, args: string): unknown;
@@ -95,16 +98,26 @@ export class SessionView implements View {
   #hidden: boolean;
   #busy = false;
   #chain?: Chain;
+  #requestedMode: Mode;
+  #modelPinned: boolean;
   mode: Mode;
   agent: string;
   model: string;
 
   constructor(options: SessionOptions) {
-    this.#options = options;
+    this.#options = { ...options, agents: options.agents?.filter(agent => agent.scope !== 'subagent') };
     this.#hidden = !!options.hidden;
     this.mode = options.mode ?? 'build';
+    this.#requestedMode = this.mode;
     this.agent = options.agent ?? 'build';
+    this.#selectAgent(this.agent);
     this.model = options.model ?? '';
+    this.#modelPinned = !!options.modelPinned;
+  }
+
+  modelFor(id = this.agent) {
+    const selected = this.#options.agents?.find(agent => agent.id === id);
+    return this.#modelPinned ? this.model : selected?.model ?? this.model;
   }
 
   reset(events: readonly AgentEvent[] = []) {
@@ -122,16 +135,20 @@ export class SessionView implements View {
     else showDialog(ctx, palette ? 'Commands' : 'Help', `${commands}\n\nTab: agent   Esc: interrupt   Ctrl+X D: details   Ctrl+X B: sidebar\nAny key to close`);
   }
 
-  #setMode(mode: Mode) {
-    this.#options.onMode?.(mode);
-    this.mode = mode;
+  #selectAgent(id: string) {
+    const agent = this.#options.agents?.find(entry => entry.id === id);
+    this.mode = id === 'build' ? this.#requestedMode : restrictMode(this.#requestedMode, agent?.mode ?? 'plan');
+    this.agent = id;
+    this.#options.onMode?.(this.mode);
   }
 
   #suggestions() {
-    if (!this.editor.text.startsWith('/')) return [];
+    if (!this.editor.text.startsWith('/') && !this.editor.text.startsWith('@@')) return;
     const buffer = new TextBuffer();
     buffer.insert(this.editor.text);
-    return slashCompleter(this.#options.commands ?? []).suggest(buffer);
+    const trigger = detectTrigger(buffer);
+    const completer = slashCompleter(this.#options.commands ?? [], this.#options.agents);
+    return { buffer, trigger, completer, rows: completer.suggest(buffer) };
   }
 
   async #custom(cmd: Command, args: string, ctx: AppContext) {
@@ -161,11 +178,13 @@ export class SessionView implements View {
         return;
       case 'mode':
         if (args !== 'plan' && args !== 'build' && args !== 'auto') throw new Error('Use /mode plan|build|auto');
-        return this.#setMode(args);
+        this.#requestedMode = args;
+        return this.#selectAgent(this.agent);
       case 'model':
         if (!args) throw new Error('Use /model provider/model');
         hooks.onModel?.(args);
         this.model = args;
+        this.#modelPinned = true;
         return;
       case 'theme': {
         const { theme, warning } = resolveTheme(args, loadThemes().themes);
@@ -202,7 +221,11 @@ export class SessionView implements View {
       } else {
         this.#begin();
         this.#messages.scroll.scrollToBottom();
-        const result = this.#options.runTurn(prompt, []);
+        const mention = prompt.startsWith('@@') ? prompt.indexOf(' ') : -1;
+        const id = mention > 2 ? prompt.slice(2, mention) : undefined;
+        const selected = this.#options.agents?.some(agent => agent.id === id);
+        const result = selected ? this.#options.runTurn(prompt.slice(mention + 1).trimStart(), [], { agent: id })
+          : this.#options.runTurn(prompt, []);
         if (result) await result;
       }
     } catch (error) {
@@ -224,14 +247,16 @@ export class SessionView implements View {
       case 'sidebar.toggle': this.#hidden = !this.#hidden; break;
       case 'input.submit': void this.#submit(ctx); break;
       case 'agent.cycle': {
-        const first = this.#suggestions()[0];
-        if (first) {
-          this.editor.text = '/' + first.label + ' ';
+        const suggestions = this.#suggestions();
+        const first = suggestions?.rows[0];
+        if (first && suggestions) {
+          suggestions.completer.accept(suggestions.buffer, first);
+          this.editor.text = suggestions.buffer.text();
           return true;
         }
         if (this.running) return true;
-        this.#setMode(this.agent === 'plan' ? 'build' : 'plan');
-        this.agent = this.mode;
+        const ids = this.#options.agents?.map(agent => agent.id) ?? ['build', 'plan'];
+        this.#selectAgent(ids[(ids.indexOf(this.agent) + 1) % ids.length]!);
         break;
       }
       default: return this.#messages.action(name);
@@ -269,7 +294,7 @@ export class SessionView implements View {
     const elapsed = this.#start === undefined ? undefined : this.#tick - this.#start;
     const t = this.transcript;
     drawStatus(buf, { ...r, y: statusY, height: 1 }, ctx, {
-      mode: this.mode, agent: this.agent, model: this.model, branch: this.#options.branch,
+      mode: this.mode, agent: this.agent, model: this.modelFor(), branch: this.#options.branch,
       tokens: t.input + t.output, cost: t.cost, elapsed,
     });
     const sidebar = !this.#hidden && r.width >= 120 ? 36 : 0;
@@ -283,9 +308,11 @@ export class SessionView implements View {
       buf.write(r.x, editorY, `❯ ${text}`, ctx.palette.style('accent'), body.width);
       if (!this.#approvals.pending) this.#cursor = { x: r.x + Math.min(body.width - 1, 2 + stringWidth(text)), y: editorY };
     }
-    for (const item of this.#suggestions().reverse()) {
+    const { trigger, rows = [] } = this.#suggestions() ?? {};
+    for (const item of rows.reverse()) {
       if (body.height <= 1) break;
-      buf.write(body.x, body.y + --body.height, `/${item.label}  ${item.detail}`, ctx.palette.style('textMuted'), body.width);
+      buf.write(body.x, body.y + --body.height, `${trigger?.kind === 'agent' ? '@@' : '/'}${item.label}  ${item.detail}`,
+        ctx.palette.style('textMuted'), body.width);
     }
     body.height -= this.#approvals.draw(buf, body, ctx);
     if (elapsed !== undefined && body.height > 0) {

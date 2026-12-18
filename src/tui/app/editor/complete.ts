@@ -41,10 +41,10 @@ export function substringMatch(query: string, items: string[]): Match[] {
   });
 }
 
-export function slashCompleter(commands: Command[]) {
+export function slashCompleter(commands: Command[], agents: ReturnType<Sources['agents']> = []) {
   const items = builtins.map(name => ({ name, description: "Built-in" }));
   return new Completer({
-    files: () => [], agents: () => [],
+    files: () => [], agents: () => agents,
     commands: () => [...items, ...commands.filter(cmd => !cmd.warning)],
   });
 }

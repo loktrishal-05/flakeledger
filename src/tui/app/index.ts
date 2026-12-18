@@ -11,6 +11,7 @@ import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
 import type { ConfigFlags } from '../../config/load.ts';
 import { loadCommands } from '../../agent/commands.ts';
+import { loadAgents } from '../../ext/agents.ts';
 import { configDir, dataDir } from '../../config/paths.ts';
 import type { FlakeConfig } from '../../config/schema.ts';
 import { resolveExecutable } from '../../exec-path.ts';
@@ -72,6 +73,11 @@ export async function startTui(options: Options) {
   const { config, flags, store = new SessionStore(dataDir()) } = options;
   // The store records resolve(cwd); compare against the same form (forward slashes, trailing separators).
   const cwd = resolve(options.cwd);
+  const extensions = { cwd, configDir: configDir(), config };
+  const agents = await loadAgents(extensions);
+  const primary = agents.filter(entry => entry.scope !== 'subagent');
+  const selected = primary.find(entry => entry.id === (flags.agent ?? config.defaultAgent ?? 'build'));
+  if (!selected) throw new RangeError('Unknown primary agent');
   const latest = flags.continue ? await store.latest(cwd) : undefined;
   if (flags.continue && !latest) throw new Error('No session for this project');
   const registry = new ToolRegistry();
@@ -79,6 +85,7 @@ export async function startTui(options: Options) {
   const mcp = new McpManager({ config: config.mcp, cwd, env: process.env, reserved: registry.list().map(t => t.name) });
   const startup = new AbortController();
   let agent: AgentSession | undefined;
+  let baseModel: ReturnType<typeof modelOptions> | undefined;
   let controller: AbortController | undefined;
   let writing = Promise.resolve();
   let failure: unknown;
@@ -86,17 +93,17 @@ export async function startTui(options: Options) {
   let id = flags.session ?? latest?.id;
   const bus = new EventBus();
   const view = new SessionView({
-    mode: config.defaultAgent === 'plan' && !flags.mode ? 'plan' : config.mode,
-    agent: config.defaultAgent, model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
+    mode: config.mode, agent: selected.id, agents, modelPinned: !!flags.model,
+    model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
     hidden: config.tui?.sidebar === 'hide', scrollSpeed: config.tui?.scrollSpeed,
-    cwd, commands: await loadCommands({ cwd, configDir: configDir(), config }),
+    cwd, commands: await loadCommands(extensions),
     getMcpStatus: () => Object.keys(config.mcp ?? {}).length ? mcp.status() : undefined,
     runTurn(prompt, files, turn) { active = run(prompt, files, turn); return active; },
     interrupt: () => controller?.abort(),
     onMode: mode => agent?.setMode(mode),
     onModel(ref) {
-      const info = resolveModel(ref, config, process.env);
-      agent?.setModel(createProvider(info), ref, info);
+      baseModel = modelOptions(ref);
+      agent?.setModel(baseModel.model, ref, baseModel);
     },
     onNew: () => open(),
     async onSessions() {
@@ -119,12 +126,13 @@ export async function startTui(options: Options) {
   async function open(existing?: string) {
     await writing;
     if (failure) throw failure;
-    const selected = existing ?? (await store.create({ cwd, model: view.model, mode: view.mode, agent: view.agent })).id;
+    const selected = existing ?? (await store.create({ cwd, model: view.modelFor(), mode: view.mode, agent: view.agent })).id;
     const { events, integrity, meta } = await store.load(selected);
     if (!integrity.ok || !meta || meta.cwd !== scrub(cwd)) throw new Error('Invalid session chain or project mismatch');
     id = selected;
     agent = undefined;
-    if (!flags.model && meta.model) view.model = meta.model;
+    baseModel = undefined;
+    if (existing && !flags.model && meta.model) view.model = meta.model;
     resume = resumeFrom(events);
     view.reset(events);
     view.setChain({ ok: integrity.ok, events: events.length });
@@ -138,10 +146,16 @@ export async function startTui(options: Options) {
     return chain;
   }
 
-  function makeAgent(ref: string) {
+  function modelOptions(ref: string) {
     const info = resolveModel(ref, config, process.env);
+    return { model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow };
+  }
+
+  function makeAgent(ref: string) {
     const sessionId = id!;
+    baseModel ??= modelOptions(ref);
     return new AgentSession({
+      agents, resolveModel: modelOptions,
       compaction: config.compaction,
       onTitle(title) {
         bus.emit(makeEvent('session.title', { sessionId, turn: 1, at: new Date().toISOString() }, { title }));
@@ -149,7 +163,7 @@ export async function startTui(options: Options) {
         void verify().catch(() => undefined);
       },
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
-      model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow,
+      ...baseModel,
       systemPrompt: 'Help with code in the current project. Follow project instructions and respect the selected permissions.',
       ask: q => view.ask(q), webfetch: config.webfetch,
       approve: req => projectApproval(dataDir(), cwd, view, req),
@@ -158,18 +172,18 @@ export async function startTui(options: Options) {
 
   async function run(prompt: string, files: string[], turn?: { agent?: string; model?: string }) {
     if (failure) throw failure;
-    const initial = view.model || turn?.model;
-    if (!initial) throw new Error(DEFAULT_MODEL_GUIDANCE);
-    agent ??= makeAgent(initial);
-    const ref = turn?.model;
-    const info = ref ? resolveModel(ref, config, process.env) : undefined;
-    const override = {
-      ...(info && { model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow }),
-      ...(turn?.agent === 'plan' && { mode: 'plan' as const }),
-    };
+    const name = turn?.agent ?? view.agent;
+    if (!primary.some(entry => entry.id === name)) throw new RangeError('Unknown primary agent');
+    const ref = turn?.model ?? view.modelFor(name);
+    if (!ref) throw new Error(DEFAULT_MODEL_GUIDANCE);
+    agent ??= makeAgent(ref);
+    const override = ref === baseModel?.modelRef ? baseModel : modelOptions(ref);
     controller = new AbortController();
-    await agent.turn(prompt, { agent: turn?.agent, override, files, signal: controller.signal });
-    controller = undefined;
+    try {
+      await agent.turn(prompt, { agent: name, override, files, signal: controller.signal });
+    } finally {
+      controller = undefined;
+    }
     await verify();
   }
 

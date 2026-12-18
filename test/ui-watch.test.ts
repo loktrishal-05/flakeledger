@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { appendLine, runKey } from '../src/ledger.ts';
+import { TuiApp } from '../src/tui/app/app.ts';
+import { projectWatch, readWatch, WatchDesk, watchRun } from '../src/tui/app/watch.ts';
+import { main } from '../src/cli.ts';
+
+test('watch follows verified evidence, ignores torn tail and detaches without writes', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'watch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = (name: string) => join(dir, name + '.jsonl');
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ runId: 'shift', commit: 'base', expectedVerdicts: [] }));
+  appendLine(file('events'), { action: 'shift_started', config: { maxTirionCalls: 4 } });
+  function attempt(testId: string, seed: number, outcome: string) {
+    return appendLine(file('attempts'), { testId, seed, outcome, order: null, commit: 'base',
+      runKey: runKey('base', testId, seed, null), durationMs: 10 });
+  }
+  attempt('flaky', 1, 'fail');
+  attempt('flaky', 2, 'pass');
+  attempt('runner', 1, 'error');
+  attempt('flaky', 2, 'pass');
+  appendLine(file('events'), { action: 'fix_started', testId: 'flaky', state: 'PATCHING' });
+  appendLine(file('events'), { action: 'verification_candidate', testId: 'flaky', candidateSha: 'candidate' });
+  appendLine(file('events'), { action: 'verification_sample', testId: 'flaky', candidateSha: 'candidate', stage: 'base', sample: { outcome: 'fail', seed: 1 } });
+  appendLine(file('effects'), { effectKey: 'effect', phase: 'INTENT' });
+  const source = () => readWatch(dir);
+  const view = new WatchDesk(source);
+  view.refresh();
+  const data = projectWatch(source());
+  assert.equal(data.attempts, 3);
+  assert.deepEqual(data.tests.map(row => row.verdict), ['intermittent', 'error']);
+  assert.equal(data.pending, 1);
+  const app = TuiApp.headless(100, 24, view);
+  const done = app.start();
+  const screen = () => app.terminal.toLines().join('\n');
+  assert.match(screen(), /Base reproduction 1\/1 reproduced/);
+  assert.match(screen(), /Ledger chains valid/);
+  app.input('\x1b[B');
+  app.advance();
+  assert.match(screen(), /Runner errors 1/);
+  app.input('\x1b[A\r');
+  app.advance();
+  assert.match(screen(), /Latest seed 2/);
+  appendLine(file('events'), { action: 'verification_finished', testId: 'flaky', verdict: 'REPLAY_OK',
+    result: { candidateSha: 'candidate', evidence: { base: [], replay: [{ seed: 1, outcome: 'pass' }, { seed: 3, outcome: 'pass' }], freshSeeds: [3] } } });
+  appendLine(file('receipts'), { test: { id: 'flaky' }, change: { candidateSha: 'candidate' }, receiptId: 'receipt', sonar: { gate: 'pass' } });
+  appendFileSync(file('events'), '{"torn":');
+  const before = readFileSync(file('events'));
+  view.refresh();
+  app.ctx.requestRender();
+  app.advance();
+  assert.match(screen(), /Fresh replay 1\/1 passed/);
+  assert.match(screen(), /Receipt receipt \| Sonar pass/);
+  assert.match(screen(), /Verified replay 1/);
+  app.resize(40, 10);
+  app.advance();
+  assert.match(screen(), /Watch desk/);
+  app.input('q');
+  assert.equal(await done, 0);
+  assert.deepEqual(readFileSync(file('events')), before);
+  const log = t.mock.method(console, 'log', () => {});
+  assert.equal(await watchRun(dir), 0);
+  assert.match(String(log.mock.calls[0]!.arguments[0]), /Attempts 3/);
+  writeFileSync(file('attempts'), '{}\n');
+  view.refresh();
+  assert.match(view.summary().join(' '), /chain invalid/);
+  assert.equal(await watchRun(dir), 1);
+  t.mock.method(console, 'error', () => {});
+  assert.equal(await main(['watch', '../outside']), 2);
+  assert.equal(await main(['watch']), 2);
+});

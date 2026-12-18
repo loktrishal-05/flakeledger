@@ -95,7 +95,7 @@ function timeline(runDir: string) {
   return { window, activity, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
-export function renderReport(runDir: string): string {
+export function renderReport(runDir: string, secrets?: string[]): string {
   const rows = readAttempts(runDir);
   const unique = new Map(rows.map(row => [row.runKey, row]));
   const results = classify([...unique.values()]);
@@ -165,7 +165,7 @@ export function renderReport(runDir: string): string {
     '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
-  return scrub(report);
+  return scrub(report, secrets);
 }
 
 export function buildReport(runDir: string): string {

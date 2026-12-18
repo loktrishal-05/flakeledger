@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
@@ -120,4 +120,21 @@ describe('shadow snapshots', { skip: unavailable() }, () => {
       assert.equal(read('file'), value);
     }
   });
+});
+
+
+test('snapshots exclude protected material before staging and during restore', { skip: unavailable() }, async t => {
+  const { store, put, read, cwd, path } = project(t);
+  put('.env.local', 'snapshot-canary');
+  const first = await store.capture('first');
+  assert.equal(first.files, 0);
+  assert.deepEqual(store.skipped, ['.env.local']);
+  const hash = createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 16);
+  const objects = execFileSync(resolveExecutable('git'), ['--git-dir=' + path('private data/snapshots/' + hash),
+    'cat-file', '--batch-all-objects', '--batch-check=%(objecttype)'], { cwd, windowsHide: true });
+  assert.doesNotMatch(objects.toString(), /blob/);
+  put('.env.local', 'changed');
+  assert.equal(await store.diff(first.ref), '');
+  await store.restore(first.ref);
+  assert.equal(read('.env.local'), 'changed');
 });

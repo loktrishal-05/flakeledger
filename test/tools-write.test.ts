@@ -181,3 +181,35 @@ test('line LCS counts, large-file fallback and unified ranges', () => {
   assert.equal(unifiedDiff('f', 'a\nb\nc\n', 'A\nb\nC\n', 0), '--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-a\n+A\n@@ -3,1 +3,1 @@\n-c\n+C\n');
   assert.match(unifiedDiff('f', '', 'a'), /@@ -0,0 \+1,1 @@\n\+a\n\\ No newline/);
 });
+
+
+test('protected content never reaches tool results or patch diffs', async t => {
+  const { put, get, run, patch } = project(t);
+  const path = '.env';
+  put(path, 'hidden-canary');
+  for (const result of [
+    await run('read', { path }), await run('write', { path, content: 'new' }),
+    await run('edit', { path, oldString: 'old', newString: 'new' }),
+    await patch('*** Delete File: ' + path), await run('bash', { command: 'cat .env' }),
+  ]) {
+    assert.equal(result.ok, false);
+    assert.match(result.output, /Protected file/);
+    assert.doesNotMatch(result.output, /hidden-canary/);
+  }
+  assert.equal(get(path), 'hidden-canary');
+});
+
+test('admission precedes every mutation including earlier files in a patch', async t => {
+  const { put, get, run, patch, cwd } = project(t);
+  const path = 'index.jsx';
+  const content = 'VITE_SECRET=unsafe';
+  put(path, 'safe');
+  await run('read', { path });
+  for (const result of [
+    await run('write', { path, content }),
+    await run('edit', { path, oldString: 'safe', newString: content }),
+    await patch('*** Add File: other\n+ok\n*** Update File: index.jsx\n@@\n-safe\n+' + content),
+  ]) assert.match(result.output, /Critical client-side/);
+  assert.equal(get(path), 'safe');
+  assert.equal(existsSync(join(cwd, 'other')), false);
+});

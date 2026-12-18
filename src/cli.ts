@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { loadConfig } from './config/load.ts';
 import { validateConfig } from './config/schema.ts';
 import { repositoryRoot } from './target.ts';
 import { safePath } from './safe-path.ts';
@@ -12,8 +13,8 @@ import { RunLockedError } from './run-lock.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 const help = `Usage: flakeledger [--help | --version]
-  flakeledger [--model provider/model] [--agent name] [--mode plan|build|auto] [--theme name] [--motion auto|full|reduced|off] [--continue|-c | --session id]
-  Interactive chat needs a TTY. For piped input use flakeledger exec.
+  flakeledger [--model provider/model] [--agent name] [--mode plan|build|auto] [--theme name] [--motion auto|full|reduced|off] [--continue|-c | --session id] [--plain]
+  Use --plain for line-based chat or flakeledger exec for one prompt.
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   doctor
@@ -220,20 +221,21 @@ async function execute(command: string, args: string[]) {
   }
 }
 
-function interactive(argv: readonly string[]) {
+function interactive(argv: readonly string[], lineInput: boolean) {
   try {
     const text = { type: 'string' } as const;
     const { values: flags } = parseArgs({ args: [...argv], options: {
       model: text, agent: text, mode: text, theme: text, motion: text, session: text,
-      continue: { type: 'boolean', short: 'c' },
+      continue: { type: 'boolean', short: 'c' }, plain: { type: 'boolean' },
     } });
-    const { session, continue: resume, agent, ...settings } = flags;
+    const { session, continue: resume, agent, plain, ...settings } = flags;
     if (session !== undefined && (resume || !/^ses_[a-z0-9]{16}$/.test(session))) {
       throw new RangeError('Expected a valid --session id without --continue');
     }
     const { errors } = validateConfig({ ...settings, defaultAgent: agent ?? 'build' }, 'CLI');
     if (errors.length) throw new RangeError(errors[0]!.message);
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    if (!lineInput && !process.stdin.isTTY && !process.stdout.isTTY && !plain && !flags.model && process.env.FLAKELEDGER_PLAIN !== '1' &&
+        process.env.TERM !== 'dumb' && process.env.FLAKELEDGER_ASCII !== '1' && !loadConfig({ flags }).config.tui?.plain) {
       console.log(help);
       return 0;
     }
@@ -258,10 +260,10 @@ async function launch(flags: import('./tui/app/index.ts').TuiFlags) {
   }
 }
 
-export function main(argv: readonly string[]): number | Promise<number> {
+export function main(argv: readonly string[], lineInput = false): number | Promise<number> {
   const [command = ''] = argv;
-  if (!argv.length || ['--model', '--agent', '--mode', '--theme', '--motion', '--continue', '-c', '--session'].includes(command.split('=')[0]!)) {
-    return interactive(argv);
+  if (!argv.length || ['--model', '--agent', '--mode', '--theme', '--motion', '--continue', '-c', '--session', '--plain'].includes(command.split('=')[0]!)) {
+    return interactive(argv, lineInput);
   }
   if (argv.length > 1 && (command === '--help' || command === '--version')) {
     console.error(diagnostic(`${command} does not accept extra arguments.`));

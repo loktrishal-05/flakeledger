@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { inputs, positive, text } from './input.ts';
@@ -30,6 +31,10 @@ async function missing(path: string, ctx: ToolContext): Promise<ToolResult> {
   return { ...output(`Error: File not found: ${path}${hint}`), ok: false };
 }
 
+export function digest(data: Buffer | string) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
 function numbered(buffer: Buffer, { offset = 1, limit = 2000 }: Input): ToolResult {
   const lines = buffer.toString('utf8').split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
@@ -55,7 +60,7 @@ export const read: Tool<Input> = {
       const data = await readFile(abs, { signal: ctx.signal });
       if (isBinary(data)) return { ok: false, output: 'Error: Binary file' };
       const result = numbered(data, input);
-      ctx.readFiles.add(abs);
+      ctx.readFiles.set(abs, digest(data));
       return result;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;

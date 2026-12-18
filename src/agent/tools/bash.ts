@@ -142,7 +142,7 @@ function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext, stdoutOnl
 
 export async function commandOutput(command: string, cwd: string) {
   const result = await run({ command, timeoutMs: 10000 }, {
-    cwd, signal: new AbortController().signal, sessionId: '', readFiles: new Set(),
+    cwd, signal: new AbortController().signal, sessionId: '', readFiles: new Map<string, string>(),
   }, true);
   return result.ok ? result.output : `[command failed: exit ${result.meta?.exitCode}]`;
 }

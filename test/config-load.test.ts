@@ -20,7 +20,7 @@ function workspace(t: TestContext) {
     const file = join(dir === global ? dir : join(dir, '.flakeledger'), 'config.json');
     writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
   }
-  const env = { FLAKELEDGER_CONFIG_DIR: global };
+  const env = { FLAKELEDGER_TRUST_PROJECT: '1', FLAKELEDGER_CONFIG_DIR: global };
   const options = { cwd, env, homedir: home };
   function cli(...args: string[]) {
     const bin = fileURLToPath(new URL('../bin/flakeledger.ts', import.meta.url));
@@ -60,13 +60,13 @@ test('ordered layers merge objects, replace arrays and concatenate rules and ins
   assert.deepEqual(config.permissions, [rule('ask'), rule('deny')]);
   assert.deepEqual(config.compaction, { auto: true, reserveTokens: 5 });
   assert.deepEqual(config.providers?.p, { type: 'scripted', baseUrl: 'base', models: { m: { reasoning: true } } });
-  assert.deepEqual(config.mcp?.x, { type: 'local', command: ['demo', 'new'], env: { LANG: 'C' }, enabled: true });
+  assert.deepEqual(config.mcp?.x, { type: 'local', command: ['demo', 'new'], env: { LANG: 'C' }, enabled: true, envAllow: [] });
   assert.equal(sources.get('providers.p.baseUrl'), 'global:~/global/config.json');
   assert.equal(sources.get('mcp.x.env.LANG'), 'project:~/repo/.flakeledger/config.json');
   assert.equal(sources.get('providers.p.models.m.reasoning'), 'project:.flakeledger/config.json');
   write(cwd, { mcp: { x: { type: 'remote', url: 'https://example.test/mcp' } } });
   const switched = loadConfig(options);
-  assert.deepEqual(switched.config.mcp?.x, { type: 'remote', url: 'https://example.test/mcp', enabled: true });
+  assert.deepEqual(switched.config.mcp?.x, { type: 'remote', url: 'https://example.test/mcp', enabled: true, envAllow: [] });
   assert.equal(switched.sources.has('mcp.x.env.LANG'), false);
 });
 

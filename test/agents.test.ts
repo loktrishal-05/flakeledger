@@ -54,14 +54,18 @@ test('discovers global and project agents, applies config last, and protects bui
 
   const previous = process.cwd();
   const env = process.env.FLAKELEDGER_CONFIG_DIR;
+  const trust = process.env.FLAKELEDGER_TRUST_PROJECT;
   const log = t.mock.method(console, 'log', (_value: string) => undefined);
   try {
     process.chdir(cwd);
     process.env.FLAKELEDGER_CONFIG_DIR = configDir;
+    process.env.FLAKELEDGER_TRUST_PROJECT = '1';
     assert.equal(await main(['agents', '--json']), 0);
     assert.equal(await main(['agents']), 0);
   } finally {
     process.chdir(previous);
+    if (trust === undefined) delete process.env.FLAKELEDGER_TRUST_PROJECT;
+    else process.env.FLAKELEDGER_TRUST_PROJECT = trust;
     if (env === undefined) delete process.env.FLAKELEDGER_CONFIG_DIR;
     else process.env.FLAKELEDGER_CONFIG_DIR = env;
   }

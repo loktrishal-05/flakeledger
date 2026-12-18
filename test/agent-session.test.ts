@@ -1,3 +1,4 @@
+import { tirionProvider } from '../src/agent/providers/tirion.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -192,3 +193,15 @@ for (const failure of ['attachment', 'provider', 'approval'] as const) {
     assert.equal(events.find(e => e.type === 'turn.end')?.reason, 'error');
   });
 }
+
+test('Tirion requires execution approval and cannot build in plan mode', async t => {
+  const model = tirionProvider('tirion/build', '.');
+  const { session, events, approvals } = setup(t, ['unused'], { model, approve: async () => 'deny' });
+  session.setMode('plan');
+  assert.equal((await session.turn('inspect')).reason, 'error');
+  assert.ok(events.some(event => event.type === 'error' && event.message.includes('plan mode')));
+  assert.deepEqual(approvals(), []);
+  session.setMode('build');
+  assert.equal((await session.turn('build')).reason, 'error');
+  assert.deepEqual(approvals(), ['pending', 'deny']);
+});

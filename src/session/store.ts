@@ -88,6 +88,7 @@ export class SessionStore {
   }
 
   get dataDir() { return this.#root; }
+  get dataDirectory() { return this.dataDir; }
 
   #directory(id: string) {
     if (!idPattern.test(id)) throw new RangeError('Invalid session ID');

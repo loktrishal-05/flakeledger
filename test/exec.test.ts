@@ -16,10 +16,10 @@ function setup(t: TestContext) {
   const path = (name: string) => join(cwd, name);
   const store = new SessionStore(path('data'));
   const env = { FLAKELEDGER_CONFIG_DIR: path('global') };
-  async function run(args: string[], input = '', turns: ScriptedTurn[] = ['answer'], io: Parameters<typeof runExec>[1] = {}) {
+  async function run(args: string[], input = '', turns: ScriptedTurn[] = ['answer'], io: Parameters<typeof runExec>[1] = {}, trusted = true) {
     const model = scriptedModel({ turns, stream: true });
     let out = '', err = '';
-    const code = await runExec(args, { cwd, env, store, model, stdin: Readable.from([input]),
+    const code = await runExec(trusted ? ['--trust-project', ...args] : args, { cwd, env, store, model, stdin: Readable.from([input]),
       stdout: { write(s) { out += s; } }, stderr: { write(s) { err += s; } }, ...io });
     return { code, out, err, messages: model.requests[0]?.messages };
   }
@@ -33,6 +33,36 @@ function call(name: string, args: Record<string, string>) {
 const question = 'explain';
 const note = 'note.txt';
 const read = call('read', { path: note });
+
+test('untrusted exec with --yes remains inspection-only', async t => {
+  const { run, path } = setup(t);
+  const { code, err } = await run([question, '--yes', '--mode', 'auto'], '',
+    [call('write', { path: note, content: 'new' }), 'done'], {}, false);
+  assert.equal(code, 0, err);
+  assert.match(err, /not permitted/);
+  assert.equal(existsSync(path(note)), false);
+});
+
+test('trusted exec with --yes still denies configured asks', async t => {
+  const { run, path } = setup(t);
+  const env = { FLAKELEDGER_CONFIG_DIR: path('global'), FLAKELEDGER_CONFIG_CONTENT: JSON.stringify({
+    permissions: [{ tool: 'write', pattern: note, action: 'ask' }],
+  }) };
+  const { code, err } = await run([question, '--yes'], '', [call('write', { path: note, content: 'new' }), 'done'], { env });
+  assert.equal(code, 0, err);
+  assert.match(err, /Approval denied/i);
+  assert.equal(existsSync(path(note)), false);
+});
+
+test('trusted exec with --yes still requires dependency review', async t => {
+  const { run, path } = setup(t);
+  const file = 'package.json';
+  const content = JSON.stringify({ dependencies: { example: '1.0.0' } });
+  const { code, err } = await run([question, '--yes'], '', [call('write', { path: file, content }), 'done']);
+  assert.equal(code, 0, err);
+  assert.match(err, /Explicit approval required/);
+  assert.equal(existsSync(path(file)), false);
+});
 
 for (const [args, input, expected] of [
   [[question], '', question], [[], 'piped', 'piped'], [['-'], 'explicit', 'explicit'],

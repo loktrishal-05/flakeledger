@@ -65,7 +65,7 @@ const ask: Rule = { tool: 'kind:execute', action: 'ask', source: 'project' };
 const deny: Rule = { tool: 'bash', pattern: 'npm *', action: 'deny' };
 for (const [name, configRules, sessionGrants, winner] of [
   ['config takes precedence over built-ins', [ask], [], ask],
-  ['session takes precedence over config', [deny], [allow], allow],
+  ['config deny is a ceiling over session grants', [deny], [allow], deny],
   ['strictest config action first', [deny, ask, allow], [], deny],
   ['strictest config action last', [allow, ask, deny], [], deny],
   ['ask beats allow in session', [], [allow, ask], ask],

@@ -19,7 +19,7 @@ function project(t: TestContext) {
   const parent = join(root, '.flakeledger');
   const local = join(cwd, '.flakeledger');
   for (const dir of [global, parent, local, join(root, '.git')]) mkdirSync(dir, { recursive: true });
-  const env: NodeJS.ProcessEnv = { FLAKELEDGER_CONFIG_DIR: global, NODE_NO_WARNINGS: '1' };
+  const env: NodeJS.ProcessEnv = { FLAKELEDGER_TRUST_PROJECT: '1', FLAKELEDGER_CONFIG_DIR: global, NODE_NO_WARNINGS: '1' };
   function write(dir: string, value: unknown) {
     writeFileSync(join(dir, 'config.json'), typeof value === 'string' ? value : JSON.stringify(value));
   }

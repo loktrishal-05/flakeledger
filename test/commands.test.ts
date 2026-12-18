@@ -43,14 +43,18 @@ test('nested project wins, namespaces and built-in warnings survive listing', as
   assert.match(get('help').warning!, /built-in/);
   const previous = process.cwd();
   const env = process.env.FLAKELEDGER_CONFIG_DIR;
+  const trust = process.env.FLAKELEDGER_TRUST_PROJECT;
   let json = '';
   t.mock.method(console, 'log', (value: string) => { json = value; });
   try {
     process.chdir(cwd);
     process.env.FLAKELEDGER_CONFIG_DIR = configDir;
+    process.env.FLAKELEDGER_TRUST_PROJECT = '1';
     assert.equal(await main(['commands', '--json']), 0);
   } finally {
     process.chdir(previous);
+    if (trust === undefined) delete process.env.FLAKELEDGER_TRUST_PROJECT;
+    else process.env.FLAKELEDGER_TRUST_PROJECT = trust;
     if (env === undefined) delete process.env.FLAKELEDGER_CONFIG_DIR;
     else process.env.FLAKELEDGER_CONFIG_DIR = env;
   }

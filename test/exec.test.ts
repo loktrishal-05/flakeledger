@@ -36,11 +36,15 @@ const read = call('read', { path: note });
 
 test('untrusted exec with --yes remains inspection-only', async t => {
   const { run, path } = setup(t);
-  const { code, err } = await run([question, '--yes', '--mode', 'auto'], '',
-    [call('write', { path: note, content: 'new' }), 'done'], {}, false);
+  const args = [question, '--yes', '--mode', 'auto'];
+  const write = call('write', { path: note, content: 'new' });
+  const { code, err } = await run(args, '', [write, 'done'], {}, false);
   assert.equal(code, 0, err);
   assert.match(err, /not permitted/);
   assert.equal(existsSync(path(note)), false);
+  const trusted = await run([...args, '--trust-project'], '', [write, 'done'], {}, false);
+  assert.equal(trusted.code, 0, trusted.err);
+  assert.equal(readFileSync(path(note), 'utf8'), 'new');
 });
 
 test('trusted exec with --yes still denies configured asks', async t => {
@@ -138,7 +142,7 @@ for (const [flags, pathName, allowed] of [
 test('JSON tool results redact secrets and human progress stays on stderr', async t => {
   const { run, path } = setup(t);
   const marker = crypto.randomUUID();
-  const env = { EXEC_TEST_SECRET: marker, FLAKELEDGER_CONFIG_DIR: path('global') };
+  const env = { EXEC_TEST_SECRET: marker, FLAKELEDGER_TRUST_PROJECT: '1', FLAKELEDGER_CONFIG_DIR: path('global') };
   writeFileSync(path(note), marker);
   const json = await run([question, '--json'], '', [read, 'ok'], { env });
   assert.ok(!json.out.includes(marker));

@@ -21,9 +21,9 @@ const secret = 'fixture credential with no conventional token prefix';
 const env = { ...process.env, MCP_SAMPLE: secret };
 const controller = new AbortController();
 const signal = controller.signal;
-const localWithCredential = { ...local, env: { ECHO_VALUE: 'before-{env:MCP_SAMPLE}' } };
+const localWithCredential = { ...local, envAllow: ['MCP_SAMPLE'], env: { ECHO_VALUE: 'before-{env:MCP_SAMPLE}' } };
 const remote = { type: 'remote', url: 'https://example.test/mcp',
-  headers: { 'x-fixture': 'Bearer {env:MCP_SAMPLE}' } } satisfies McpServer;
+  envAllow: ['MCP_SAMPLE'], headers: { 'x-fixture': 'Bearer {env:MCP_SAMPLE}' } } satisfies McpServer;
 
 function manager(t: TestContext, config: Record<string, McpServer>) {
   const result = new McpManager({ config, cwd, env, reserved: ['sample_a_b'] });

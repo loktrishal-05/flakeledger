@@ -1,3 +1,4 @@
+import { entropy } from '../security/entropy.ts';
 import { basename, relative } from 'node:path';
 import type { ToolContext } from './tools/types.ts';
 
@@ -8,14 +9,7 @@ const placeholder = /^(changeme|your[-_]key[-_]here|replace[-_]me|example|placeh
 
 function randomLooking(value: string) {
   if (value.length < 16 || !/^[\w+./=-]+$/.test(value)) return false;
-  const counts = new Map<string, number>();
-  for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
-  let entropy = 0;
-  for (const count of counts.values()) {
-    const p = count / value.length;
-    entropy -= p * Math.log2(p);
-  }
-  return entropy >= 3.5;
+  return entropy(value) >= 3.5;
 }
 
 function unsafeAssignment(line: string) {

@@ -26,12 +26,14 @@ import { detectCapabilities } from '../term/caps.ts';
 import { TuiApp } from './app.ts';
 import { sessionUndo } from './undo.ts';
 import { SelectDialog } from './dialogs/select.ts';
-import { SessionView } from './session-view.ts';
+import { SessionView, type SessionOptions } from './session-view.ts';
+import { PlainView, type PlainStreams } from '../plain.ts';
 
-export type TuiFlags = ConfigFlags & { continue?: boolean; session?: string };
+export type TuiFlags = ConfigFlags & { continue?: boolean; session?: string; plain?: boolean };
 type Options = {
   cwd: string; config: FlakeConfig; flags: TuiFlags; store?: SessionStore;
   createApp?(view: SessionView): TuiApp;
+  streams?: PlainStreams;
   compact?(session: AgentSession): unknown;
   provider?: typeof createProvider;
 };
@@ -112,7 +114,10 @@ export async function startTui(options: Options) {
   let active: Promise<void> | undefined;
   let id = flags.session ?? latest?.id;
   const bus = new EventBus();
-  const view = new SessionView({
+  const caps = detectCapabilities({ env: process.env, platform: process.platform, isTTY: process.stdout.isTTY });
+  const plain = !options.createApp && (options.streams || flags.plain || config.tui?.plain ||
+    process.env.FLAKELEDGER_PLAIN === '1' || !caps.tty || !caps.unicode || !process.stdin.isTTY);
+  const hooks: SessionOptions = {
     mode: config.mode, agent: selected.id, agents, modelPinned: !!flags.model,
     model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
     config, dataDir: store.dataDir,
@@ -130,23 +135,29 @@ export async function startTui(options: Options) {
     onNew: () => open(),
     async onSessions() {
       const sessions = await store.list({ cwd });
-      app.ctx.requestRender();
-      const selected = await app.ctx.dialogs.push(new SelectDialog({ title: 'Sessions', placeholder: 'Filter sessions',
-        current: id, unicode: app.ctx.caps.unicode,
+      if (view instanceof PlainView) {
+        view.print(sessions.map(s => s.id + '  ' + s.title).join('\n') + '\n');
+        return;
+      }
+      app!.ctx.requestRender();
+      const selected = await app!.ctx.dialogs.push(new SelectDialog({ title: 'Sessions', placeholder: 'Filter sessions',
+        current: id, unicode: app!.ctx.caps.unicode,
         items: sessions.map(s => ({ label: s.title, detail: s.id, value: s.id })) }));
       if (selected && selected !== id) await open(selected);
     },
     async onVerify() {
       const { ok, events } = await verify();
       const text = `${events} events · chain ${ok ? 'verified' : 'invalid'}`;
-      app.ctx.toasts.push({ kind: ok ? 'success' : 'error', text }, app.ctx.now());
+      if (view instanceof PlainView) view.print(text.replace('·', '-') + '\n');
+      else app!.ctx.toasts.push({ kind: ok ? 'success' : 'error', text }, app!.ctx.now());
     },
     onCompact() {
       if (!agent) throw new Error('Compaction unavailable');
       return options.compact ? options.compact(agent) : agent.compact();
     },
-  });
-  const app = options.createApp?.(view) ?? terminal(view, config);
+  };
+  const view = plain ? new PlainView(hooks, options.streams ?? { input: process.stdin, output: process.stdout }) : new SessionView(hooks);
+  const app = view instanceof PlainView ? undefined : options.createApp?.(view) ?? terminal(view, config);
   let resume = resumeFrom([]);
 
   async function open(existing?: string) {
@@ -163,7 +174,7 @@ export async function startTui(options: Options) {
     if (existing && start && !flags.mode && !flags.agent) view.restoreAgent(start.agent, start.mode);
     resume = resumeFrom(events);
     turnNumber = resume.turn;
-    undo = sessionUndo(app.ctx, cwd, store.dataDir, selected);
+    undo = sessionUndo(app?.ctx, cwd, store.dataDir, selected, view instanceof PlainView ? text => view.print(text + '\n') : undefined);
     view.reset(events);
     if (meta.title && meta.title !== 'Untitled session') view.transcript.title = meta.title;
     view.setChain({ ok: integrity.ok, events: events.length });
@@ -237,7 +248,8 @@ export async function startTui(options: Options) {
     }).catch(error => {
       failure = error;
       controller?.abort();
-      app.ctx.exit(1);
+      if (view instanceof PlainView) view.stop(1);
+      else app!.ctx.exit(1);
     });
     if (event.sessionId === id) view.apply(event);
   });
@@ -245,9 +257,9 @@ export async function startTui(options: Options) {
   try {
     void mcp.connectAll(startup.signal, tools => {
       for (const entry of tools) registry.register(entry);
-      app.ctx.requestRender();
+      app?.ctx.requestRender();
     });
-    return await app.start();
+    return await (view instanceof PlainView ? view.start() : app!.start());
   } finally {
     controller?.abort();
     startup.abort();

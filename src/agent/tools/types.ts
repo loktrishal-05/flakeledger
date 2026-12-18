@@ -13,7 +13,7 @@ export type ToolContext = {
   webfetch?: { allowPrivate?: boolean };
   allowRedirect?: (host: string) => boolean;
   cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string, subagent?: SubagentTag) => void;
-  readFiles: Set<string>; env?: NodeJS.ProcessEnv;
+  readFiles: Map<string, string>; env?: NodeJS.ProcessEnv;
   ledger?: { verify(): Promise<{ ok: boolean; events: number }>; recent(n: number): Promise<string[]> };
   emitVerify?: VerifyEmit;
 };

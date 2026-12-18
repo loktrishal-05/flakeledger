@@ -229,7 +229,7 @@ function agentModel(options: SessionOptions, ref?: string) {
 export class AgentSession {
   #options: SessionOptions;
   #history: Message[] = [];
-  #readFiles = new Set<string>();
+  #readFiles = new Map<string, string>();
   #grants = new GrantStore();
   #turn = 0;
   #subagent?: SubagentTag;

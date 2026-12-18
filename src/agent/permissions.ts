@@ -121,6 +121,10 @@ function strictest(rules: readonly Rule[], tool: string, target: string, kind?: 
   return winner;
 }
 
+function ruleReason(label: string, rule: Rule): string {
+  return `${label} sets ${rule.action} for ${rule.tool}${rule.pattern === undefined ? '' : ` matching ${rule.pattern}`}`;
+}
+
 export function evaluate({
   tool, kind, target, mode, root, readOnlyHint = false, configRules = [], sessionGrants = [],
 }: {
@@ -135,7 +139,7 @@ export function evaluate({
   }
   if (root && (kind === 'read' || kind === 'edit')) {
     const rule = strictest(configRules, tool, target, kind);
-    if (rule?.action === 'deny') return { action: 'deny', rule, reason: 'Denied by file permission rule' };
+    if (rule?.action === 'deny') return { action: 'deny', rule, reason: ruleReason('config rule', rule) };
   }
   if (kind === 'mcp' && mode === 'plan' && !readOnlyHint) return { action: 'deny', reason: 'plan mode is read-only' };
   for (const rule of dangerousRules) {
@@ -168,7 +172,7 @@ export function evaluate({
     if (!rule) continue;
     const reason = mode === 'plan' && label === 'plan mode' && rule.action === 'deny'
       ? 'plan mode is read-only'
-      : `${label} sets ${rule.action} for ${rule.tool}${rule.pattern === undefined ? '' : ` matching ${rule.pattern}`}`;
+      : ruleReason(label, rule);
     return { action: rule.action, rule, reason };
   }
   return { action: 'deny', reason: 'no matching permission rule' };

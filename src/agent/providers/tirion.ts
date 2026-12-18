@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +28,10 @@ async function build(cwd: string, { messages, signal }: ModelRequest) {
       if (result.exitCode !== 0) throw new Error('Tirion exited with code ' + result.exitCode);
       if (result.outcome !== 'completed') throw new Error('Tirion did not complete the build');
       await git(tree, 'add', '-A');
-      const diff = await git(tree, 'diff', '--cached', '--no-ext-diff', '--no-textconv', base);
+      const args = ['--literal-pathspecs', 'diff', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv'];
+      const names = await git(tree, ...args, '--name-only', '-z', base);
+      const safe = names.split('\0').filter(path => path && !isSensitivePath(path, tree, false));
+      const diff = safe.length ? await git(tree, ...args, base, '--', ...safe) : '';
       const { input_tokens: inputTokens, output_tokens: outputTokens } = result.usage ?? {};
       const usage = inputTokens === undefined && outputTokens === undefined ? undefined : { inputTokens, outputTokens };
       return { usage, content: scrub(diff) || 'Tirion produced no changes.' };

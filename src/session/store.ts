@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { encodeEvent, isAgentEvent, type AgentEvent, type EventPayload } from '../agent/events.ts';
 import { isRecord } from '../config/schema.ts';
-import { appendLine, InvalidLedgerJson, loadLines, recoverLedger, scrub, verifyChain, type LedgerRecord } from '../ledger.ts';
+import { redactedJson, appendLine, InvalidLedgerJson, loadLines, recoverLedger, scrub, verifyChain, type LedgerRecord } from '../ledger.ts';
 import { acquireLock, RunLockedError } from '../run-lock.ts';
 import { safePath } from '../safe-path.ts';
 import { metadata, type SessionMeta, type SessionStart } from './metadata.ts';
@@ -56,7 +56,7 @@ function readEvents(path: string, id: string) {
 
 function writeMeta(dir: string, meta: SessionMeta) {
   const path = safePath(dir, 'meta.json');
-  const json = JSON.stringify(meta);
+  const json = redactedJson(meta);
   try {
     if (isDeepStrictEqual(JSON.parse(readFileSync(path, 'utf8')), JSON.parse(json))) return;
   } catch (error) {

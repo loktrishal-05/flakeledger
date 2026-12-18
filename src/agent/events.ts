@@ -1,4 +1,5 @@
-import { environmentSecrets, scrub } from '../ledger.ts';
+import { redact } from '../security/redact.ts';
+import { environmentSecrets } from '../ledger.ts';
 
 export type SubagentTag = { id: string; agent: string };
 type EventBase = { sessionId: string; at: string; turn: number; subagent?: SubagentTag };
@@ -120,13 +121,7 @@ export function encodeEvent(event: AgentEvent, extraSecrets: string[] = []): str
   const secrets = environmentSecrets().concat(extraSecrets);
   // Redact the serialized data, including strings produced by custom tool inputs.
   const data: unknown = JSON.parse(JSON.stringify(event));
-  const json = JSON.stringify(data, (_, value: unknown) => {
-    if (isString(value)) return scrub(value, secrets);
-    if (isRecord(value)) {
-      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [scrub(key, secrets), entry]));
-    }
-    return value;
-  });
+  const json = JSON.stringify(redact(data, { secrets, legacy: true }));
   return `${json}\n`;
 }
 

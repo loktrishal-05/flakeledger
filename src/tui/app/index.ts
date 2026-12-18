@@ -170,10 +170,12 @@ export async function startTui(options: Options) {
   }
 
   async function verify() {
-    await writing;
+    const sessionId = id!;
+    const pending = writing;
+    await pending;
     if (failure) throw failure;
-    const chain = await store.verify(id!);
-    view.setChain(chain);
+    const chain = await store.verify(sessionId);
+    if (sessionId === id && pending === writing && !controller) view.setChain(chain);
     return chain;
   }
 
@@ -190,8 +192,8 @@ export async function startTui(options: Options) {
       compaction: config.compaction,
       onTitle(title) {
         bus.emit(makeEvent('session.title', { sessionId, turn: 1, at: new Date().toISOString() }, { title }));
-        // The title lands after the post-turn verify, so verify again to keep the chain badge truthful.
-        void verify().catch(() => undefined);
+        // A title arriving during snapshot capture is covered by the turn's final verify.
+        if (sessionId === id && !controller) void verify().catch(() => undefined);
       },
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
       ...baseModel,
@@ -222,9 +224,9 @@ export async function startTui(options: Options) {
       agent.setMode(view.mode, systemPrompt(view.mode, name));
       await agent.turn(prompt, { agent: name, override, files, signal: controller.signal });
     } finally {
-      controller = undefined;
       await before;
       await undo.capture('afterTurn', number);
+      controller = undefined;
       await verify();
     }
   }
@@ -237,7 +239,7 @@ export async function startTui(options: Options) {
       controller?.abort();
       app.ctx.exit(1);
     });
-    view.apply(event);
+    if (event.sessionId === id) view.apply(event);
   });
   await open(id);
   try {

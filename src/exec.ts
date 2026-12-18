@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import type { ModelProvider } from '@future-agi/omega-core';
 import { EventBus } from './agent/event-bus.ts';
 import { encodeEvent, makeEvent, type AgentEvent, type EventPayload } from './agent/events.ts';
-import { BUILTIN_RULES, evaluate } from './agent/permissions.ts';
+import { BUILTIN_RULES, evaluate, restrictMode } from './agent/permissions.ts';
 import { listAgents } from './agent/prompt/agents.ts';
 import { environmentBlock } from './agent/prompt/environment.ts';
 import { discoverInstructions } from './agent/prompt/instructions.ts';
@@ -36,7 +36,7 @@ function filePath(cwd: string, file: string) {
 function parse(argv: string[], cwd: string) {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: {
     model: { type: 'string' }, mode: { type: 'string' }, agent: { type: 'string' },
-    json: { type: 'boolean' }, yes: { type: 'boolean' }, 'output-last-message': { type: 'string' },
+    'trust-project': { type: 'boolean' }, json: { type: 'boolean' }, yes: { type: 'boolean' }, 'output-last-message': { type: 'string' },
     'max-turns': { type: 'string' }, timeout: { type: 'string' }, session: { type: 'string' },
     continue: { type: 'boolean', short: 'c' }, 'no-session': { type: 'boolean' },
     file: { type: 'string', short: 'f', multiple: true },
@@ -74,7 +74,7 @@ async function readPrompt(arg: string | undefined, stdin: NonNullable<ExecIO['st
 }
 
 async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected?: ModelProvider, previousModel?: string) {
-  const { config, errors } = loadConfig({ cwd, env, flags: args });
+  const { config, errors, trusted, ceiling } = loadConfig({ cwd, env, flags: args, trustProject: args['trust-project'] });
   const [error] = errors;
   if (error) throw new RangeError(`${error.path}: ${error.message}`);
   const agent = listAgents(config).find(item => item.id === config.defaultAgent);
@@ -83,10 +83,12 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   if (!modelRef) throw new RangeError(DEFAULT_MODEL_GUIDANCE);
   const resolved = resolveModel(modelRef, config, env);
   const model = injected ?? createProvider(resolved, cwd);
-  const { mode, tools } = agent;
+  const { tools } = agent;
+  const mode = restrictMode(agent.mode, ceiling ?? agent.mode);
   const registry = new ToolRegistry();
   for (const entry of allTools()) {
     if (tools !== 'all' && !tools.includes(entry.name)) continue;
+    if (!trusted && entry.kind !== 'read') continue;
     if (mode === 'plan' && ['edit', 'execute'].includes(entry.kind)) continue;
     registry.register(entry);
   }
@@ -98,8 +100,8 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   // Headless runs never allow a project config to exempt a protected target.
   const configRules = [...BUILTIN_RULES(mode).filter(rule => rule.action === 'deny'), ...config.permissions ?? []];
   return { agent: agent.id, options: { cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
-    pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
-    headless: true, interactive: !!args.yes, approve: async () => 'allow-once' as const } };
+    ceiling, inspectionOnly: !trusted, pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
+    headless: true, interactive: !!args.yes, approve: async (request: { reason: string }) => request.reason.startsWith('config rule') ? 'deny' as const : 'allow-once' as const } };
 }
 
 function progress(stderr: Writer) {

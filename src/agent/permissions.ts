@@ -163,6 +163,7 @@ export function evaluate({
   // Older sessions classified webfetch as "other".
   if (mode === 'plan' && kind === 'other' && tool === 'webfetch') defaults.push({ tool, action: 'ask' });
   const layers = [
+    { rules: configRules.filter(rule => rule.action !== 'allow'), label: 'config rule' },
     { rules: sessionGrants, label: 'session grant' },
     { rules: configRules, label: 'config rule' },
     { rules: defaults, label: `${mode} mode` },

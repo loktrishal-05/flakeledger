@@ -25,6 +25,7 @@ export type ApprovalRequest = {
 };
 type Choice = Exclude<EventPayload<'tool.approval'>['decision'], 'pending'>;
 export type SessionOptions = {
+  ceiling?: Mode; inspectionOnly?: boolean;
   sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   env?: NodeJS.ProcessEnv;
@@ -91,6 +92,7 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   const parsed = entry.validate(input);
   if (!parsed.ok) return { approved: false, reason: parsed.error };
   const { kind } = entry;
+  if (options.inspectionOnly && kind !== 'read') return { approved: false, reason: 'workspace is inspection-only' };
   if (mode === 'plan' && kind === 'edit') return { approved: false, reason: 'plan mode is read-only' };
   const targets = entry.targets?.(parsed.value) ?? [entry.target(parsed.value)];
   const rules = [...grants.toSessionGrants(), ...grants.toConfigRules()];
@@ -260,7 +262,7 @@ export class AgentSession {
   }
   usageTotals() { return { ...this.#totals }; }
   setMode(mode: Mode, systemPrompt = this.#options.systemPrompt) {
-    this.#options.mode = mode;
+    this.#options.mode = restrictMode(mode, this.#options.ceiling ?? mode);
     this.#options.systemPrompt = systemPrompt;
   }
   setModel(model: ModelProvider, ref: string, info?: Pick<SessionOptions, 'pricing' | 'contextWindow'>) {
@@ -295,6 +297,7 @@ export class AgentSession {
 
   async turn(prompt: string, { agent: agentName, override, files = [], signal = new AbortController().signal }: TurnOptions = {}): Promise<TurnResult> {
     const options = { ...this.#options, ...override, agentName };
+    options.mode = restrictMode(options.mode, options.ceiling ?? options.mode);
     const { sessionId, cwd, bus, store } = options;
     const turn = ++this.#turn;
     const start = performance.now();

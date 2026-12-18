@@ -82,7 +82,7 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   const modelRef = config.model ?? previousModel ?? pickDefaultModel(config, env) ?? (injected && 'scripted/test');
   if (!modelRef) throw new RangeError(DEFAULT_MODEL_GUIDANCE);
   const resolved = resolveModel(modelRef, config, env);
-  const model = injected ?? createProvider(resolved);
+  const model = injected ?? createProvider(resolved, cwd);
   const { mode, tools } = agent;
   const registry = new ToolRegistry();
   for (const entry of allTools()) {

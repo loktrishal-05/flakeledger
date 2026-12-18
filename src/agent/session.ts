@@ -1,3 +1,4 @@
+import { isTirion } from './providers/tirion.ts';
 import { addAbortListener } from 'node:events';
 import {
   agent, createOmega, streamRun, tool, type JsonObject, type Message, type ModelProvider, type ModelStreamEvent,
@@ -278,7 +279,7 @@ export class AgentSession {
     const { model, bus, sessionId } = this.#options;
     const before = estimate(this.#history);
     const pruned = pruneToolOutputs(this.#history);
-    const result = this.#overLimit(estimate(pruned))
+    const result = !isTirion(model) && this.#overLimit(estimate(pruned))
       ? await compactHistory({ model, history: pruned, signal }) : undefined;
     const summarized = !!result && result.after < result.before;
     this.#history = summarized ? result.history : pruned;
@@ -334,7 +335,7 @@ export class AgentSession {
           emit('error', { message: scrub(String(error)) });
         }
       }
-      if (turn === 1 && options.onTitle) void generateTitle(options.model, prompt).then(options.onTitle);
+      if (turn === 1 && options.onTitle && !isTirion(options.model)) void generateTitle(options.model, prompt).then(options.onTitle);
     }
     return result;
   }
@@ -397,6 +398,12 @@ export class AgentSession {
   async #run(run: Run, input: string): Promise<TurnResult> {
     const { model, registry, systemPrompt, maxTurns = 40, sessionId } = run.options;
     const { signal } = run.ctx;
+    if (isTirion(model)) {
+      if (run.options.mode === 'plan') throw new Error('Tirion builds are disabled in plan mode');
+      const permission = await authorize(run, { callId: crypto.randomUUID(), toolName: 'bash',
+        arguments: { command: 'tirion --access auto' } });
+      if (!permission.approved) throw new Error(permission.reason);
+    }
     const tools = registry.list().map(entry => omegaTool(entry, run));
     const id = run.options.agentName ?? 'coder';
     const coder = agent({ id, name: run.options.agentName ?? 'Coder', model: model.id, tools, instructions: systemPrompt });

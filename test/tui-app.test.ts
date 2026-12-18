@@ -78,7 +78,13 @@ test('home uses flag colours, sleeps with motion off, and sends project instruct
   writeFileSync(join(options.cwd, 'note.txt'), 'attached content');
   const model = functionModel({ stream: true, respond: request =>
     request.messages.at(-1)?.content === 'Write the title.' ? 'Inspect project conventions' : 'Understood' });
-  const { app, run, screen } = await launch({ ...options, provider: () => model });
+  const { app, run, screen } = await launch({
+    ...options,
+    provider: (_info, cwd) => {
+      assert.equal(cwd, options.cwd);
+      return model;
+    },
+  });
   assert.match(screen(), /proof before patches/);
   assert.equal(app.terminal.buffer.get(0, 34)?.fg, daybook.colors.accent.toLowerCase());
   app.advance(60000);

@@ -1,10 +1,10 @@
 import { admit } from '../admission.ts';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { unlink } from 'node:fs/promises';
 import { inputs, text } from './input.ts';
-import type { Tool } from './types.ts';
+import type { Tool, ToolContext } from './types.ts';
 import { capOutput, output, accessible } from './util.ts';
 import { unifiedDiff } from './diff.ts';
-import { change, create, existing } from './write.ts';
+import { change, existing, readExisting, save } from './write.ts';
 
 type Input = { patch: string };
 type Section = { action: string; path: string; body: string[] };
@@ -66,7 +66,7 @@ function update(source: string, body: string[]) {
   return combined.join(eol) + (trailing ? eol : '');
 }
 
-async function prepare(abs: string, { action, body, path }: Section) {
+async function prepare(abs: string, { action, body, path }: Section, ctx: ToolContext) {
   const exists = await existing(abs);
   if (action === 'Add') {
     if (exists || body.some(line => !line.startsWith('+'))) throw new Error(`Cannot add ${path}`);
@@ -74,7 +74,7 @@ async function prepare(abs: string, { action, body, path }: Section) {
   }
   if (!exists) throw new Error(`Missing file: ${path}`);
   if (action === 'Delete' && body.length) throw new Error('Unexpected delete body');
-  const before = await readFile(abs, 'utf8');
+  const before = await readExisting(abs, ctx);
   return { abs, path, before, after: action === 'Update' ? update(before, body) : undefined };
 }
 
@@ -95,7 +95,7 @@ export const applyPatch: Tool<Input> = {
       const abs = accessible(ctx.cwd, section.path);
       if (seen.has(abs)) throw new Error(`Duplicate file: ${section.path}`);
       seen.add(abs);
-      plans.push(await prepare(abs, section));
+      plans.push(await prepare(abs, section, ctx));
     }
     for (const plan of plans) await admit(ctx, plan.abs, plan.before, plan.after);
     ctx.signal.throwIfAborted();
@@ -104,8 +104,7 @@ export const applyPatch: Tool<Input> = {
       if (after === undefined) {
         await unlink(abs);
         ctx.readFiles.delete(abs);
-      } else if (before === undefined) await create(abs, after);
-      else await writeFile(abs, after);
+      } else await save(ctx, abs, after, before === undefined);
     }
     const diff = capOutput(plans.map(({ path, before, after }) => unifiedDiff(path, before ?? '', after ?? '')).join(''), { maxLines: 80 });
     return { ...output(changes.map(file => file.kind + ' ' + file.path).join('\n') + '\n' + diff.text, diff.truncated), changes };

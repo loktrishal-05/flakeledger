@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import { inputs, optionalText, text } from './input.ts';
 import type { Tool } from './types.ts';
 import { globToMatcher, output, regularFile, scopedFiles } from './util.ts';
@@ -20,6 +21,6 @@ export const glob: Tool<Input> = {
     }
     hits.sort((a, b) => b.time - a.time || a.file.localeCompare(b.file));
     if (hits.length === 0) return { ok: true, output: 'No files found' };
-    return output(hits.slice(0, 200).map(hit => hit.file).join('\n'), hits.length > 200);
+    return output(hits.slice(0, 200).map(hit => hit.file + (isSensitivePath(hit.file, ctx.cwd) ? " [protected]" : "")).join('\n'), hits.length > 200);
   },
 };

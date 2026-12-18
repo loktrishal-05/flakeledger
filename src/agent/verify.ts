@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { git } from '../fixer.ts';
 import { canonicalJson, scrub } from '../ledger.ts';
+import { accessible } from './tools/util.ts';
 import { testPath } from '../target.ts';
 import type { AttemptResult } from '../runner.ts';
 import type { EventPayload } from './events.ts';
@@ -16,6 +17,7 @@ export async function verifyChange({
   timeoutMs?: number; signal?: AbortSignal; emit?: VerifyEmit;
 }) {
   testPath(cwd, file);
+  accessible(cwd, file);
   const observed = [...failingSeeds, ...passingSeeds];
   const highest = observed.reduce((max, seed) => Math.max(max, seed), -Infinity);
   if (!failingSeeds.length || !observed.every(Number.isSafeInteger) || new Set(observed).size !== observed.length

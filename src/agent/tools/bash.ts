@@ -1,3 +1,4 @@
+import { isSensitivePath, protectedMessage } from '../sensitive.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { resolveExecutable } from '../../exec-path.ts';
@@ -83,9 +84,16 @@ function capture(ctx: ToolContext) {
 
 function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext, stdoutOnly = false): Promise<ToolResult> {
   ctx.signal.throwIfAborted();
+  const words = command.split(/[\s"'<>|;&=()]+/).filter(Boolean);
+  const unfilteredDiff = words.some(word => /^git(?:\.exe)?$/i.test(word))
+    && words.some(word => ['diff', 'show', 'diff-tree'].includes(word));
+  if (unfilteredDiff || words.some(word => isSensitivePath(word, ctx.cwd))) {
+    return Promise.resolve({ ok: false, output: protectedMessage });
+  }
   const start = performance.now();
   const { file, args, ...options } = shell(command);
-  const output = capture(ctx);
+  const listing = ['ls', 'dir', 'find'].includes(words[0]?.toLowerCase() ?? '');
+  const output = capture(listing ? { ...ctx, progress: undefined } : ctx);
   const child = spawn(file, args, {
     ...options, cwd: ctx.cwd, env: ctx.env, windowsHide: true,
     detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
@@ -112,6 +120,17 @@ function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext, stdoutOnl
       ctx.signal.removeEventListener('abort', abort);
       const exitCode = timedOut || aborted ? -1 : code ?? -1;
       const capped = output.result(stdoutOnly);
+      if (listing) {
+        capped.text = capped.text.split('\n').map(line => {
+          const name = line.trim().split(/\s+/).at(-1);
+          try {
+            return name && isSensitivePath(name, ctx.cwd) ? line + ' [protected]' : line;
+          } catch {
+            return protectedMessage;
+          }
+        }).join('\n');
+        ctx.progress?.(capped.text);
+      }
       let status = `exit code ${exitCode}`;
       if (timedOut) status += ` (timed out after ${timeoutMs / 1000}s)`;
       if (aborted) status += ' (aborted)';

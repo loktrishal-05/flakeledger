@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { inputs, positive, text } from './input.ts';
 import type { Tool, ToolContext, ToolResult } from './types.ts';
-import { isBinary, listProjectFiles, output, resolveInside } from './util.ts';
+import { isBinary, listProjectFiles, output, accessible } from './util.ts';
 
 type Input = { path: string; offset?: number; limit?: number };
 
@@ -49,7 +49,7 @@ export const read: Tool<Input> = {
   target: input => input.path,
   title: ({ path, offset = 1, limit = 2000 }) => `Read ${path}:${offset}-${offset + limit - 1}`,
   async execute(input, ctx) {
-    const abs = resolveInside(ctx.cwd, input.path);
+    const abs = accessible(ctx.cwd, input.path);
     try {
       if (!(await stat(abs)).isFile()) return { ok: false, output: 'Error: Not a regular file' };
       const data = await readFile(abs, { signal: ctx.signal });

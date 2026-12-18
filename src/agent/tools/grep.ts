@@ -1,3 +1,4 @@
+import { isSensitivePath } from '../sensitive.ts';
 import fs from 'node:fs/promises';
 import { basename } from 'node:path';
 import { inputs, optionalText, positive, text } from './input.ts';
@@ -8,7 +9,7 @@ type Input = { pattern: string; path?: string; include?: string; ignoreCase?: bo
 
 async function fileLines(file: string, ctx: ToolContext) {
   const entry = await regularFile(ctx.cwd, file);
-  if (!entry || entry.info.size > 2 * 1024 * 1024) return [];
+  if (!entry || isSensitivePath(file, ctx.cwd) || entry.info.size > 2 * 1024 * 1024) return [];
   const buffer = await fs.readFile(entry.abs, { signal: ctx.signal });
   if (isBinary(buffer)) return [];
   return buffer.toString('utf8').split(/\r?\n/);

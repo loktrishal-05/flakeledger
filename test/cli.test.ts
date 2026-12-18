@@ -23,7 +23,7 @@ test('--help and no arguments distinguish implemented and planned commands', (t)
   assert.match(help, /resume .*--no-fix/);
   assert.match(help, /redteam \[--out runs\/redteam\.json\]/);
   assert.match(help, /not yet implemented\):\n  chaos$/);
-  assert.match(help, /doctor\n  verify-run --run-dir runs\/<id>/);
+  assert.match(help, /doctor\n  watch <run-dir>\n  verify-run --run-dir runs\/<id>/);
   assert.match(help, /--max-tirion-calls N/);
   assert.match(help, /--heartbeat-sec N/);
   assert.match(help, /--fix-timeout-sec N \(default 600, minimum 60/);

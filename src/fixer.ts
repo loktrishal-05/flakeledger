@@ -165,7 +165,7 @@ export function metadata(stdout: string) {
 
 export { nodeScript };
 
-async function invoke(options: Options, prompt: string, worktree: string) {
+export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeoutSec" | "remainingMs" | "signal">, prompt: string, worktree: string) {
   const command = (options.tirionCmd ?? process.env.FLAKELEDGER_TIRION ?? 'tirion').trim();
   // Support a Node script override without shell parsing or breaking executable paths containing spaces.
   const script = nodeScript(command);
@@ -193,7 +193,7 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
     const allowedFiles = allowedEdits(worktree, task);
     writeFileSync(path, promptFor(options, allowedFiles), { flag: 'wx', mode: 0o600 });
     options.onReady?.();
-    const info = await invoke(options, path, worktree);
+    const info = await invokeTirion(options, path, worktree);
     options.onInvocation?.(info);
     const { exitCode, outcome } = info;
     // Transient failures discard the checkout, including partial or oversized edits.

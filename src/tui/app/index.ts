@@ -181,7 +181,7 @@ export async function startTui(options: Options) {
 
   function modelOptions(ref: string) {
     const info = resolveModel(ref, config, process.env);
-    return { model: provider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow };
+    return { model: provider(info, cwd), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow };
   }
 
   function makeAgent(ref: string) {

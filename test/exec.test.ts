@@ -86,6 +86,11 @@ test('invalid flags, missing prompt and escaping paths are usage errors', async 
   }
 });
 
+function assertProtectedFile(err: string, tool: string) {
+  const reason = 'Protected file. The user may grant exact path access in user config (sensitive.json).';
+  assert.ok(err.split('\n').includes(`✗ ${tool} failed: ${reason}`), err);
+}
+
 for (const [flags, pathName, allowed] of [
   [[], note, false], [['--yes'], note, true], [['--mode', 'auto'], note, true], [['--yes'], '.env', false],
 ] as const) {
@@ -95,7 +100,8 @@ for (const [flags, pathName, allowed] of [
     const { code, err } = await run([question, ...flags], '', [write, 'finished']);
     assert.equal(code, 0, err);
     assert.equal(existsSync(path(pathName)), allowed);
-    if (!allowed) assert.match(err, flags.length ? /protected target/ : /approval required \(headless\)/);
+    if (pathName === '.env') assertProtectedFile(err, 'write');
+    else if (!allowed) assert.match(err, /approval required \(headless\)/);
   });
 }
 
@@ -128,9 +134,11 @@ test('continue and explicit session restore history and advance the turn number'
 test('--yes cannot grant protected shell commands or a protected section of a patch', async t => {
   const { run, path } = setup(t);
   const patch = '*** Begin Patch\n*** Add File: normal\n+ok\n*** Add File: .env\n+blocked\n*** End Patch';
-  for (const request of [call('apply_patch', { patch }), call('bash', { command: 'git push --force' })]) {
+  const patchRequest = call('apply_patch', { patch });
+  for (const request of [patchRequest, call('bash', { command: 'git push --force' })]) {
     const { err } = await run([question, '--yes'], '', [request, 'done']);
-    assert.match(err, /denied: .*protected target/);
+    if (request === patchRequest) assertProtectedFile(err, 'apply_patch');
+    else assert.match(err, /denied: .*protected target/);
   }
   assert.ok(!existsSync(path('normal')) && !existsSync(path('.env')));
 });

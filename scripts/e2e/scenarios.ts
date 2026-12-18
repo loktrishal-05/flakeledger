@@ -17,6 +17,8 @@ const env = {
   HOME: root, USERPROFILE: root, TEMP: root, TMP: root,
   FLAKELEDGER_CONFIG_DIR: root, FLAKELEDGER_DATA_DIR: join(root, 'data'),
   FLAKELEDGER_TIRION: node, GIT_CONFIG_NOSYSTEM: '1',
+  // The scenarios run in a throwaway project that this script wrote itself, so trusting it is correct.
+  FLAKELEDGER_TRUST_PROJECT: '1',
 };
 
 function run(exe: string, args: string[], input = '') {

@@ -254,7 +254,10 @@ export class AgentSession {
     await this.#mcp?.closeAll();
   }
   usageTotals() { return { ...this.#totals }; }
-  setMode(mode: Mode) { this.#options.mode = mode; }
+  setMode(mode: Mode, systemPrompt = this.#options.systemPrompt) {
+    this.#options.mode = mode;
+    this.#options.systemPrompt = systemPrompt;
+  }
   setModel(model: ModelProvider, ref: string, info?: Pick<SessionOptions, 'pricing' | 'contextWindow'>) {
     if (info) {
       this.#options.pricing = info.pricing;

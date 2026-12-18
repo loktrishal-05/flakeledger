@@ -130,7 +130,7 @@ export class PlainView extends SessionView {
   }
 
   override async approve(req: ApprovalRequest) {
-    const answer = await this.#question(`Allow ${req.tool} ${JSON.stringify(req.target)}? [y]es once / [a]lways this session / [n]o: `);
+    const answer = await this.#question(`Allow ${req.tool} ${JSON.stringify(req.target)} ${req.reason} ${req.tool === "bash" ? req.title : ""}? [y]es once / [a]lways this session / [n]o: `);
     if (answer === 'y') return 'allow-once' as const;
     if (answer === 'a') return 'allow-session' as const;
     return 'deny' as const;

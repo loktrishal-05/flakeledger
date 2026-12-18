@@ -1,7 +1,8 @@
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { inputs, text } from './input.ts';
 import type { Tool } from './types.ts';
-import { output, resolveInside } from './util.ts';
+import { capOutput, output, resolveInside } from './util.ts';
+import { unifiedDiff } from './diff.ts';
 import { change, create, existing } from './write.ts';
 
 type Input = { patch: string };
@@ -104,6 +105,7 @@ export const applyPatch: Tool<Input> = {
       } else if (before === undefined) await create(abs, after);
       else await writeFile(abs, after);
     }
-    return { ...output(changes.map(file => `${file.kind} ${file.path}`).join('\n')), changes };
+    const diff = capOutput(plans.map(({ path, before, after }) => unifiedDiff(path, before ?? '', after ?? '')).join(''), { maxLines: 80 });
+    return { ...output(changes.map(file => file.kind + ' ' + file.path).join('\n') + '\n' + diff.text, diff.truncated), changes };
   },
 };

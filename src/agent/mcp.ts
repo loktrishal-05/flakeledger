@@ -15,10 +15,12 @@ export type McpStatus = {
   name: string; type: 'local' | 'remote'; status: 'connected' | 'failed' | 'disabled'; tools: number; error?: string;
 };
 
-function expand(values: Record<string, string> | undefined, env: NodeJS.ProcessEnv, secrets: string[]) {
+function expand(values: Record<string, string> | undefined, env: NodeJS.ProcessEnv, secrets: string[], allowed: string[] = []) {
   return Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => {
     const count = secrets.length;
-    const expanded = value.replace(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+    const expanded = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, modern: string, legacy: string) => {
+      const name = modern ?? legacy;
+      if (!allowed.includes(name)) throw new Error('MCP environment variable is not approved');
       const secret = Object.hasOwn(env, name) ? env[name] : undefined;
       if (secret === undefined) throw new Error('Missing environment variable for MCP server');
       secrets.push(secret);
@@ -131,13 +133,13 @@ export class McpManager {
         const [command, ...args] = server.command;
         let stderr = Buffer.alloc(0);
         client = new McpStdioClient({
-          command: resolveExecutable(command!), args, cwd: directory, env: expand(server.env, env, secrets), requestTimeoutMs,
+          command: resolveExecutable(command!), args, cwd: directory, env: expand(server.env, env, secrets, server.envAllow), requestTimeoutMs,
           stderr(chunk) {
             stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-8192));
           },
         });
       } else {
-        const headers = expand(server.headers, env, secrets);
+        const headers = expand(server.headers, env, secrets, server.envAllow);
         client = new McpHttpClient({
           url: server.url, headers, redact: secrets, requestTimeoutMs,
           fetch: (resource, init) => fetch(resource, {

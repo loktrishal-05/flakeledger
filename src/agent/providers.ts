@@ -17,7 +17,7 @@ function own<T>(record: Readonly<Record<string, T>> | undefined, key: string) {
 
 function providerSettings(id: string, config: FlakeConfig, env: NodeJS.ProcessEnv) {
   const settings = { ...own(PRESETS, id), ...own(config.providers, id) };
-  const apiKeyEnv = settings.apiKeyEnv || (settings.type === 'anthropic' ? 'ANTHROPIC_API_KEY' : undefined);
+  const apiKeyEnv = settings.apiKeyEnv ?? (settings.type === 'anthropic' ? 'ANTHROPIC_API_KEY' : undefined);
   const apiKey = apiKeyEnv ? own(env, apiKeyEnv)?.trim() || undefined : undefined;
   const baseUrl = settings.baseUrl ?? (settings.type === 'anthropic' ? 'https://api.anthropic.com' : '');
   return { ...settings, apiKeyEnv, apiKey, baseUrl };

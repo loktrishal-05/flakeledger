@@ -16,6 +16,8 @@ Search skips protected files and listings mark them. Writes, edits and patch sec
 Dependency and lifecycle changes, registry settings and package manager configuration require explicit review even in auto mode. Headless execution fails closed, including with --yes. Editing .npmrc also requires an exact user exception.
 
 The scanner uses known formats, assignment names and entropy. It can miss constructed values and flag legitimate random strings. Literal shell path checks cannot contain arbitrary programs, shell expansion or filesystem races. Use a trusted checkout and review shell commands.
+## Workspace trust (S01)
+
 
 Unknown workspaces start in inspection-only mode. Interactive startup offers
 Trust once, Trust and remember, or Inspect only. Project configuration is

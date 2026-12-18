@@ -1,8 +1,9 @@
+import { fuzzyFilter, type FuzzyMatch } from "../../ui/fuzzy.ts";
 import { builtins, type Command } from "../../../agent/commands.ts";
 import { graphemes, type TextBuffer } from "./buffer.ts";
 
 export type Trigger = { kind: "file" | "command" | "agent"; query: string; start: number };
-export type Match = { item: string; score: number; positions: number[] };
+export type Match = FuzzyMatch;
 type Sources = {
   files: () => string[];
   commands: () => { name: string; description: string }[];
@@ -28,19 +29,6 @@ export function detectTrigger(buffer: TextBuffer): Trigger | undefined {
   return undefined;
 }
 
-// Match positions are grapheme indices in the displayed label.
-export function substringMatch(query: string, items: string[]): Match[] {
-  const needle = graphemes(query.toLowerCase());
-  return items.flatMap(item => {
-    const parts = graphemes(item).map(part => part.toLowerCase());
-    const start = needle.length ? parts.findIndex((_, i) => needle.every((part, j) => part === parts[i + j])) : 0;
-    if (start < 0) return [];
-    // A match at the start of a path segment or word (src/add.ts for "ad") beats one inside a word (README).
-    const boundary = start === 0 || /[\\/._\-\s]/u.test(parts[start - 1]!);
-    return [{ item, score: (boundary ? 1000 : 0) - start, positions: needle.map((_, i) => start + i) }];
-  });
-}
-
 export function slashCompleter(commands: Command[], agents: ReturnType<Sources['agents']> = []) {
   const items = builtins.map(name => ({ name, description: "Built-in" }));
   return new Completer({
@@ -58,9 +46,13 @@ export class Completer {
     const trigger = detectTrigger(buffer);
     if (!trigger) return [];
     const items = this.items(trigger.kind);
-    const matches = (this.sources.match ?? substringMatch)(trigger.query, [...items.keys()]);
-    return matches.filter(({ item }) => items.has(item)).sort((a, b) => b.score - a.score).slice(0, 8)
-      .map(({ item, positions }) => ({ label: item, detail: items.get(item)!, positions }));
+    const labels = [...items.keys()];
+    const limit = 8;
+    const matches = this.sources.match
+      ? this.sources.match(trigger.query, labels).filter(({ item }) => items.has(item))
+        .sort((a, b) => b.score - a.score).slice(0, limit)
+      : fuzzyFilter(trigger.query, labels, limit);
+    return matches.map(({ item, positions }) => ({ label: item, detail: items.get(item)!, positions }));
   }
 
   accept(buffer: TextBuffer, row: Completion): void {

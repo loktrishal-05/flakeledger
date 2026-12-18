@@ -1,6 +1,7 @@
+import { fuzzyScore } from "../../ui/fuzzy.ts";
 import type { Rect, ScreenBuffer } from "../../term/buffer.ts";
 import type { InputEvent, KeyEvent } from "../../term/keys.ts";
-import { glyphs, stringWidth, truncate } from "../../term/width.ts";
+import { stringWidth, truncate } from "../../term/width.ts";
 import type { Palette } from "../../theme/palette.ts";
 import { SelectList } from "../../ui/list.ts";
 import { inset } from "../../ui/rect.ts";
@@ -16,15 +17,15 @@ type Options<T> = {
 };
 type Row<T> = string | { item: SelectItem<T>; positions: readonly number[] };
 
-function subsequence(query: string, label: string) {
-  const needle = [...glyphs(query)].map(g => g.ch.toLowerCase());
-  const positions: number[] = [];
-  let i = 0;
-  for (const { ch } of glyphs(label)) {
-    if (ch.toLowerCase() === needle[positions.length]) positions.push(i);
-    if (positions.length === needle.length) return positions;
-    i++;
-  }
+function rankedItems<T>({ items, match }: Options<T>, query: string) {
+  const rows = items.flatMap(item => {
+    const result = query && match
+      ? { positions: match(query, item.label), score: 0 }
+      : fuzzyScore(query, item.label);
+    if (!result?.positions || (query && !result.positions.length)) return [];
+    return [{ item, group: item.group, positions: result.positions, score: result.score }];
+  });
+  return groupItems(rows.sort((a, b) => b.score - a.score));
 }
 
 function movement(key: KeyEvent, page: number) {
@@ -58,13 +59,10 @@ export class SelectDialog<T> extends Modal<T> {
   }
 
   private filter() {
-    const { items, match = subsequence } = this.opts;
     this.list = new SelectList<Row<T>>([]);
     this.choices = [];
     let group;
-    for (const item of items) {
-      const positions = this.query ? match(this.query, item.label) : [];
-      if (!positions || (this.query && !positions.length)) continue;
+    for (const { item, positions } of rankedItems(this.opts, this.query)) {
       if (item.group && item.group !== group) this.list.items.push(item.group);
       group = item.group;
       if (!item.disabled) this.choices.push(this.list.items.length);

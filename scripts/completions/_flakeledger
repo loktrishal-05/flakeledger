@@ -1,0 +1,27 @@
+#compdef flakeledger
+
+local -a commands options actions
+commands=(exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion)
+options=(
+  '--help' '--version' '--plain' '--no-color'
+  '--model:model:' '--agent:agent:' '--theme:theme:'
+  '--motion:motion:(auto full reduced off)' '--cwd:path:_files -/'
+)
+local word command_name
+integer skip=0
+for word in "${words[@]:1:$((CURRENT-2))}"; do
+  if (( skip )); then skip=0; continue; fi
+  case $word in
+    --model|--agent|--theme|--motion|--cwd) skip=1 ;;
+    -*) ;;
+    *) command_name=$word; break ;;
+  esac
+done
+case $command_name in
+  sessions) actions=(list show export import delete verify) ;;
+  mcp) actions=(list test) ;;
+  completion) actions=(bash zsh fish powershell) ;;
+  exec) options+=('--json' '--approve:policy:(never edits all)' '--file:path:_files' '--session:id:' '--continue') ;;
+  run|resume) options+=('--run-dir:path:_files' '--repo:path:_files -/' '--minutes:minutes:' '--publish' '--max-seed:seed:') ;;
+esac
+_arguments -s "${options[@]}" "1:command:(${commands[*]})" "2:action:(${actions[*]})"

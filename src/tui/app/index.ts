@@ -204,6 +204,11 @@ export async function startTui(options: Options) {
     return new AgentSession({
       agents, resolveModel: modelOptions,
       compaction: config.compaction,
+      onMasked() {
+        const text = 'Secret masked before model transmission.';
+        if (view instanceof PlainView) view.print(text + '\n');
+        else app!.ctx.toasts.push({ kind: 'error', text }, app!.ctx.now());
+      },
       onTitle(title) {
         bus.emit(makeEvent('session.title', { sessionId, turn: 1, at: new Date().toISOString() }, { title }));
         // A title arriving during snapshot capture is covered by the turn's final verify.

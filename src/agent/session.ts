@@ -6,7 +6,8 @@ import {
   type RunOutput, type RunStreamEvent, type ToolApprovalRequest,
 } from '@future-agi/omega-core';
 import { compactHistory, estimate, generateTitle, pruneToolOutputs, shouldCompact } from './compact.ts';
-import { scrub } from '../ledger.ts';
+import { redact } from '../security/redact.ts';
+import { environmentSecrets, scrub } from '../ledger.ts';
 import type { SessionStore } from '../session/store.ts';
 import { EventBus } from './event-bus.ts';
 import type { FlakeConfig } from '../config/schema.ts';
@@ -33,6 +34,7 @@ export type SessionOptions = {
   headless?: boolean;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   compaction?: { auto?: boolean; threshold?: number };
+  onMasked?: () => void;
   onTitle?: (title: string) => void;
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
   store?: Pick<SessionStore, 'verify' | 'load'>;
@@ -61,10 +63,11 @@ function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyH
         progress: (text, subagent) => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }, subagent),
       });
       for (const change of result.changes ?? []) emit('file.changed', change);
-      if (!result.ok) throw new Error(result.output);
+      const output = scrub(result.output, environmentSecrets(options.env).concat(environmentSecrets()));
+      if (!result.ok) throw new Error(output);
       const items = name === 'todo' && todoStore.get(ctx.sessionId);
       if (items) emit('todo.update', { items });
-      return result.output;
+      return output;
     },
   });
 }
@@ -138,7 +141,7 @@ async function verifyCommand(run: Run, args: string): Promise<TurnResult> {
   const approval = await authorize(run, { callId, toolName: tool, arguments: input });
   const result = approval.approved ? await registry.run(tool, input, run.ctx)
     : { ok: false, output: approval.reason ?? 'Approval denied' };
-  const text = result.output;
+  const text = scrub(result.output);
   run.emit('tool.result', { callId, ok: result.ok, output: text.slice(0, 4000), truncated: text.length > 4000,
     durationMs: performance.now() - start });
   run.emit('message.end', { messageId: crypto.randomUUID(), role: 'assistant', text });
@@ -155,13 +158,16 @@ async function attach(run: Run, files: string[], prompt: string) {
     const permission = await authorize(run, { callId: 'attachment', toolName: 'read', arguments: { path: file } });
     if (!permission.approved) throw new Error(permission.reason);
     const result = await run.options.registry.run('read', { path }, run.ctx);
-    if (!result.ok) throw new Error(result.output);
+    if (!result.ok) throw new Error(scrub(result.output));
     const bytes = Buffer.from(result.output);
     const body = new TextDecoder().decode(bytes.subarray(0, 50_000), { stream: bytes.length > 50_000 });
     const fence = '`'.repeat(Math.max(3, ...Array.from(body.matchAll(/`+/g), m => m[0].length + 1)));
     blocks.push(`${fence}${path}\n${body}\n${fence}`);
   }
-  return [...blocks, prompt].join('\n\n');
+  const input = [...blocks, prompt].join('\n\n');
+  const safe = redact(input, { providersOnly: true });
+  if (safe !== input) run.options.onMasked?.();
+  return safe;
 }
 
 function usage({ modelRef: model, pricing, contextWindow }: SessionOptions, output: RunOutput, contextTokens?: number) {
@@ -195,16 +201,34 @@ function textOf(content: Message['content']) {
 function messageStream(emit: Emit) {
   let messageId = crypto.randomUUID();
   let contextTokens: number | undefined;
+  // A provider may split a credential at any byte boundary.
+  const fragments: string[] = [];
+  let privateBlock = false;
+  let channel: 'text.delta' | 'reasoning.delta' = 'text.delta';
+  function flush() {
+    if (!fragments.length) return;
+    emit(channel, { messageId, text: scrub(fragments.join('')) });
+    fragments.length = 0;
+    privateBlock = false;
+  }
   return {
     accept({ kind, content, response }: ModelStreamEvent) {
       // Deltas are provisional. Only the surviving draft gets a matching message.end.
+      const next = kind === 'model.stream.reasoning' ? 'reasoning.delta' : 'text.delta';
+      if (channel !== next || kind === 'model.stream.completed' || kind === 'model.stream.retracted') flush();
+      channel = next;
       if (kind === 'model.stream.retracted') messageId = crypto.randomUUID();
       if (kind === 'model.stream.completed') contextTokens = response?.usage?.inputTokens;
       if (kind !== 'model.stream.delta' && kind !== 'model.stream.reasoning') return;
       const text = textOf(content ?? '');
-      if (text) emit(kind === 'model.stream.delta' ? 'text.delta' : 'reasoning.delta', { messageId, text });
+      if (text) fragments.push(text);
+      if (!privateBlock && text.endsWith('\n')) {
+        privateBlock = fragments.join('').includes('-----BEGIN');
+        if (!privateBlock) flush();
+      }
     },
     finish(text: string) {
+      flush();
       emit('message.end', { messageId, role: 'assistant', text });
       return contextTokens;
     },
@@ -332,7 +356,7 @@ export class AgentSession {
       const command = !this.#subagent && prompt.trim().match(/^\/verify(?:\s|$)/);
       if (command) {
         result = await verifyCommand(run, prompt.trim().slice(command[0].length));
-        this.#history.push({ role: 'user', content: prompt }, { role: 'assistant', content: result.text });
+        this.#history.push({ role: 'user', content: redact(prompt, { providersOnly: true }) }, { role: 'assistant', content: result.text });
       } else {
         result = await this.#run(run, await attach(run, files, prompt));
       }
@@ -349,7 +373,7 @@ export class AgentSession {
           emit('error', { message: scrub(String(error)) });
         }
       }
-      if (turn === 1 && options.onTitle && !isTirion(options.model)) void generateTitle(options.model, prompt).then(options.onTitle);
+      if (turn === 1 && options.onTitle && !isTirion(options.model)) void generateTitle(options.model, redact(prompt, { providersOnly: true })).then(options.onTitle);
     }
     return result;
   }
@@ -420,7 +444,7 @@ export class AgentSession {
     }
     const tools = registry.list().map(entry => omegaTool(entry, run));
     const id = run.options.agentName ?? 'coder';
-    const coder = agent({ id, name: run.options.agentName ?? 'Coder', model: model.id, tools, instructions: systemPrompt });
+    const coder = agent({ id, name: run.options.agentName ?? 'Coder', model: model.id, tools, instructions: scrub(systemPrompt) });
     const provider = withToolCorrections(model, signal, message =>
       run.emit('error', { code: 'tool_use_failed', retryable: true, message }));
     const app = createOmega({ agents: [coder], providers: [provider], maxTurns, approveTool: req => authorize(run, req) });
@@ -430,7 +454,10 @@ export class AgentSession {
       if (item.channel === 'step') this.#history = conversation(item.turn.messages);
       signal.throwIfAborted();
       if (item.channel === 'interrupt') throw item.error;
-      if (item.channel === 'message') messages.accept(item.event);
+      if (item.channel === 'message') {
+        messages.accept(item.event);
+        signal.throwIfAborted();
+      }
       if (item.channel === 'tool') presentTool(run, starts, item);
       if (item.channel === 'final') {
         const { output } = item;

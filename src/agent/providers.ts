@@ -1,4 +1,5 @@
 import { tirionProvider } from './providers/tirion.ts';
+import { withRateLimits } from './rate-limit.ts';
 import { readFileSync } from 'node:fs';
 import {
   AnthropicMessagesProvider, ChatCompletionsCompatibleProvider, createRetryingModelProvider, type ModelProvider,
@@ -108,8 +109,7 @@ export function createProvider(resolved: ReturnType<typeof resolveModel>, cwd = 
     case 'tirion':
       return tirionProvider(id, cwd);
   }
-  // Free tiers (Groq: 8k tokens/min) answer 429 with Retry-After; wait it out within a bounded budget.
-  return createRetryingModelProvider(provider, { maxRetries: 6, totalRetryBudgetMs: 120_000 });
+  return createRetryingModelProvider(withRateLimits(provider), { maxRetries: 6, totalRetryBudgetMs: 120_000 });
 }
 
 type ModelRow = {

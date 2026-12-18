@@ -303,3 +303,18 @@ for (const approved of [true, false]) {
     assert.match(feedback(), approved ? /Wrote/ : /Explicit approval/);
   });
 }
+
+test('provider fragments are masked before emitting a streamed credential', async t => {
+  const { session, events } = setup(t, ['unused']);
+  const pieces = ['gh', 'p_', 'synthetic'.repeat(4)];
+  session.setModel({
+    ...functionModel({ stream: true, respond: () => 'done' }),
+    async *stream() {
+      for (const content of pieces) yield { kind: 'model.stream.delta', content };
+      yield { kind: 'model.stream.completed', response: { content: pieces.join('') } };
+    },
+  }, 'mock/split');
+  await session.turn('answer');
+  const text = events.filter(e => e.type === 'text.delta').map(e => e.text).join('');
+  assert.equal(text, '[REDACTED]');
+});

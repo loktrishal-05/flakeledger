@@ -131,8 +131,8 @@ for (const decision of ['allow-session', 'allow-always'] as const) {
 test('auto refuses protected bash commands before execution', async t => {
   const { session, feedback, approvals } = setup(t, [call('bash', { command: 'git reset --hard' }), 'no'], { mode: 'auto' });
   await session.turn('run');
-  assert.match(feedback(), /protected target/);
-  assert.deepEqual(approvals(), []);
+  assert.match(feedback(), /S03.1 restricted/);
+  assert.deepEqual(approvals(), ['deny']);
 });
 
 test('abort on a delta leaves only previously committed history', async t => {

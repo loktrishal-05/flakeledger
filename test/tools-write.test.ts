@@ -118,19 +118,22 @@ test('todo validates before replacing the session checklist', async t => {
 test('bash streams both pipes, scrubs environment secrets and reports exit codes', async t => {
   const { run, registry, ctx, chunks } = project(t);
   ctx.env = { ...process.env, TEST_SECRET: 'private-' + t.name.length };
-  const command = 'echo hello && node -e "console.error(process.env.TEST_SECRET); process.exitCode=7"';
+  const secret = ctx.env.TEST_SECRET!;
+  const command = `echo hello && node -e "console.error(process.env.TEST_SECRET === undefined ? 'env absent' : 'env present'); console.error('${secret}'); process.exitCode=7"`;
   assert.equal(registry.get('bash')!.target({ command }), command);
   const result = await run('bash', { command });
   assert.equal(result.ok, false);
   assert.equal(result.meta?.exitCode, 7, result.output);
   assert.equal(result.meta?.timedOut, false);
   assert.match(result.output, /exit code 7/);
+  assert.match(result.output, /env absent/);
+  assert.doesNotMatch(result.output, /env present/);
   for (const text of [result.output, chunks.join('')]) {
     assert.match(text, /hello/);
     assert.match(text, /REDACTED/);
     assert.ok(!text.includes(ctx.env.TEST_SECRET!));
   }
-  const split = await run('bash', { command: `node -e "const s=process.env.TEST_SECRET;process.stdout.write(s.slice(0,4));setTimeout(()=>console.log(s.slice(4)),100)"` });
+  const split = await run('bash', { command: `node -e "const s='${secret}';process.stdout.write(s.slice(0,4));setTimeout(()=>console.log(s.slice(4)),100)"` });
   assert.match(split.output, /REDACTED/);
   assert.ok(!chunks.join('').includes(ctx.env.TEST_SECRET!));
   assert.equal((await run('bash', { command: 'echo ok' })).ok, true);

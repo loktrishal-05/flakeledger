@@ -17,6 +17,7 @@ const help = `Usage: flakeledger [--help | --version]
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   doctor
+  watch <run-dir>
   verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
   report --run-dir runs/<id> [--repo <dir>]
 --repo selects a Git root with flakeledger.json (default: bundled fixture).
@@ -101,6 +102,14 @@ async function printExtensions(cwd: string, args: string[], kind: 'commands' | '
 async function execute(command: string, args: string[]) {
   try {
     const cwd = realpathSync(process.cwd());
+    if (command === 'watch') {
+      if (args.length !== 1 || /[\x00-\x1f]/.test(args[0]!)) throw new RangeError('Expected watch <run-dir>');
+      const input = args[0]!;
+      const root = process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR === '1' && isAbsolute(input) ? realpathSync(tmpdir()) : cwd;
+      const runDir = safePath(root, input);
+      const { watchRun } = await import('./tui/app/watch.ts');
+      return await watchRun(runDir);
+    }
     if (command === 'completion') {
       const { completionScript } = await import('./completion.ts');
       const shell = args[0];
@@ -276,6 +285,7 @@ export function main(argv: readonly string[]): number | Promise<number> {
     case 'models':
     case 'mcp':
     case 'doctor':
+    case 'watch':
     case 'verify-run':
     case 'report':
     case 'redteam':

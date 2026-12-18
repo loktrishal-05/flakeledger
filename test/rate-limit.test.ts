@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type ModelProvider, type ModelRequest } from '@future-agi/omega-core';
-import { withRateLimits } from '../src/agent/rate-limit.ts';
+import { retryHintMs, withRateLimits } from '../src/agent/rate-limit.ts';
 import { createProvider, resolveModel } from '../src/agent/providers.ts';
 
 const request: ModelRequest = {
@@ -45,8 +45,35 @@ test('rate limit code without status honors Omega Retry-After over message', asy
   assert.ok(waits[0]! >= 12000 && waits[0]! <= 12500);
 });
 
+test('parses provider retry durations in milliseconds', () => {
+  for (const [duration, ms] of [
+    ['9.2175s', 9217.5], ['14m24s', 864000], ['1h2m', 3720000], ['2m', 120000], ['invalid', 0],
+  ] as const) {
+    assert.equal(retryHintMs(`Please try again in ${duration}.`), ms);
+  }
+});
+
+test('oversized hints fail on the first refusal without sleeping', async () => {
+  for (const [retryAfterMs, message, expected] of [
+    [864000, 'Requests per day', '14m24s (limit type: requests per day)'],
+    [90000, '', '1m30s'],
+    [undefined, 'Tokens per minute. Try again in 1h2m.', '1h2m (limit type: tokens per minute)'],
+  ] as const) {
+    const { model, waits, calls } = fake(1, { status: 429, retryAfterMs, message });
+    await assert.rejects(model.generate(request), { message: `rate limited by fake: quota resets in ${expected}` });
+    assert.deepEqual(waits, []);
+    assert.equal(calls(), 1);
+  }
+});
+
+test('rejects a hint below the cap when it exceeds the remaining budget', async () => {
+  const { model, waits } = fake(4, { status: 429, retryAfterMs: 50000 });
+  await assert.rejects(model.generate(request), /quota resets in 50s/);
+  assert.equal(waits.length, 3);
+});
+
 test('caps each wait and stops at 180 seconds', async () => {
-  const { model, waits } = fake(10, { status: 429, retryAfterMs: 90000 });
+  const { model, waits } = fake(10, { status: 429, retryAfterMs: 60000 });
   await assert.rejects(model.generate(request), /budget exhausted/);
   assert.deepEqual(waits, [60000, 60000, 60000]);
 });

@@ -438,9 +438,7 @@ export class SessionView implements View {
       this.#home?.hide();
       this.#homePalette = ctx.palette;
       this.#homeModel = model;
-      // Embedded views without a project stay idle until the first turn.
-      const motion = this.#options.cwd || this.#options.config ? ctx.motionMode : 'off';
-      this.#home = new HomeScene({ animator: ctx.motion, motion, palette: ctx.palette,
+      this.#home = new HomeScene({ animator: ctx.motion, motion: ctx.motionMode, palette: ctx.palette,
         unicode: ctx.caps.unicode, requestRender: ctx.requestRender,
         info: { version: pkg.version, model, cwdLabel: this.#cwdLabel } });
     }

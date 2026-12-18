@@ -81,3 +81,24 @@ Write, edit, patch, restore, undo and redo check each destination against the re
 Replacement writes and syncs an exclusive sibling file, preserves ordinary permission bits and checks the destination again before rename. New files require filesystem support for exclusive hard-link publication. Deletes also recheck identity. Snapshot restore uses raw Git blobs so binary data and line endings survive.
 
 Atomicity applies per file. A later failure can leave earlier changes in place. Portable Node APIs cannot lock the directory hierarchy across the final check and rename or unlink. Keep untrusted concurrent writers isolated. Ownership, ACLs and extended attributes may change on replacement.
+
+## Agent child execution (S03)
+
+The agent shell and Git utilities receive an allowlisted child environment.
+Credential and startup-control variables are removed, and Git receives a
+temporary empty hooks directory, disabled system/global configuration,
+disabled filesystem monitor and credential helper, and noninteractive settings.
+MCP stdio additionally accepts explicitly configured server environment values.
+
+The session checks shell commands before authorization. Recognized recipes
+can run in auto mode. Build recipes require approval. Destructive, external
+and ambiguous commands are stopped in auto and headless modes; interactive
+build mode can request review subject to existing permission rules.
+Approval displays include the parsed arguments, executable lookup, working
+directory, candidate paths and reason. Decision events include policy S03.1.
+
+This remains an application-level policy. Test and package scripts execute
+repository code and can perform arbitrary operations with their OS permissions.
+The shell parser is conservative and has platform-specific interpretation limits.
+Local Git filter and textconv definitions, separately configured environment
+allowlists and complete child-process isolation require further hardening.

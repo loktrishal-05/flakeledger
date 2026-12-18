@@ -1,3 +1,4 @@
+import { withToolCorrections } from './tool-corrections.ts';
 import { isTirion } from './providers/tirion.ts';
 import { addAbortListener } from 'node:events';
 import {
@@ -407,7 +408,9 @@ export class AgentSession {
     const tools = registry.list().map(entry => omegaTool(entry, run));
     const id = run.options.agentName ?? 'coder';
     const coder = agent({ id, name: run.options.agentName ?? 'Coder', model: model.id, tools, instructions: systemPrompt });
-    const app = createOmega({ agents: [coder], providers: [model], maxTurns, approveTool: req => authorize(run, req) });
+    const provider = withToolCorrections(model, signal, message =>
+      run.emit('error', { code: 'tool_use_failed', retryable: true, message }));
+    const app = createOmega({ agents: [coder], providers: [provider], maxTurns, approveTool: req => authorize(run, req) });
     const messages = messageStream(run.emit);
     const starts = new Map<string, number>();
     for await (const item of streamRun(app, id, input, { history: this.history(), sessionId, signal })) {

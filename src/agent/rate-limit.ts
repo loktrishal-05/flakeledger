@@ -57,20 +57,33 @@ function retryWait(provider: string, wait: Wait, signal?: AbortSignal) {
 // Keep Omega's transport retries for other failures. Never restart the agent or replay streamed output.
 export function withRateLimits(provider: ModelProvider,
   wait: Wait = (ms, signal) => sleep(ms, undefined, { signal })): ModelProvider {
+  return retryRequests(provider, request => {
+    const waitForQuota = retryWait(provider.id, wait, request.signal);
+    return async error => {
+      await waitForQuota(error);
+      return request;
+    };
+  });
+}
+
+type Request = Parameters<ModelProvider['generate']>[0];
+type Retry = (error: unknown, current: Request) => Promise<Request>;
+
+export function retryRequests(provider: ModelProvider, prepare: (request: Request) => Retry): ModelProvider {
   const wrapped: ModelProvider = Object.create(provider);
   wrapped.generate = async request => {
-    const retry = retryWait(provider.id, wait, request.signal);
+    const retry = prepare(request);
     for (;;) {
       try {
         return await provider.generate(request);
       } catch (error) {
-        await retry(error);
+        request = await retry(error, request);
       }
     }
   };
   const stream = provider.stream?.bind(provider);
   if (stream) wrapped.stream = async function* (request) {
-    const retry = retryWait(provider.id, wait, request.signal);
+    const retry = prepare(request);
     let emitted = false;
     for (;;) {
       try {
@@ -81,7 +94,7 @@ export function withRateLimits(provider: ModelProvider,
         return;
       } catch (error) {
         if (emitted) throw error;
-        await retry(error);
+        request = await retry(error, request);
       }
     }
   };

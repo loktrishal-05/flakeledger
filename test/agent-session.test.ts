@@ -282,3 +282,24 @@ test('local validation feeds the missing field back as a failed tool result', as
   assert.match(feedback(), /command/);
   assert.ok(events.some(e => e.type === 'tool.result' && !e.ok));
 });
+
+
+test('attachments reject protected files before sending a prompt', async t => {
+  const { session, file, model, events } = setup(t, ['unused']);
+  writeFileSync(join(dirname(file), '.env'), 'attachment-canary');
+  await session.turn('inspect', { files: ['.env'] });
+  assert.equal(model.requests.length, 0);
+  assert.match(JSON.stringify(events), /Protected file/);
+});
+
+for (const approved of [true, false]) {
+  test('auto mode requires dependency review, approved=' + approved, async t => {
+    const input = { path: 'package.json', content: JSON.stringify({ dependencies: { demo: '1' } }) };
+    const { session, approvals, feedback } = setup(t, [call('write', input), 'done'], {
+      mode: 'auto', approve: async () => approved ? 'allow-once' : 'deny',
+    });
+    await session.turn('install');
+    assert.deepEqual(approvals(), ['pending', approved ? 'allow-once' : 'deny']);
+    assert.match(feedback(), approved ? /Wrote/ : /Explicit approval/);
+  });
+}

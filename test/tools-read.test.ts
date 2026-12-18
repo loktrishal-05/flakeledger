@@ -216,3 +216,23 @@ test('optional string inputs given as empty or null are treated as not given', a
   assert.match(grep.output, /src\/a\.ts:1/);
   assert.equal((await run('glob', { pattern: '' })).ok, false);
 });
+
+
+test('protected paths are labelled and excluded from searches', async t => {
+  const { write, run } = project(t);
+  write('.env', 'canary-text');
+  write('open', 'canary-visible');
+  const result = await run('grep', { pattern: 'canary' });
+  assert.match(result.output, /canary-visible/);
+  assert.doesNotMatch(result.output, /canary-text/);
+  for (const tool of ['glob', 'list']) {
+    assert.match((await run(tool, tool === 'glob' ? { pattern: '**/*' } : {})).output, /\.env \[protected\]/);
+  }
+});
+
+test('directory links cannot disguise protected files', async t => {
+  const { cwd, write, run } = project(t);
+  write('.aws/config', 'hidden');
+  symlinkSync(join(cwd, '.aws'), join(cwd, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.match((await run('read', { path: 'alias/config' })).output, /Protected file/);
+});

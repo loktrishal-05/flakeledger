@@ -1,3 +1,4 @@
+import { tirionProvider } from './providers/tirion.ts';
 import { readFileSync } from 'node:fs';
 import {
   AnthropicMessagesProvider, ChatCompletionsCompatibleProvider, createRetryingModelProvider, type ModelProvider,
@@ -88,7 +89,7 @@ function scriptedTurns(script: string | undefined): ScriptedTurn[] {
   return turns as ScriptedTurn[];
 }
 
-export function createProvider(resolved: ReturnType<typeof resolveModel>): ModelProvider {
+export function createProvider(resolved: ReturnType<typeof resolveModel>, cwd = process.cwd()): ModelProvider {
   const { type, ref: id, modelId: model, baseUrl, apiKey, headers: defaultHeaders, script } = resolved;
   let provider: ModelProvider;
   switch (type) {
@@ -105,7 +106,7 @@ export function createProvider(resolved: ReturnType<typeof resolveModel>): Model
       provider = scriptedModel({ id, turns: scriptedTurns(script), stream: true });
       break;
     case 'tirion':
-      throw new Error('tirion provider arrives in task C06');
+      return tirionProvider(id, cwd);
   }
   // Free tiers (Groq: 8k tokens/min) answer 429 with Retry-After; wait it out within a bounded budget.
   return createRetryingModelProvider(provider, { maxRetries: 6, totalRetryBudgetMs: 120_000 });

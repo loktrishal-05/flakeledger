@@ -1,7 +1,5 @@
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { FlakeConfig } from '../config/schema.ts';
-import { projectDirectories } from './prompt/instructions.ts';
+import { discoverDocuments } from '../ext/documents.ts';
 
 export const builtins = 'help clear mode model theme sessions new exit compact verify undo redo'.split(' ');
 type Entry = NonNullable<FlakeConfig['command']>[string];
@@ -9,30 +7,6 @@ export type Command = Entry & {
   name: string; description: string; path?: string; source: 'global' | 'project' | 'config';
   warning?: string; needsShell: string[];
 };
-
-function parse(body: string): Entry {
-  const lines = body.replaceAll('\r\n', '\n').split('\n');
-  const end = lines.indexOf('---', 1);
-  if (lines[0] !== '---' || end < 0) return { template: body };
-  const entry: Entry = { template: lines.slice(end + 1).join('\n') };
-  for (const line of lines.slice(1, end)) {
-    const i = line.indexOf(':');
-    if (i < 1) continue;
-    const key = line.slice(0, i).trim();
-    if (key === 'agent' || key === 'description' || key === 'model') entry[key] = line.slice(i + 1).trim();
-  }
-  return entry;
-}
-
-async function* files(dir: string, prefix = ''): AsyncGenerator<{ name: string; path: string }> {
-  if (!(await lstat(dir).catch(() => undefined))?.isDirectory()) return;
-  for (const item of await readdir(dir, { withFileTypes: true })) {
-    const path = resolve(dir, item.name);
-    const name = prefix + item.name;
-    if (item.isDirectory()) yield* files(path, name + ':');
-    else if (item.isFile() && item.name.endsWith('.md')) yield { path, name: name.slice(0, -3) };
-  }
-}
 
 const shellPattern = /!`([^`]+)`/g;
 type Options = { cwd: string; configDir: string; config: Pick<FlakeConfig, 'command'> };
@@ -44,15 +18,9 @@ export async function loadCommands({ cwd, configDir, config }: Options) {
     const warning = builtins.includes(name) ? 'Shadowed by built-in /' + name : undefined;
     commands.set(name, { ...entry, name, description: entry.description ?? '', source, path, warning, needsShell });
   }
-  async function scan(base: string, source: 'global' | 'project') {
-    for await (const { name, path } of files(resolve(base, 'commands'))) {
-      add(name, parse(await readFile(path, 'utf8')), source, path);
-    }
-  }
-  await scan(resolve(cwd, configDir), 'global');
-  for (const dir of projectDirectories(await realpath(cwd))) {
-    const base = resolve(dir, '.flakeledger');
-    if ((await lstat(base).catch(() => undefined))?.isDirectory()) await scan(base, 'project');
+  for await (const { name, path, source, body, fields } of discoverDocuments(cwd, configDir, 'commands')) {
+    add(name, { template: body, description: fields.get('description'), agent: fields.get('agent'),
+      model: fields.get('model') }, source, path);
   }
   for (const [name, entry] of Object.entries(config.command ?? {})) add(name, entry, 'config');
   return [...commands.values()].sort((a, b) => a.name.localeCompare(b.name));

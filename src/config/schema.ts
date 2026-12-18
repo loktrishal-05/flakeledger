@@ -23,7 +23,7 @@ type Provider = {
   headers?: Strings;
   models?: Record<string, Model>;
 };
-export type McpServer = { enabled?: boolean; timeoutMs?: number } & (
+export type McpServer = { enabled?: boolean; timeoutMs?: number; envAllow?: string[] } & (
   | { type: 'local'; command: string[]; env?: Strings; cwd?: string }
   | { type: 'remote'; url: string; headers?: Strings }
 );
@@ -114,7 +114,7 @@ const providers = dictionary((value, path, report) => {
   }
 });
 const serverOptions = {
-  type: text, enabled: bool,
+  type: text, enabled: bool, envAllow: list(text),
   timeoutMs: scalar('integer from 1 to 300000', v => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 300_000),
 };
 const command: Check = (value, path, report) => {

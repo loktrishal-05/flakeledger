@@ -2,6 +2,9 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { parseJsonc } from './jsonc.ts';
+import { restrictMode } from '../agent/permissions.ts';
+import { PRESETS } from '../agent/providers/presets.ts';
+import { isTrusted, trustPath, workspaceIdentity } from './trust.ts';
 import { configDir } from './paths.ts';
 import { isRecord, validateConfig, type ConfigError, type FlakeConfig } from './schema.ts';
 
@@ -16,6 +19,8 @@ type LoadOptions = {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   flags?: ConfigFlags;
+  trustProject?: boolean;
+  approvedDigest?: string;
 };
 
 function projectFiles(cwd: string) {
@@ -88,17 +93,25 @@ function merge(base: Record<string, unknown>, layer: Record<string, unknown>, so
 }
 
 export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
-  homedir: home = homedir(), platform = process.platform }: LoadOptions = {}) {
+  homedir: home = homedir(), platform = process.platform, trustProject = false, approvedDigest }: LoadOptions = {}) {
   cwd = canonical(cwd);
   const realHome = canonical(home);
   const sources = new Map<string, string>();
   const files: string[] = [];
   const errors: ConfigError[] = [];
   let config: FlakeConfig = {};
+  const identity = workspaceIdentity(cwd);
+  let trusted = false;
+  try {
+    trusted = isTrusted(identity, trustPath(identity, env, platform, home));
+  } catch { /* Invalid or inaccessible storage cannot establish trust. */ }
+  trusted ||= trustProject || env.FLAKELEDGER_TRUST_PROJECT === '1' || approvedDigest === identity.digest;
+  const projects: { config: FlakeConfig; source: string }[] = [];
 
   function apply(value: unknown, source: string) {
     const checked = validateConfig(value, source);
     if (checked.errors.length) errors.push(...checked.errors);
+    else if (source.startsWith('project:')) projects.push({ config: checked.config, source });
     else config = merge(config, checked.config, source, sources);
   }
 
@@ -114,7 +127,11 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
     const name = display(file, cwd, realHome);
     const source = `${kind}:${name}`;
     try {
-      const text = readFileSync(file, 'utf8');
+      const text = kind === 'project' ? identity.files.get(file) : readFileSync(file, 'utf8');
+      if (text === undefined) {
+        if (existsSync(file)) errors.push({ path: '$', message: `${source}: cannot read config` });
+        return;
+      }
       files.push(name);
       parse(text, source);
     } catch (error) {
@@ -127,8 +144,55 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
   apply(defaults, 'default');
   read(resolve(cwd, configDir(env, platform, home), 'config.json'), 'global');
   for (const file of projectFiles(cwd)) read(file, 'project');
+  for (const [file, content] of identity.files) {
+    if (!file.endsWith('flakeledger.json')) continue;
+    try {
+      const value = parseJsonc(content, 'flakeledger.json');
+      if (isRecord(value)) {
+        const keys = ['model', 'smallModel', 'defaultAgent', 'providers', 'permissions', 'mode', 'agent', 'mcp', 'command', 'instructions', 'webfetch'];
+        apply(Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))), 'project:flakeledger.json');
+      }
+    } catch { errors.push({ path: '$', message: 'Invalid flakeledger.json' }); }
+  }
+  const global = config;
+  const globalMode = sources.get('mode')?.startsWith('global:') ? global.mode : undefined;
+  let inlineMode: FlakeConfig['mode'];
+  let inlineMcp: FlakeConfig['mcp'];
   const inline = env.FLAKELEDGER_CONFIG_CONTENT;
-  if (inline !== undefined) parse(inline, 'env:FLAKELEDGER_CONFIG_CONTENT');
+  if (trusted) {
+    for (const project of projects) {
+      const layer = structuredClone(project.config);
+      if (layer.permissions) layer.permissions = layer.permissions.filter(rule => rule.action !== 'allow');
+      if (layer.webfetch) delete layer.webfetch.allowPrivate;
+      // Project MCP definitions cannot inherit user credentials.
+      if (layer.mcp) for (const [name, server] of Object.entries(layer.mcp)) {
+        server.envAllow = [];
+        if (global.mcp && Object.hasOwn(global.mcp, name)) {
+          config = { ...config, mcp: Object.fromEntries(Object.entries(config.mcp ?? {}).filter(([key]) => key !== name)) };
+        }
+      }
+      config = merge(config, layer, project.source, sources);
+    }
+  }
+  const projectConfig = config;
+  config = global;
+  if (inline !== undefined) {
+    try {
+      const checked = validateConfig(parseJsonc(inline, 'env'), 'env');
+      if (!checked.errors.length) {
+        inlineMode = checked.config.mode;
+        inlineMcp = checked.config.mcp;
+        config = merge(config, checked.config, 'env', new Map());
+      }
+    } catch { /* The effective layer reports errors below. */ }
+  }
+  const user = config;
+  config = projectConfig;
+  if (inline !== undefined) {
+    // The user layer must never inherit project MCP fields.
+    if (inlineMcp) config = { ...config, mcp: { ...config.mcp, ...inlineMcp } };
+    parse(inline, 'env:FLAKELEDGER_CONFIG_CONTENT');
+  }
   for (const key of options) {
     if (key === 'agent') continue;
     const variable = `FLAKELEDGER_${key.toUpperCase()}`;
@@ -137,5 +201,38 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
   for (const key of options) {
     if (flags[key] !== undefined) apply({ [key === 'agent' ? 'defaultAgent' : key]: flags[key] }, `flag:--${key}`);
   }
-  return { config, sources, errors, files };
+  // Only the user or a preset supplies credential bindings. A project endpoint
+  // must match a user-approved HTTPS origin before inheriting any credentials.
+  for (const [id, provider] of Object.entries(config.providers ?? {})) {
+    const preset = Object.hasOwn(PRESETS, id) ? PRESETS[id] : undefined;
+    const personal = user.providers && Object.hasOwn(user.providers, id) ? user.providers[id] : undefined;
+    const projectProvider = projects.some(layer => layer.config.providers && Object.hasOwn(layer.config.providers, id));
+    if (!trusted || !projectProvider) continue;
+    const allowed = personal?.baseUrl ?? preset?.baseUrl;
+    const endpoint = provider.baseUrl ?? allowed;
+    const origin = endpoint && URL.parse(endpoint);
+    const approved = allowed && URL.parse(allowed);
+    const projectEndpoint = projects.some(layer => layer.config.providers?.[id]?.baseUrl !== undefined);
+    const same = (!projectEndpoint && endpoint === allowed) || (!!personal?.baseUrl && origin && approved &&
+      origin.protocol === 'https:' && origin.origin === approved.origin);
+    const updated = { ...provider };
+    if (same) {
+      if (personal?.apiKeyEnv !== undefined) updated.apiKeyEnv = personal.apiKeyEnv;
+      else if (preset?.apiKeyEnv) updated.apiKeyEnv = preset.apiKeyEnv;
+      else if (updated.type === 'anthropic') updated.apiKeyEnv = '';
+      else delete updated.apiKeyEnv;
+      if (personal?.headers) updated.headers = personal.headers;
+      else if (personal?.headers === undefined && !projects.some(layer => layer.config.providers?.[id]?.headers)) delete updated.headers;
+    } else {
+      if (updated.type === 'anthropic' || preset?.apiKeyEnv || personal?.apiKeyEnv || updated.apiKeyEnv) updated.apiKeyEnv = '';
+      if (personal?.headers || updated.headers) updated.headers = Object.assign({}, ...projects.map(layer => layer.config.providers?.[id]?.headers));
+    }
+    config.providers = { ...config.providers, [id]: updated };
+  }
+  if (config.mode && sources.get('mode')?.startsWith('project:')) {
+    config.mode = restrictMode(config.mode, user.mode ?? 'build');
+  }
+  const ceiling = trusted ? inlineMode ?? globalMode : 'plan';
+  return { config, sources, errors, files, trusted, identity, projects, ceiling };
+
 }

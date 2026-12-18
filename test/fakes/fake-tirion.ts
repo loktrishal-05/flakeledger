@@ -16,6 +16,13 @@ for (const key of ['GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_
   assert.equal(process.env[key], undefined);
 }
 const prompt = readFileSync(path.slice(1), 'utf8');
+if (prompt.startsWith('Implement the latest user request')) {
+  const request = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1)).at(-1).content;
+  if (request === 'build') writeFileSync('proposal.txt', 'new file\n');
+  if (request === 'fail') process.exitCode = 1;
+  console.log(JSON.stringify({ session_id: 'fake', outcome: { status: request === 'partial' ? 'incomplete' : 'completed' } }));
+  process.exit();
+}
 const data = JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
 if (process.env.TIRION_FAKE_PROMPT) writeFileSync(process.env.TIRION_FAKE_PROMPT, prompt);
 const requested = process.env.TIRION_FAKE_EXIT;

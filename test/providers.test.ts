@@ -1,3 +1,4 @@
+import { repository } from './fakes/repository.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,7 +85,7 @@ test('default selection honors config and the full preset priority order', () =>
     { CUSTOM_KEY: 'example', GROQ_API_KEY: 'example' }), 'gemini/gemini-flash-latest');
 });
 
-test('scripted models stream through Omega, and Tirion is deferred', async t => {
+test('scripted models stream through Omega, and handle invalid scripts', async t => {
   const script = join(tempDir(t), 'turns.json');
   writeFileSync(script, JSON.stringify([{ content: 'A scripted reply' }]));
   const ref = 'scripted/demo';
@@ -107,8 +108,6 @@ test('scripted models stream through Omega, and Tirion is deferred', async t => 
   const offline = createProvider(resolveModel(ref, {}, {}));
   assert.match(String((await runAgent({ name: 'demo', model: offline.id, instructions: 'Respond.' }, 'Hi',
     { providers: [offline] })).content), /offline/);
-  assert.throws(() => createProvider(resolveModel('tirion/build', { providers: { tirion: { type: 'tirion' } } }, {})),
-    { message: 'tirion provider arrives in task C06' });
 });
 
 test('remote discovery adds unique models and isolates HTTP failures and timeouts', async () => {
@@ -210,4 +209,24 @@ test('Gemini endpoints get the thought-signature fallback, other hosts do not', 
   assert.equal(isGeminiEndpoint('https://generativelanguage.googleapis.com/v1beta/openai'), true);
   assert.equal(isGeminiEndpoint('https://api.groq.com/openai/v1'), false);
   assert.equal(isGeminiEndpoint('not a url'), false);
+});
+
+test('Tirion returns only the detached build diff and cleans up every turn', async t => {
+  const { repoDir, git } = repository(t);
+  const before = git('worktree', 'list', '--porcelain');
+  const previous = process.env.FLAKELEDGER_TIRION;
+  t.after(() => {
+    if (previous === undefined) delete process.env.FLAKELEDGER_TIRION;
+    else process.env.FLAKELEDGER_TIRION = previous;
+  });
+  process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+  const provider = createProvider(resolveModel('tirion/build', {}, {}), repoDir);
+  const turn = async (prompt: string) => (await runAgent({ name: 'builder', model: provider.id,
+    instructions: 'Build' }, prompt, { providers: [provider] })).content;
+  assert.match(String(await turn('build')), /proposal.txt[\s\S]*\+new file/);
+  assert.match(String(await turn('empty')), /no changes/);
+  await assert.rejects(turn('fail'), /code 1/);
+  await assert.rejects(turn('partial'), /did not complete/);
+  assert.equal(git('worktree', 'list', '--porcelain'), before);
+  assert.equal(git('status', '--porcelain'), '');
 });

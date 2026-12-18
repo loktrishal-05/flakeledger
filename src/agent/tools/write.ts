@@ -1,9 +1,9 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { lineDiff } from './diff.ts';
+import { lineDiff, unifiedDiff } from './diff.ts';
 import { content, inputs, text } from './input.ts';
 import type { FileChange, Tool, ToolContext } from './types.ts';
-import { resolveInside } from './util.ts';
+import { capOutput, resolveInside } from './util.ts';
 
 type Input = { path: string; content: string };
 
@@ -46,6 +46,7 @@ export const write: Tool<Input> = {
     ctx.signal.throwIfAborted();
     if (before === undefined) await create(abs, content);
     else await writeFile(abs, content);
-    return { ok: true, output: `Wrote ${path}`, changes: [change(path, before, content)] };
+    const diff = capOutput(unifiedDiff(path, before ?? '', content), { maxLines: 80 });
+    return { ok: true, output: 'Wrote ' + path + '\n' + diff.text, truncated: diff.truncated, changes: [change(path, before, content)] };
   },
 };

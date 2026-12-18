@@ -1,4 +1,10 @@
 import { PRESETS } from '../agent/providers/presets.ts';
+import type { Mode } from '../agent/permissions.ts';
+
+export type AgentEntry = {
+  description?: string; mode?: 'primary' | 'subagent' | 'all'; model?: string;
+  tools?: string[]; permission?: Mode; prompt?: string;
+};
 
 type Strings = Record<string, string>;
 type Model = {
@@ -35,6 +41,7 @@ export type FlakeConfig = {
   motion?: 'auto' | 'full' | 'reduced' | 'off';
   keybinds?: Strings;
   command?: Record<string, { template: string; description?: string; agent?: string; model?: string }>;
+  agent?: Record<string, AgentEntry>;
   instructions?: string[];
   mcp?: Record<string, McpServer>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
@@ -140,7 +147,11 @@ const root = shape({
   permissions: list(shape({ tool: text, pattern: text, action: choice('allow', 'ask', 'deny') }, 'tool', 'action')),
   mode: choice('plan', 'build', 'auto'), motion: choice('auto', 'full', 'reduced', 'off'),
   command: dictionary(shape({ template: text, description: text, agent: text, model: text }, 'template')),
-  keybinds: strings, instructions: list(text), mcp: dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
+  agent: dictionary(shape({
+    description: text, mode: choice('primary', 'subagent', 'all'), model: text, tools: list(text),
+    permission: choice('plan', 'build', 'auto'), prompt: text,
+  })),
+  keybinds: strings, instructions: list(text), dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
 } satisfies Record<keyof FlakeConfig, Check>);

@@ -1,4 +1,5 @@
 import type { VerifyEmit } from '../verify.ts';
+import type { SubagentTag } from '../events.ts';
 
 export type ToolKind = 'read' | 'edit' | 'execute' | 'fetch' | 'mcp' | 'other';
 export type FileChange = {
@@ -10,7 +11,7 @@ export type ToolContext = {
   ask?: (q: Question) => Promise<Answer>;
   webfetch?: { allowPrivate?: boolean };
   allowRedirect?: (host: string) => boolean;
-  cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string) => void;
+  cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string, subagent?: SubagentTag) => void;
   readFiles: Set<string>; env?: NodeJS.ProcessEnv;
   ledger?: { verify(): Promise<{ ok: boolean; events: number }>; recent(n: number): Promise<string[]> };
   emitVerify?: VerifyEmit;

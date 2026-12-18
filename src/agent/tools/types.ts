@@ -8,6 +8,7 @@ export type FileChange = {
 export type Question = { question: string; options?: string[]; multiple?: boolean };
 export type Answer = string | string[] | undefined;
 export type ToolContext = {
+  review?: (path: string, content: string) => Promise<boolean>;
   ask?: (q: Question) => Promise<Answer>;
   webfetch?: { allowPrivate?: boolean };
   allowRedirect?: (host: string) => boolean;

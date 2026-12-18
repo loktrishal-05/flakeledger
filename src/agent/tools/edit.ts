@@ -1,8 +1,9 @@
+import { admit } from '../admission.ts';
 import { writeFile } from 'node:fs/promises';
 import { unifiedDiff } from './diff.ts';
 import { content, inputs, nonemptyContent, text } from './input.ts';
 import type { Tool } from './types.ts';
-import { capOutput, resolveInside } from './util.ts';
+import { capOutput, accessible } from './util.ts';
 import { change, existing, readExisting } from './write.ts';
 
 type Input = { path: string; oldString: string; newString: string; replaceAll?: boolean };
@@ -64,12 +65,13 @@ export const edit: Tool<Input> = {
   target: input => input.path,
   title: input => `Edit ${input.path}`,
   async execute(input, ctx) {
-    const abs = resolveInside(ctx.cwd, input.path);
+    const abs = accessible(ctx.cwd, input.path);
     if (!await existing(abs)) throw new Error('File not found');
     const before = await readExisting(abs, ctx);
     const { after, fallback } = replace(before, input);
     const note = fallback ? 'Used trailing whitespace fallback.\n' : '';
     const diff = capOutput(note + unifiedDiff(input.path, before, after), { maxLines: 80 });
+    await admit(ctx, abs, before, after);
     ctx.signal.throwIfAborted();
     await writeFile(abs, after);
     return { ok: true, output: diff.text, truncated: diff.truncated, changes: [change(input.path, before, after)] };

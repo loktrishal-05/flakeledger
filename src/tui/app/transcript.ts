@@ -8,7 +8,7 @@ export type ToolCard = EventPayload<'tool.call'> & {
 export type Message = { kind: 'assistant' | 'reasoning'; messageId: string; text: string; streaming: boolean };
 export type Item = Message | ToolCard | { kind: 'user' | 'error'; text: string }
   | { kind: 'file'; change: EventPayload<'file.changed'> }
-  | ({ kind: 'summary'; tokens: number; cost: number } & EventPayload<'turn.end'>)
+  | ({ kind: 'summary'; tokens: number; cost?: number } & EventPayload<'turn.end'>)
   | ({ kind: 'verify' } & EventPayload<'verify.progress'>);
 
 export class Transcript {
@@ -16,12 +16,12 @@ export class Transcript {
   readonly #open = new Map<string, number>();
   readonly changes = new Map<string, { additions: number; deletions: number }>();
   #tokens = 0;
-  #cost = 0;
+  #cost?: number;
   title = '';
   todos: EventPayload<'todo.update'>['items'] = [];
   input = 0;
   output = 0;
-  cost = 0;
+  cost?: number;
   context = 0;
   window = 0;
   events = 0;
@@ -96,7 +96,8 @@ export class Transcript {
         this.finish();
         this.running = true;
         this.title ||= titleFromPrompt(e.prompt);
-        this.#tokens = this.#cost = 0;
+        this.#tokens = 0;
+        this.#cost = undefined;
         this.#items.push({ kind: 'user', text: e.prompt });
         break;
       case 'todo.update': this.todos = e.items; break;
@@ -111,8 +112,10 @@ export class Transcript {
         this.input += e.inputTokens;
         this.output += e.outputTokens;
         this.#tokens += e.inputTokens + e.outputTokens;
-        this.cost += e.costUsd ?? 0;
-        this.#cost += e.costUsd ?? 0;
+        if (e.costUsd !== undefined) {
+          this.cost = (this.cost ?? 0) + e.costUsd;
+          this.#cost = (this.#cost ?? 0) + e.costUsd;
+        }
         this.context = e.contextTokens ?? e.inputTokens;
         this.window = e.contextWindow ?? this.window;
         break;

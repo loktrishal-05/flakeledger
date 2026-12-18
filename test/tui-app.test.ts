@@ -76,7 +76,8 @@ test('home uses flag colours, sleeps with motion off, and sends project instruct
   const options = project(t);
   writeFileSync(join(options.cwd, 'AGENTS.md'), 'Use the project conventions.');
   writeFileSync(join(options.cwd, 'note.txt'), 'attached content');
-  const model = functionModel({ stream: true, respond: () => 'Understood' });
+  const model = functionModel({ stream: true, respond: request =>
+    request.messages.at(-1)?.content === 'Write the title.' ? 'Inspect project conventions' : 'Understood' });
   const { app, run, screen } = await launch({ ...options, provider: () => model });
   assert.match(screen(), /proof before patches/);
   assert.equal(app.terminal.buffer.get(0, 34)?.fg, daybook.colors.accent.toLowerCase());
@@ -91,7 +92,12 @@ test('home uses flag colours, sleeps with motion off, and sends project instruct
   assert.match(String(messages[1]!.content), /attached content/);
   screen('\tPlan now\r');
   await t.waitFor(() => assert.match(screen(), /chain verified/), wait);
-  assert.match(String(model.requests[1]!.messages[0]!.content), /Read and plan only/);
+  const title = model.requests.find(r => r.messages.at(-1)?.content === 'Write the title.');
+  assert.match(String(title?.messages[0]?.content), /session title.*\n"Inspect @note.txt"/);
+  const plan = model.requests.find(r => r.messages.at(-1)?.content === 'Plan now');
+  assert.equal(plan?.messages[0]?.role, 'system');
+  assert.match(String(plan.messages[0].content), /Read and plan only/);
+  assert.match(String(plan.messages[0].content), /Use the project conventions/);
   screen('draft\x13');
   for (const [name, prompt] of [['history', 'Plan now'], ['stash', 'draft']] as const) {
     assert.ok(readFileSync(join(options.store.dataDir, `prompt-${name}.jsonl`), 'utf8').includes(prompt));

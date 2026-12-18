@@ -19,7 +19,7 @@ import { loadConfig } from './config/load.ts';
 import { configDir, dataDir } from './config/paths.ts';
 import { diagnostic, environmentSecrets, scrub } from './ledger.ts';
 import { safePath } from './safe-path.ts';
-import { historyFromEvents, SessionStore } from './session/store.ts';
+import { historyFromEvents, matchesProject, SessionStore } from './session/store.ts';
 
 type Writer = { write(chunk: string): unknown };
 type ExecIO = {
@@ -132,7 +132,7 @@ async function resume(store: SessionStore | undefined, args: Args, cwd: string) 
   if (!id) throw new RangeError('No session to continue');
   const { events, integrity, meta } = await store.load(id);
   if (!integrity.ok) throw new Error(`Invalid session chain: ${id}`);
-  if (meta?.cwd !== scrub(cwd)) throw new RangeError('Session belongs to another directory');
+  if (!meta || !matchesProject(meta, cwd)) throw new RangeError('Session belongs to another directory');
   return { id, history: historyFromEvents(events), model: meta.model, first: undefined };
 }
 

@@ -1,3 +1,4 @@
+import { evaluate } from '../permissions.ts';
 import { execFile } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -28,6 +29,13 @@ export function resolveInside(cwd: string, p: string): string {
   const resolved = path.resolve(realpathSync(ancestor), path.relative(ancestor, file));
   checkInside(realpathSync(cwd), resolved);
   return resolved;
+}
+
+export function accessible(cwd: string, path: string) {
+  const abs = resolveInside(cwd, path);
+  const decision = evaluate({ tool: 'read', kind: 'read', target: path, root: cwd, mode: 'auto' });
+  if (decision.action === 'deny') throw new Error(decision.reason);
+  return abs;
 }
 
 export function relativeLabel(cwd: string, abs: string) {

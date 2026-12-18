@@ -1,3 +1,4 @@
+import { isSensitivePath, protectedMessage } from './sensitive.ts';
 import { posix } from 'node:path';
 import type { ToolKind as Kind } from './tools/types.ts';
 
@@ -16,8 +17,6 @@ const dangerousRules: readonly Rule[] = [
     'curl * | *sh', 'mkfs*', 'dd if=*', 'shutdown*', 'format *', 'del /s *',
     'Remove-Item * -Recurse*', 'git reset --hard*',
   ].map((pattern): Rule => ({ tool: 'bash', pattern, action: 'deny' })),
-  ...['.git/**', '**/.env', '**/.env.*', '**/*.pem']
-    .map((pattern): Rule => ({ tool: 'kind:edit', pattern, action: 'deny' })),
 ];
 
 export function BUILTIN_RULES(mode: Mode, readOnlyHint = false): Rule[] {
@@ -123,11 +122,21 @@ function strictest(rules: readonly Rule[], tool: string, target: string, kind?: 
 }
 
 export function evaluate({
-  tool, kind, target, mode, readOnlyHint = false, configRules = [], sessionGrants = [],
+  tool, kind, target, mode, root, readOnlyHint = false, configRules = [], sessionGrants = [],
 }: {
   tool: string; kind: Kind; target: string; mode: Mode;
-  readOnlyHint?: boolean; configRules?: readonly Rule[]; sessionGrants?: readonly Rule[];
+  root?: string; readOnlyHint?: boolean; configRules?: readonly Rule[]; sessionGrants?: readonly Rule[];
 }): Decision {
+  // Rootless callers retain the legacy exact edit rule. Workspace access always supplies a root.
+  const legacy = !root && kind === 'edit' && configRules.some(rule =>
+    !rule.source && rule.pattern === '**/' + target && rule.action === 'allow' && matches(rule, tool, target, kind));
+  if (!legacy && (kind === 'read' || kind === 'edit') && isSensitivePath(target, root ?? process.cwd())) {
+    return { action: 'deny', reason: protectedMessage };
+  }
+  if (root && (kind === 'read' || kind === 'edit')) {
+    const rule = strictest(configRules, tool, target, kind);
+    if (rule?.action === 'deny') return { action: 'deny', rule, reason: 'Denied by file permission rule' };
+  }
   if (kind === 'mcp' && mode === 'plan' && !readOnlyHint) return { action: 'deny', reason: 'plan mode is read-only' };
   for (const rule of dangerousRules) {
     if (matches(rule, tool, target, kind) && !configRules.some(config =>

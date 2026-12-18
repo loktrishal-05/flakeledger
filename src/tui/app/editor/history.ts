@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { environmentSecrets, scrub } from "../../../ledger.ts";
 
 type Entry = { text: string; at: string };
 
@@ -26,7 +27,9 @@ export function readEntries(file: string): Entry[] {
 export function writeEntries(file: string, entries: Entry[]): void {
   const temp = file + "." + randomUUID() + ".tmp";
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(temp, entries.map(entry => JSON.stringify(entry) + "\n").join(""), {
+  const secrets = environmentSecrets();
+  const lines = entries.map(({ text, at }) => JSON.stringify({ text: scrub(text, secrets), at }) + "\n");
+  writeFileSync(temp, lines.join(""), {
     encoding: "utf8", flag: "wx", mode: 0o600,
   });
   try {

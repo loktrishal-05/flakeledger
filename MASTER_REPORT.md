@@ -752,3 +752,16 @@ Every task is written by Tirion (headless, session ids in `dev-log/`), reviewed 
 | RUN6H | Official 6-hour unattended run (R06) | done: 08:40→15:05 IST, 71,098 attempts, verify-run --official PASS | #20 | runs/official-6h-2026-12-17 |
 
 **SonarQube:** onboarded 17 Dec 2026 (org `loktrishal-05`, project `loktrishal-05_flakeledger`), secretless CI analysis with coverage; `SonarCloud Code Analysis` is a required check on main.
+
+### v2 terminal agent (18 Dec 2026)
+
+After the MVP and the official run, FlakeLedger grew a terminal coding agent (modes plan/build/auto, custom agents and commands, MCP, sessions with undo, headless `exec`, plain mode, `watch`, themes, completions). Built by Codex (two accounts) and Tirion under orchestrator review; every PR was reviewed, tested locally and passed CI before a rebase merge. Docs: `docs/tui.md`, `docs/completion.md`, `docs/compare.md`.
+
+Evidence on merged `main` (unit tests: 693 pass locally):
+
+| Check | Result |
+|---|---|
+| Docker sandbox, `--network none`, caps dropped (`scripts/e2e/run.sh`) | 9/9 scenarios pass |
+| Live provider, code-verified (`scripts/e2e/live.ts`, groq/openai/gpt-oss-20b, one run) | 4/4 pass (`runs/v2-live-*.json`) |
+
+The live runs found and fixed three real bugs: a mid-turn provider 429 ended the turn (now waited out, #66), a long quota wait was not failed fast (now immediate with the reset time), and a provider-rejected malformed tool call ended the turn (now corrected up to twice, #67). The Docker run found a packaging gap (completion scripts missing from the image). Limits: one small model and one run per task is evidence the agent works, not a benchmark; comparisons with other agents in `docs/compare.md` are feature inventories, not performance claims.

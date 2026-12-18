@@ -2,13 +2,15 @@ import { tirionProvider } from '../src/agent/providers/tirion.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { functionModel, scriptedModel, type ScriptedTurn } from '@future-agi/omega-core/testing';
 import { EventBus } from '../src/agent/event-bus.ts';
 import { isAgentEvent, type AgentEvent } from '../src/agent/events.ts';
 import { AgentSession, type SessionOptions } from '../src/agent/session.ts';
 import { allTools, ToolRegistry } from '../src/agent/tools/registry.ts';
+
+import { SessionStore, historyFromEvents } from '../src/session/store.ts';
 
 const path = 'note.txt';
 const files = [path];
@@ -204,4 +206,79 @@ test('Tirion requires execution approval and cannot build in plan mode', async t
   session.setMode('build');
   assert.equal((await session.turn('build')).reason, 'error');
   assert.deepEqual(approvals(), ['pending', 'deny']);
+});
+
+function failingModel(errors: Error[], streaming = false) {
+  let calls = 0;
+  const model = functionModel({ stream: streaming, respond: () => {
+    const error = errors[calls++];
+    if (error) throw error;
+    return 'corrected';
+  } });
+  return { model, count: () => calls };
+}
+
+function badRequest(message: string, code?: string) {
+  return Object.assign(new Error(message), { status: 400, code });
+}
+
+test('provider correction is request-local and appends a retry event without another user turn', async t => {
+  const error = { code: 'tool_use_failed', message: 'missing command' + 'x'.repeat(400), failed_generation: 'ignored' };
+  const { model } = failingModel([badRequest('Model provider fake failed: 400 ' + JSON.stringify({ error }))], true);
+  const { session, events } = setup(t, ['unused'], { model });
+  assert.equal((await session.turn('start')).text, 'corrected');
+  const note = model.requests[1]?.messages.at(-1);
+  assert.equal(note?.content, 'Your last tool call was rejected: ' + error.message.slice(0, 300)
+    + '. Call the tool again using exactly its schema.');
+  assert.deepEqual(session.history().filter(m => m.role === 'user').map(m => m.content), ['start']);
+  assert.deepEqual(events.slice(0, 2).map(e => e.type), ['turn.start', 'error']);
+  assert.equal(events.filter(e => e.type === 'turn.start').length, 1);
+  assert.ok(events.some(e => e.type === 'error' && e.retryable && e.message.includes('asking the model to correct')));
+});
+
+test('two corrections per turn preserve the first rejection on exhaustion', async t => {
+  const first = 'Tool call validation failed: missing command';
+  const { model, count } = failingModel([badRequest(first), ...Array.from({ length: 3 },
+    () => badRequest('bad arguments', 'tool_use_failed'))]);
+  const { session, events, file } = setup(t, ['unused'], { model });
+  assert.equal((await session.turn('start')).reason, 'error');
+  assert.equal(count(), 3);
+  assert.equal(events.filter(e => e.type === 'error').at(-1)?.message, first);
+  const root = dirname(file);
+  const store = new SessionStore(root);
+  const { id, append } = await store.create({ cwd: root, model: model.id, agent: 'build', mode: 'build' });
+  const persist = async (batch: AgentEvent[]) => {
+    for (const event of batch) await append({ ...event, sessionId: id });
+    return (await store.load(id)).events;
+  };
+  const prefix = await persist(events);
+  const offset = events.length;
+  assert.equal((await session.turn('again')).reason, 'done');
+  const saved = await persist(events.slice(offset));
+  assert.deepEqual(saved.slice(0, prefix.length), prefix);
+  assert.ok((await store.verify(id)).ok);
+  assert.deepEqual(historyFromEvents(saved).map(turn => turn.prompt), ['start', 'again']);
+});
+
+test('unrelated bad requests fail immediately', async t => {
+  const { model, count } = failingModel([badRequest('invalid model')]);
+  const { session } = setup(t, ['unused'], { model });
+  assert.equal((await session.turn('start')).reason, 'error');
+  assert.equal(count(), 1);
+});
+
+test('abort during correction prevents another request', async t => {
+  const controller = new AbortController();
+  const { model, count } = failingModel([badRequest('bad arguments', 'tool_use_failed')]);
+  const { session, bus } = setup(t, ['unused'], { model });
+  bus.on(e => { if (e.type === 'error' && e.retryable) controller.abort(); });
+  assert.equal((await session.turn('start', controller)).reason, 'cancelled');
+  assert.equal(count(), 1);
+});
+
+test('local validation feeds the missing field back as a failed tool result', async t => {
+  const { session, events, feedback } = setup(t, [call('bash', { cmd: 'wrong' }), 'corrected']);
+  assert.equal((await session.turn('start')).text, 'corrected');
+  assert.match(feedback(), /command/);
+  assert.ok(events.some(e => e.type === 'tool.result' && !e.ok));
 });

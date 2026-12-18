@@ -59,6 +59,21 @@ test('round-trips events and derives metadata, usage and transcript', async t =>
   await assert.rejects(append(turnEnd('wrong', 1)), /Invalid session event/);
 });
 
+for (const cwd of ['/home/runner/project', 'C:\\Users\\runner\\project', '/home/runner/work/_temp/flakeledger-session-Kd92Gb']) {
+  test('matches sessions independently of home redaction for ' + cwd, async t => {
+    const { store, root } = data(t);
+    const { id, append } = await store.create(start(cwd));
+    await append(turnEnd(id, 1));
+    await store.create(start(cwd.replace('runner', 'another')));
+    assert.equal((await store.latest(cwd))?.turns, 1);
+    assert.deepEqual((await store.list({ cwd })).map(meta => meta.id), [id]);
+    assert.ok(!readFileSync(ledger(root, id), 'utf8').includes('runner'));
+    const fork = await store.fork(id, 1);
+    assert.equal((await store.list({ cwd })).length, 2);
+    assert.ok(!JSON.stringify(await store.export(fork.id)).includes('cwdHash'));
+  });
+}
+
 test('lists newest sessions, filters cwd and repairs missing, corrupt and stale metadata', async t => {
   const { store, root } = data(t);
   assert.deepEqual(await store.list(), []);

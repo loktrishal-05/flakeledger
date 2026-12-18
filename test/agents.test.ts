@@ -112,7 +112,7 @@ test('plan delegates using the tighter registry, and a child cannot delegate aga
   assert.equal((await session.turn('private parent prompt', { agent: 'plan' })).text, 'parent done');
   const request = child.requests[0]!;
   assert.deepEqual(request.messages.map(m => m.content), ['Worker instructions', 'Child prompt']);
-  assert.deepEqual(request.tools?.map(tool => tool.name), ['read', 'list', 'glob', 'grep', 'todo']);
+  assert.deepEqual(request.tools?.map(tool => tool.name), ['read', 'list', 'glob', 'grep', 'todo', 'webfetch']);
   const progress = events.filter(e => e.type === 'tool.progress');
   assert.deepEqual(progress.map(e => e.text), ['worker: read', 'worker: task', 'worker: write']);
   assert.ok(progress.every(e => e.subagent?.agent === 'worker' && e.subagent.id === progress[0]?.subagent?.id));

@@ -1,7 +1,8 @@
+import { admit } from '../admission.ts';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { inputs, text } from './input.ts';
 import type { Tool } from './types.ts';
-import { capOutput, output, resolveInside } from './util.ts';
+import { capOutput, output, accessible } from './util.ts';
 import { unifiedDiff } from './diff.ts';
 import { change, create, existing } from './write.ts';
 
@@ -91,11 +92,12 @@ export const applyPatch: Tool<Input> = {
     const seen = new Set<string>();
     const plans = [];
     for (const section of parse(patch)) {
-      const abs = resolveInside(ctx.cwd, section.path);
+      const abs = accessible(ctx.cwd, section.path);
       if (seen.has(abs)) throw new Error(`Duplicate file: ${section.path}`);
       seen.add(abs);
       plans.push(await prepare(abs, section));
     }
+    for (const plan of plans) await admit(ctx, plan.abs, plan.before, plan.after);
     ctx.signal.throwIfAborted();
     const changes = plans.map(({ path, before, after }) => change(path, before, after));
     for (const { abs, before, after } of plans) {

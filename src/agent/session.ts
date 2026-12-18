@@ -29,6 +29,7 @@ export type SessionOptions = {
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   env?: NodeJS.ProcessEnv;
   ask?: ToolContext['ask']; webfetch?: ToolContext['webfetch'];
+  headless?: boolean;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   compaction?: { auto?: boolean; threshold?: number };
   onTitle?: (title: string) => void;
@@ -96,7 +97,7 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   for (const target of targets) {
     // A literal target containing glob characters must not grant access to other targets.
     const sessionGrants = rules.filter(rule => rule.tool === tool && rule.pattern === target);
-    const { action, reason } = failClosed(evaluate({ tool, kind, target, mode, configRules, sessionGrants, readOnlyHint: entry.readOnlyHint }), interactive);
+    const { action, reason } = failClosed(evaluate({ root: run.ctx.cwd, tool, kind, target, mode, configRules, sessionGrants, readOnlyHint: entry.readOnlyHint }), interactive);
     if (action === 'deny') return { approved: false, reason };
     if (action === 'ask') {
       const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title: entry.title(parsed.value), reason });
@@ -106,13 +107,13 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   return { approved: true };
 }
 
-async function confirmTool(run: Run, request: ApprovalRequest) {
+async function confirmTool(run: Run, request: ApprovalRequest, remember = true) {
   const { grants, emit } = run;
   const { callId, tool, target, reason } = request;
   emit('tool.approval', { callId, tool, reason, decision: 'pending' });
   const choice = await ask(run, request);
   run.ctx.signal.throwIfAborted();
-  if (choice === 'allow-session' || choice === 'allow-always') {
+  if (remember && (choice === 'allow-session' || choice === 'allow-always')) {
     grants.grant({ tool, pattern: target, action: 'allow' }, choice === 'allow-session' ? 'session' : 'always');
   }
   emit('tool.approval', { callId, tool, reason, decision: choice });
@@ -149,6 +150,8 @@ async function attach(run: Run, files: string[], prompt: string) {
   for (const file of files) {
     const { cwd } = run.ctx;
     const path = relativeLabel(cwd, resolveInside(cwd, file));
+    const permission = await authorize(run, { callId: 'attachment', toolName: 'read', arguments: { path: file } });
+    if (!permission.approved) throw new Error(permission.reason);
     const result = await run.options.registry.run('read', { path }, run.ctx);
     if (!result.ok) throw new Error(result.output);
     const bytes = Buffer.from(result.output);
@@ -311,6 +314,13 @@ export class AgentSession {
         mode: options.mode, configRules: options.configRules }).action === 'allow',
     };
     const run = { options, ctx, emit, grants: this.#grants };
+    if (options.interactive && !options.headless) {
+      ctx.review = async (target, content) => (await confirmTool(run, {
+        callId: 'dependency-review', tool: 'write', target, input: { path: target, content },
+        title: 'Review dependency or installation changes in ' + target,
+        reason: 'Dependency, registry or lifecycle changes require explicit approval',
+      }, false)).approved;
+    }
     emit('turn.start', { prompt, files: [...files] });
     let result: TurnResult;
     try {

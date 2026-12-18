@@ -51,7 +51,7 @@ function parse(argv: string[], cwd: string) {
   if (timeout !== undefined && !(timeout >= 1 && timeout <= 2_147_483_647)) throw new RangeError('Invalid --timeout');
   const last = values['output-last-message'];
   const output = last === undefined ? undefined : filePath(cwd, last);
-  if (output && evaluate({ tool: 'write', kind: 'edit', mode: 'auto', target: output }).action === 'deny') {
+  if (output && evaluate({ tool: 'write', kind: 'edit', mode: 'auto', root: cwd, target: output }).action === 'deny') {
     throw new RangeError('Protected output path');
   }
   return { ...values, prompt: positionals[0], maxTurns, timeout, output,
@@ -99,7 +99,7 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   const configRules = [...BUILTIN_RULES(mode).filter(rule => rule.action === 'deny'), ...config.permissions ?? []];
   return { agent: agent.id, options: { cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
     pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
-    interactive: !!args.yes, approve: async () => 'allow-once' as const } };
+    headless: true, interactive: !!args.yes, approve: async () => 'allow-once' as const } };
 }
 
 function progress(stderr: Writer) {

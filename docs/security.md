@@ -60,3 +60,13 @@ Both `${VAR}` and the legacy `{env:VAR}` form require an explicit grant.
 Project MCP definitions cannot interpolate environment variables. Workspace
 trust is an application policy; trusted subprocesses still need OS-level
 isolation and safe execution policies.
+
+## Secret firewall and publication checks
+
+Before sharing evidence, run `flakeledger doctor --scan` in the Git worktree. It checks runs/, dev-log/ and added lines in the staged diff. The publisher also checks draft text. A finding reports the file, line and kind without printing the matched value. Unsupported files, unreadable input and Git errors block publication. Investigate the original privately and rotate exposed credentials. Preserve the append-only evidence and withhold affected artifacts from publication.
+
+Tool results receive full filtering before model use. Prompts and attachments receive narrower provider-token filtering with a warning. Other sensitive input may still reach the provider. Keep private material out of prompts. Stream fragments can be delayed until a line or response completes. MCP stderr is discarded.
+
+The shared sanitizer handles nested data and keys, credential syntax, private keys, home paths, sensitive environment values and common encodings. It also checks assigned strings of at least 24 characters for high entropy, allowing labelled hashes and known evidence identifiers. Typed markers identify the detection kind. Existing ledger readers retain their original markers.
+
+Detection is heuristic. Arbitrary transformations, secrets split across independent events, Git history and unstaged source outside evidence directories are outside the scan guarantee. Review changes and retain independent secret scanning and human approval.

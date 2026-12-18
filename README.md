@@ -202,3 +202,7 @@ sh scripts/overnight.sh night
 ## License
 
 [MIT](LICENSE)
+
+## Workspace security
+
+Unknown workspaces start in inspection-only mode. Review project configuration before using `flakeledger trust add` or the headless `--trust-project` opt-in. See [workspace security](docs/security.md) for trust storage, credential binding and MCP variable grants.

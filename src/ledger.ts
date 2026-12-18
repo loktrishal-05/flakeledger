@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import {
   closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, statSync, truncateSync, writeSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { redact, environmentSecrets } from './security/redact.ts';
+export { environmentSecrets };
 import { basename, dirname, resolve } from 'node:path';
 import { safePath } from './safe-path.ts';
 
@@ -23,16 +24,8 @@ export function effectKey(taskId: string, kind: string, candidateSha: string) {
   return sha256(JSON.stringify([taskId, kind, candidateSha]));
 }
 
-const home = new RegExp(
-  homedir().split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]+'),
-  process.platform === 'win32' ? 'gi' : 'g',
-);
-const token = /\bsk-[A-Za-z0-9_-]{16,}|(?:ghp_|github_pat_|AKIA|squ_|sqp_)[A-Za-z0-9_-]+/g;
-
 export function scrub(text: string, secrets: string[] = environmentSecrets()) {
-  const values = secrets.filter(Boolean).sort((a, b) => b.length - a.length);
-  for (const value of values) text = text.replaceAll(value, '[REDACTED]');
-  return text.replace(home, '~').replace(token, '[REDACTED]');
+  return redact(text, { secrets, legacy: true });
 }
 
 // Historical hashes use UTF-16 code-unit order, independent of locale.
@@ -135,21 +128,13 @@ function checkedTail(file: string): Tail {
   return tail;
 }
 
-export function environmentSecrets(env = process.env) {
-  return Object.entries(env)
-    .filter(([name]) => /_(TOKEN|KEY|SECRET)$/i.test(name))
-    .map(([, value]) => value ?? '');
-}
-
 export function diagnostic(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
   return scrub(text, environmentSecrets()).split(/[\r\n]/, 1)[0]!.slice(0, 300);
 }
 
 export function redactedJson(record: object, space?: number) {
-  const secrets = environmentSecrets();
-  return JSON.stringify(record, (_, value) =>
-    typeof value === 'string' ? scrub(value, secrets) : value, space);
+  return JSON.stringify(redact(JSON.parse(JSON.stringify(record)), { legacy: true }), null, space);
 }
 
 export function appendLine(path: string, record: object, afterSync?: () => void): LedgerRecord {

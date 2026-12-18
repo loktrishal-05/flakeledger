@@ -34,7 +34,7 @@ import { TranscriptView } from './transcript-view.ts';
 import type { AppContext, View } from './view.ts';
 
 export type SessionOptions = {
-  mode?: Mode; agent?: string; model?: string; branch?: string; hidden?: boolean; scrollSpeed?: number;
+  mode?: Mode; ceiling?: Mode; agent?: string; model?: string; branch?: string; hidden?: boolean; scrollSpeed?: number;
   cwd?: string;
   modelPinned?: boolean;
   runShell?: typeof commandOutput;
@@ -172,7 +172,8 @@ export class SessionView implements View {
 
   #selectAgent(id: string) {
     const agent = this.#options.agents?.find(entry => entry.id === id);
-    this.mode = id === 'build' ? this.#requestedMode : restrictMode(this.#requestedMode, agent?.mode ?? 'plan');
+    const requested = restrictMode(this.#requestedMode, this.#options.ceiling ?? this.#requestedMode);
+    this.mode = id === 'build' ? requested : restrictMode(requested, agent?.mode ?? 'plan');
     this.agent = id;
     this.#options.onMode?.(this.mode, id);
   }

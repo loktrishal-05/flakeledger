@@ -9,7 +9,7 @@ type VerifyPayload = {
 
 type Payloads = {
   'session.start': {
-    cwd: string; model: string; agent: string; mode: 'plan' | 'build' | 'auto';
+    cwd: string; cwdHash?: string; model: string; agent: string; mode: 'plan' | 'build' | 'auto';
     title?: string; parentId?: string; forkedAtTurn?: number;
   };
   'turn.start': { prompt: string; files?: string[] };
@@ -68,7 +68,8 @@ const isTodo = (item: unknown) => isRecord(item) && isString(item.id) && isStrin
   && oneOf(item.status, 'pending', 'active', 'done', 'cancelled');
 
 const validators: Record<EventType, (event: Fields) => boolean> = {
-  'session.start': event => isString(event.cwd) && isString(event.model) && isString(event.agent)
+  'session.start': event => isString(event.cwd) && optional(event.cwdHash, isString)
+    && isString(event.model) && isString(event.agent)
     && oneOf(event.mode, 'plan', 'build', 'auto') && optional(event.title, isString)
     && optional(event.parentId, isString) && optional(event.forkedAtTurn, Number.isFinite),
   'turn.start': event => isString(event.prompt)

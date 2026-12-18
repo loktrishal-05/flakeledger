@@ -6,6 +6,7 @@ export type SessionMeta = {
   id: string;
   title: string;
   cwd: string;
+  cwdHash?: string;
   model: string;
   agent: string;
   createdAt: string;
@@ -23,7 +24,7 @@ export function metadata(start: SessionStart, events: readonly AgentEvent[]): Se
   const { sessionId: id, cwd, model, agent, at, parentId, forkedAtTurn, importedFrom } = start;
   const first = events.find(event => event.type === 'turn.start');
   const meta: SessionMeta = {
-    id, cwd, model, agent, title: start.title || (first && titleFromPrompt(first.prompt)) || 'Untitled session',
+    id, cwd, cwdHash: start.cwdHash, model, agent, title: start.title || (first && titleFromPrompt(first.prompt)) || 'Untitled session',
     createdAt: at, updatedAt: at, turns: 0, parentId, forkedAtTurn, importedFrom,
     costUsd: 0, inputTokens: 0, outputTokens: 0,
   };

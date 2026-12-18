@@ -50,7 +50,7 @@ export async function collectStats(store: SessionStore, { cwd, days }: { cwd?: s
         model.turns++;
       }
       if (event.type === 'tool.call') tools.set(event.tool, (tools.get(event.tool) ?? 0) + 1);
-      if (event.type === 'file.changed') files.add(JSON.stringify([meta.cwd, event.path]));
+      if (event.type === 'file.changed') files.add(JSON.stringify([meta.cwdHash ?? meta.cwd, event.path]));
     }
   }
   const topModels = Array.from(models, ([model, row]) => ({ model, ...row }))

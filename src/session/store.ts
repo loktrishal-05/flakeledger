@@ -1,11 +1,11 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { encodeEvent, isAgentEvent, type AgentEvent, type EventPayload } from '../agent/events.ts';
 import { isRecord } from '../config/schema.ts';
-import { redactedJson, appendLine, InvalidLedgerJson, loadLines, recoverLedger, scrub, verifyChain, type LedgerRecord } from '../ledger.ts';
+import { redactedJson, appendLine, InvalidLedgerJson, loadLines, recoverLedger, verifyChain, type LedgerRecord } from '../ledger.ts';
 import { acquireLock, RunLockedError } from '../run-lock.ts';
 import { safePath } from '../safe-path.ts';
 import { metadata, type SessionMeta, type SessionStart } from './metadata.ts';
@@ -19,6 +19,23 @@ type Integrity = { ok: boolean; firstBadSeq?: number; recovered: boolean };
 type StoredEvent = AgentEvent & LedgerRecord;
 type Loaded = { meta: SessionMeta | null; events: StoredEvent[]; integrity: Integrity };
 type Start = EventPayload<'session.start'> & { at?: string };
+
+function resolveProject(cwd: string) {
+  if (cwd.startsWith('/')) return posix.resolve(cwd);
+  if (/^[a-z]:[\\/]/i.test(cwd)) return win32.resolve(cwd);
+  return resolve(cwd);
+}
+
+function project(cwd: string) {
+  const path = resolveProject(cwd);
+  return { cwd: path, cwdHash: createHash('sha256').update(path).digest('hex') };
+}
+
+export function matchesProject(meta: SessionMeta, cwd: string) {
+  const target = project(cwd);
+  // Older ledgers can only prove an exact, unmasked path match.
+  return meta.cwdHash === undefined ? meta.cwd === target.cwd : meta.cwdHash === target.cwdHash;
+}
 
 function withoutChain(event: AgentEvent & Partial<LedgerRecord>): AgentEvent {
   const clean = { ...event };
@@ -137,7 +154,7 @@ export class SessionStore {
 
   async create(start: Start | Extract<AgentEvent, { type: 'session.start' }>) {
     const event: SessionStart = {
-      ...start, cwd: resolve(start.cwd), at: start.at ?? new Date().toISOString(),
+      ...start, ...project(start.cwd), at: start.at ?? new Date().toISOString(),
       v: 1, type: 'session.start', sessionId: '', turn: 0,
     };
     if (!isAgentEvent(event)) throw new RangeError('Invalid session start');
@@ -173,13 +190,12 @@ export class SessionStore {
     const root = safePath(this.#root, 'sessions');
     if (!statSync(root, { throwIfNoEntry: false })) return [];
     const entries = readdirSync(root, { withFileTypes: true });
-    const match = cwd === undefined ? undefined : scrub(resolve(cwd));
     const sessions: SessionMeta[] = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || !idPattern.test(entry.name)) continue;
       try {
         const { meta } = await this.load(entry.name);
-        if (meta && (match === undefined || meta.cwd === match)) sessions.push(meta);
+        if (meta && (cwd === undefined || matchesProject(meta, cwd))) sessions.push(meta);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
@@ -212,7 +228,7 @@ export class SessionStore {
     const { events, integrity } = await this.load(id);
     requireIntact(integrity);
     const [start, ...rest] = events;
-    const first = redactedEvent({ ...(start as SessionStart), cwd: '.' }) as SessionStart;
+    const first = redactedEvent({ ...(start as SessionStart), cwd: '.', cwdHash: undefined }) as SessionStart;
     const portable = rest.map(redactedEvent);
     return { format, meta: metadata(first, portable), events: [first, ...portable] };
   }
@@ -232,7 +248,7 @@ export class SessionStore {
     if (!Object.entries(metadata(start, events)).every(([key, value]) => supplied[key] === value)) {
       throw new RangeError('Invalid session bundle metadata');
     }
-    return this.#publish({ ...start, cwd: process.cwd(), importedFrom: id }, events);
+    return this.#publish({ ...start, ...project(process.cwd()), importedFrom: id }, events);
   }
 
   async delete(id: string) {

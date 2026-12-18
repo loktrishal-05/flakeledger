@@ -1,5 +1,5 @@
 type Preset = {
-  type: 'openai-compatible' | 'anthropic' | 'scripted';
+  type: 'openai-compatible' | 'anthropic' | 'scripted' | 'tirion';
   baseUrl?: string;
   apiKeyEnv?: string;
   label: string;
@@ -23,5 +23,6 @@ export const PRESETS: Readonly<Record<string, Preset>> = {
     apiKeyEnv: 'MISTRAL_API_KEY', label: 'Mistral', model: 'mistral-small-latest' },
   ollama: { type: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
     label: 'Ollama', model: 'llama3.2' },
+  tirion: { type: 'tirion', label: 'Tirion', model: 'build' },
   scripted: { type: 'scripted', label: 'Scripted', model: 'offline' },
 };

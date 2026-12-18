@@ -217,7 +217,7 @@ export class SessionView implements View {
       keyStatus: row.needsKey ? (row.hasKey ? 'set' : 'missing') : 'not-needed' })), ctx.caps.unicode);
     ctx.requestRender();
     const ref = await ctx.dialogs.push(dialog);
-    if (ref) this.#command('/model ' + ref, ctx);
+    if (ref) this.command('/model ' + ref, ctx);
   }
 
   #chooseTheme(ctx: AppContext) {
@@ -227,13 +227,13 @@ export class SessionView implements View {
     }, ctx.caps.unicode));
   }
 
-  #command(prompt: string, ctx: AppContext) {
+  command(prompt: string, ctx?: AppContext) {
     const [name = '', ...words] = prompt.slice(1).split(/\s+/);
     const args = words.join(' ');
     const hooks = this.#options;
     switch (name) {
-      case 'help': return this.#help(ctx);
-      case 'exit': return ctx.exit();
+      case 'help': if (ctx) return this.#help(ctx); break;
+      case 'exit': return ctx?.exit();
       case 'clear':
         this.transcript.clearMessages();
         this.#messages = new TranscriptView(this.transcript);
@@ -244,14 +244,18 @@ export class SessionView implements View {
         return this.#selectAgent(this.agent);
       case 'sidebar': this.#hidden = !this.#hidden; return;
       case 'undo': case 'redo': if (hooks.onRestore) return hooks.onRestore(name); break;
-      case 'agent': return this.#chooseAgent(ctx);
+      case 'agent': if (ctx) return this.#chooseAgent(ctx); break;
       case 'model':
-        if (!args) return this.#chooseModel(ctx);
+        if (!args) {
+          if (ctx) return this.#chooseModel(ctx);
+          break;
+        }
         hooks.onModel?.(args);
         this.model = args;
         this.#modelPinned = true;
         return;
       case 'theme': {
+        if (!ctx) break;
         if (!args) return this.#chooseTheme(ctx);
         const { theme, warning } = resolveTheme(args, ctx.themes);
         if (warning) throw new Error(warning);
@@ -264,6 +268,7 @@ export class SessionView implements View {
       case 'compact': if (hooks.onCompact) return hooks.onCompact(); break;
       case 'verify': if (hooks.onVerify) return hooks.onVerify(); break;
       case 'mcp': {
+        if (!ctx) break;
         const servers = hooks.getMcpStatus?.();
         const lines = servers?.map(s => `${s.name}  ${s.error ?? s.status}  ${s.tools} tools`);
         const labels = lines?.length ? lines : [servers ? 'Connecting…' : 'none configured'];
@@ -272,7 +277,7 @@ export class SessionView implements View {
       }
     }
     const custom = hooks.commands?.find(cmd => cmd.name === name && !cmd.warning);
-    if (custom) return this.#custom(custom, prompt.slice(name.length + 1).trimStart(), ctx);
+    if (custom && ctx) return this.#custom(custom, prompt.slice(name.length + 1).trimStart(), ctx);
     if (hooks.onCommand) return hooks.onCommand(name, args);
     throw new Error(`Unavailable command: /${name}`);
   }
@@ -283,7 +288,7 @@ export class SessionView implements View {
     const command = prompt.startsWith('/');
     try {
       if (command) {
-        const result = this.#command(prompt.trim(), ctx);
+        const result = this.command(prompt.trim(), ctx);
         if (result) await result;
       } else {
         this.#begin();

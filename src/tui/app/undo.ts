@@ -4,7 +4,7 @@ import { diagnostic } from '../../ledger.ts';
 import { SnapshotStore, Timeline } from '../../session/snapshots.ts';
 import type { AppContext } from './view.ts';
 
-export function sessionUndo(ctx: AppContext, cwd: string, dataDir: string, sessionId: string) {
+export function sessionUndo(ctx: AppContext | undefined, cwd: string, dataDir: string, sessionId: string, print?: (text: string) => void) {
   let timeline: Timeline | undefined;
   let reason = 'project directory is not writable';
   try {
@@ -16,6 +16,7 @@ export function sessionUndo(ctx: AppContext, cwd: string, dataDir: string, sessi
   } catch { /* Report the failed prerequisite on use. */ }
 
   function notify(text: string, kind: 'success' | 'warn') {
+    if (!ctx) return print?.(text);
     ctx.toasts.push({ kind, text, ttlMs: 6000 }, ctx.now());
     ctx.requestRender();
   }
@@ -37,7 +38,7 @@ export function sessionUndo(ctx: AppContext, cwd: string, dataDir: string, sessi
   async function restore(direction: 'undo' | 'redo') {
     if (!timeline) return disabled();
     const { turn, files } = await timeline[direction]();
-    const label = direction === 'undo' ? 'Undid' : 'Redid';
+    const label = ctx ? (direction === 'undo' ? 'Undid' : 'Redid') : direction;
     const names = files.map(file => file.path).join(', ');
     notify(`${label} turn ${turn} · ${files.length} file${files.length === 1 ? '' : 's'}  ${names}`, 'success');
   }

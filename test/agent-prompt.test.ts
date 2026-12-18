@@ -129,8 +129,9 @@ test('builds mode-aware prompts, session prompts and agent definitions', () => {
   const defaults = listAgents({});
   assert.deepEqual(defaults.map(({ id, mode, tools }) => ({ id, mode, tools })), [
     { id: 'build', mode: 'build', tools: 'all' },
-    { id: 'plan', mode: 'plan', tools: ['read', 'list', 'glob', 'grep', 'todo', 'webfetch'] },
+    { id: 'plan', mode: 'plan', tools: ['read', 'list', 'glob', 'grep', 'todo', 'webfetch', 'task'] },
     { id: 'explore', mode: 'plan', tools: ['read', 'list', 'glob', 'grep'] },
+    { id: 'general', mode: 'build', tools: 'all' },
   ]);
   assert.equal(listAgents({ mode: 'auto' })[0]!.mode, 'auto');
 });

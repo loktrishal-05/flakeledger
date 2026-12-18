@@ -1,0 +1,32 @@
+{
+  "id": "iris",
+  "name": "Iris",
+  "variant": "dark",
+  "colors": {
+    "canvas": "#19162C",
+    "surface": "#252041",
+    "surfaceRaised": "#342C52",
+    "textPrimary": "#F1ECFF",
+    "textSecondary": "#C9BFE5",
+    "textMuted": "#A095BF",
+    "rule": "#50466C",
+    "accent": "#CBABFF",
+    "focus": "#F3CCFF",
+    "running": "#83CAFF",
+    "pass": "#85E4B5",
+    "failure": "#FF91B0",
+    "unstable": "#F8D696",
+    "runnerError": "#F3A0E5",
+    "blocked": "#FFB183",
+    "receipt": "#B5D9FE",
+    "proposed": "#AFAAFF",
+    "diffAdded": "#A1EFC7",
+    "diffRemoved": "#FFAAC9",
+    "synKeyword": "#AFAAFF",
+    "synString": "#85E4B5",
+    "synNumber": "#F8D696",
+    "synComment": "#A095BF",
+    "synFunction": "#83CAFF",
+    "synType": "#CBABFF"
+  }
+}

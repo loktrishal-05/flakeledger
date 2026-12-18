@@ -1,0 +1,32 @@
+{
+  "id": "kiln",
+  "name": "Kiln",
+  "variant": "dark",
+  "colors": {
+    "canvas": "#241613",
+    "surface": "#311F19",
+    "surfaceRaised": "#432B22",
+    "textPrimary": "#FFF0DA",
+    "textSecondary": "#DCC1A7",
+    "textMuted": "#B59582",
+    "rule": "#634333",
+    "accent": "#FFA26A",
+    "focus": "#FFDA93",
+    "running": "#89CFFF",
+    "pass": "#B4DA8B",
+    "failure": "#FF8781",
+    "unstable": "#FFCE6C",
+    "runnerError": "#E2A6EA",
+    "blocked": "#F4A886",
+    "receipt": "#C7CDE1",
+    "proposed": "#F6B1BF",
+    "diffAdded": "#C7EC9B",
+    "diffRemoved": "#FFA9A0",
+    "synKeyword": "#F6B1BF",
+    "synString": "#B4DA8B",
+    "synNumber": "#FFCE6C",
+    "synComment": "#B59582",
+    "synFunction": "#89CFFF",
+    "synType": "#FFA26A"
+  }
+}

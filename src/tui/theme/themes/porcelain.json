@@ -1,0 +1,32 @@
+{
+  "id": "porcelain",
+  "name": "Porcelain",
+  "variant": "light",
+  "colors": {
+    "canvas": "#F6FAFF",
+    "surface": "#EAF2FB",
+    "surfaceRaised": "#DBE9F8",
+    "textPrimary": "#14273C",
+    "textSecondary": "#354F67",
+    "textMuted": "#60748C",
+    "rule": "#B7CDDE",
+    "accent": "#005C95",
+    "focus": "#143EB0",
+    "running": "#006D91",
+    "pass": "#126841",
+    "failure": "#AE283E",
+    "unstable": "#885700",
+    "runnerError": "#723294",
+    "blocked": "#9F440C",
+    "receipt": "#336384",
+    "proposed": "#574295",
+    "diffAdded": "#13683E",
+    "diffRemoved": "#A32D37",
+    "synKeyword": "#574295",
+    "synString": "#126841",
+    "synNumber": "#885700",
+    "synComment": "#60748C",
+    "synFunction": "#006D91",
+    "synType": "#005C95"
+  }
+}

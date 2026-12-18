@@ -34,6 +34,11 @@ export class ToolRegistry {
 
   get(name: string) { return this.#tools.get(name); }
   list() { return [...this.#tools.values()]; }
+  select(keep: (tool: Tool) => boolean) {
+    const registry = new ToolRegistry();
+    for (const tool of this.#tools.values()) if (keep(tool)) registry.register(tool);
+    return registry;
+  }
   describeForModel() {
     return this.list().map(({ name, description, parameters }) => ({ name, description, parameters }));
   }

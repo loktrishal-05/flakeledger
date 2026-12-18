@@ -26,6 +26,7 @@ function variants(value: string) {
 
 function context(key: string, value: string) {
   if (!value || marker.test(value)) return;
+  if (/^authorization$/i.test(key) && /^Bearer \$\{[A-Za-z_]\w*\}$/.test(value)) return;
   if (sensitive.test(key)) return 'credential';
   if (key && value.length >= 24 && !/^branch$|^(?:runtimerun|runtimetrace|checkpoint|subagentsession|session|trace|span|run|step|message|task|call|effect|receipt)?id$|sha|commit|integrity|hash|digest|checksum/i.test(key)
       && /^[\w+/=-]+$/.test(value) && entropy(value) >= 4.2) return 'entropy';

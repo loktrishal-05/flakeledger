@@ -6,6 +6,10 @@ import type { Message } from '@future-agi/omega-core';
 import { EventBus } from '../../agent/event-bus.ts';
 import { makeEvent, type AgentEvent } from '../../agent/events.ts';
 import { McpManager } from '../../agent/mcp.ts';
+import { discoverInstructions } from '../../agent/prompt/instructions.ts';
+import { environmentBlock } from '../../agent/prompt/environment.ts';
+import { buildSystemPrompt } from '../../agent/prompt/system.ts';
+import type { Mode } from '../../agent/permissions.ts';
 import { createProvider, DEFAULT_MODEL_GUIDANCE, pickDefaultModel, resolveModel } from '../../agent/providers.ts';
 import { AgentSession, type ApprovalRequest } from '../../agent/session.ts';
 import { allTools, ToolRegistry } from '../../agent/tools/registry.ts';
@@ -20,13 +24,16 @@ import { safePath } from '../../safe-path.ts';
 import { SessionStore } from '../../session/store.ts';
 import { detectCapabilities } from '../term/caps.ts';
 import { TuiApp } from './app.ts';
-import { SessionView, showDialog } from './session-view.ts';
+import { sessionUndo } from './undo.ts';
+import { SelectDialog } from './dialogs/select.ts';
+import { SessionView } from './session-view.ts';
 
 export type TuiFlags = ConfigFlags & { continue?: boolean; session?: string };
 type Options = {
   cwd: string; config: FlakeConfig; flags: TuiFlags; store?: SessionStore;
   createApp?(view: SessionView): TuiApp;
   compact?(session: AgentSession): unknown;
+  provider?: typeof createProvider;
 };
 
 function branch(cwd: string) {
@@ -70,7 +77,11 @@ function terminal(root: SessionView, config: FlakeConfig) {
 }
 
 export async function startTui(options: Options) {
-  const { config, flags, store = new SessionStore(dataDir()) } = options;
+  const { flags, store = new SessionStore(dataDir()), provider = createProvider } = options;
+  const config = { ...options.config };
+  if (flags.theme) config.theme = flags.theme;
+  const motion = flags.motion;
+  if (motion === 'off' || motion === 'auto' || motion === 'full' || motion === 'reduced') config.motion = motion;
   // The store records resolve(cwd); compare against the same form (forward slashes, trailing separators).
   const cwd = resolve(options.cwd);
   const extensions = { cwd, configDir: configDir(), config };
@@ -84,6 +95,15 @@ export async function startTui(options: Options) {
   for (const entry of allTools()) registry.register(entry);
   const mcp = new McpManager({ config: config.mcp, cwd, env: process.env, reserved: registry.list().map(t => t.name) });
   const startup = new AbortController();
+  const [instructions, environment] = await Promise.all([
+    discoverInstructions(extensions), environmentBlock({ cwd }),
+  ]);
+  function systemPrompt(mode: Mode, agent: string) {
+    return buildSystemPrompt({ mode, agent, instructions: instructions.text, environment,
+      tools: registry.list().map(tool => tool.name) });
+  }
+  let undo: ReturnType<typeof sessionUndo>;
+  let turnNumber: number;
   let agent: AgentSession | undefined;
   let baseModel: ReturnType<typeof modelOptions> | undefined;
   let controller: AbortController | undefined;
@@ -95,12 +115,14 @@ export async function startTui(options: Options) {
   const view = new SessionView({
     mode: config.mode, agent: selected.id, agents, modelPinned: !!flags.model,
     model: pickDefaultModel(config, process.env) ?? '', branch: branch(cwd),
+    config, dataDir: store.dataDir,
     hidden: config.tui?.sidebar === 'hide', scrollSpeed: config.tui?.scrollSpeed,
     cwd, commands: await loadCommands(extensions),
     getMcpStatus: () => Object.keys(config.mcp ?? {}).length ? mcp.status() : undefined,
     runTurn(prompt, files, turn) { active = run(prompt, files, turn); return active; },
     interrupt: () => controller?.abort(),
-    onMode: mode => agent?.setMode(mode),
+    onMode: (mode, name) => agent?.setMode(mode, systemPrompt(mode, name)),
+    onRestore: direction => undo.restore(direction),
     onModel(ref) {
       baseModel = modelOptions(ref);
       agent?.setModel(baseModel.model, ref, baseModel);
@@ -108,7 +130,11 @@ export async function startTui(options: Options) {
     onNew: () => open(),
     async onSessions() {
       const sessions = await store.list({ cwd });
-      showDialog(app.ctx, 'Sessions', sessions.map(s => `${s.id}  ${s.title}`).join('\n'));
+      app.ctx.requestRender();
+      const selected = await app.ctx.dialogs.push(new SelectDialog({ title: 'Sessions', placeholder: 'Filter sessions',
+        current: id, unicode: app.ctx.caps.unicode,
+        items: sessions.map(s => ({ label: s.title, detail: s.id, value: s.id })) }));
+      if (selected && selected !== id) await open(selected);
     },
     async onVerify() {
       const { ok, events } = await verify();
@@ -116,8 +142,8 @@ export async function startTui(options: Options) {
       app.ctx.toasts.push({ kind: ok ? 'success' : 'error', text }, app.ctx.now());
     },
     onCompact() {
-      if (!agent || !options.compact) throw new Error('Compaction unavailable');
-      return options.compact(agent);
+      if (!agent) throw new Error('Compaction unavailable');
+      return options.compact ? options.compact(agent) : agent.compact();
     },
   });
   const app = options.createApp?.(view) ?? terminal(view, config);
@@ -133,8 +159,13 @@ export async function startTui(options: Options) {
     agent = undefined;
     baseModel = undefined;
     if (existing && !flags.model && meta.model) view.model = meta.model;
+    const start = events.find(e => e.type === 'session.start');
+    if (existing && start && !flags.mode && !flags.agent) view.restoreAgent(start.agent, start.mode);
     resume = resumeFrom(events);
+    turnNumber = resume.turn;
+    undo = sessionUndo(app.ctx, cwd, store.dataDir, selected);
     view.reset(events);
+    if (meta.title && meta.title !== 'Untitled session') view.transcript.title = meta.title;
     view.setChain({ ok: integrity.ok, events: events.length });
   }
 
@@ -148,7 +179,7 @@ export async function startTui(options: Options) {
 
   function modelOptions(ref: string) {
     const info = resolveModel(ref, config, process.env);
-    return { model: createProvider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow };
+    return { model: provider(info), modelRef: ref, pricing: info.pricing, contextWindow: info.contextWindow };
   }
 
   function makeAgent(ref: string) {
@@ -164,27 +195,38 @@ export async function startTui(options: Options) {
       },
       sessionId: id!, cwd, bus, registry, interactive: true, mode: view.mode, configRules: config.permissions ?? [],
       ...baseModel,
-      systemPrompt: 'Help with code in the current project. Follow project instructions and respect the selected permissions.',
       ask: q => view.ask(q), webfetch: config.webfetch,
-      approve: req => projectApproval(dataDir(), cwd, view, req),
+      systemPrompt: systemPrompt(view.mode, view.agent), store,
+      approve: req => projectApproval(store.dataDir, cwd, view, req),
     }, resume);
   }
 
   async function run(prompt: string, files: string[], turn?: { agent?: string; model?: string }) {
     if (failure) throw failure;
     const name = turn?.agent ?? view.agent;
-    if (!primary.some(entry => entry.id === name)) throw new RangeError('Unknown primary agent');
+    const definition = primary.find(entry => entry.id === name);
+    if (!definition) throw new RangeError('Unknown primary agent');
     const ref = turn?.model ?? view.modelFor(name);
     if (!ref) throw new Error(DEFAULT_MODEL_GUIDANCE);
     agent ??= makeAgent(ref);
     const override = ref === baseModel?.modelRef ? baseModel : modelOptions(ref);
     controller = new AbortController();
+    const number = ++turnNumber;
+    const before = undo.capture('beforeTurn', number);
+    // Delegated tools are a subset of the parent's registry. Only explicitly
+    // read-only agents can start while Git initializes the first snapshot.
+    const readOnly = definition.tools !== 'all' && definition.tools.every(tool =>
+      tool === 'task' || registry.get(tool)?.kind === 'read');
     try {
+      if (!readOnly) await before;
+      agent.setMode(view.mode, systemPrompt(view.mode, name));
       await agent.turn(prompt, { agent: name, override, files, signal: controller.signal });
     } finally {
       controller = undefined;
+      await before;
+      await undo.capture('afterTurn', number);
+      await verify();
     }
-    await verify();
   }
 
   bus.on(event => {

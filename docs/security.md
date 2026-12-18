@@ -16,3 +16,47 @@ Search skips protected files and listings mark them. Writes, edits and patch sec
 Dependency and lifecycle changes, registry settings and package manager configuration require explicit review even in auto mode. Headless execution fails closed, including with --yes. Editing .npmrc also requires an exact user exception.
 
 The scanner uses known formats, assignment names and entropy. It can miss constructed values and flag legitimate random strings. Literal shell path checks cannot contain arbitrary programs, shell expansion or filesystem races. Use a trusted checkout and review shell commands.
+
+Unknown workspaces start in inspection-only mode. Interactive startup offers
+Trust once, Trust and remember, or Inspect only. Project configuration is
+ignored until approval. Review MCP command lines, endpoint overrides, custom
+agents and permission rules before trusting a checkout.
+
+Use `flakeledger trust status`, `flakeledger trust add`, `flakeledger trust remove`
+or `flakeledger trust list` from the workspace. The list reports hashed workspace
+identities. Remembered approvals live in the user data directory alongside
+sessions, under workspace-trust. The append-only chain binds the canonical
+workspace identity and the configuration digest. Changed config and discovered
+agent/command documents invalidate the approval. Corrupt records fail closed.
+
+For automation, `exec --trust-project` or `FLAKELEDGER_TRUST_PROJECT=1` explicitly
+approves the current configuration for the invocation. This can enable arbitrary
+project MCP processes and trusted project extensions. Only use it with
+repositories you have reviewed. Headless --yes alone does not establish trust.
+
+Project rules can add ask or deny requirements. Project endpoint overrides may
+use a user-configured credential only when the endpoint has an explicitly
+approved HTTPS origin. Preset endpoints retain their own credential bindings
+when the project does not override the endpoint. Remote model discovery uses
+the same resolution policy.
+
+User MCP servers must explicitly list environment variables they may interpolate.
+For example, in the user config:
+
+```json
+{
+  "mcp": {
+    "example": {
+      "type": "remote",
+      "url": "https://example.com/mcp",
+      "envAllow": ["EXAMPLE_TOKEN"],
+      "headers": { "Authorization": "Bearer ${EXAMPLE_TOKEN}" }
+    }
+  }
+}
+```
+
+Both `${VAR}` and the legacy `{env:VAR}` form require an explicit grant.
+Project MCP definitions cannot interpolate environment variables. Workspace
+trust is an application policy; trusted subprocesses still need OS-level
+isolation and safe execution policies.

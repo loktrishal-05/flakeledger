@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { safePath } from './safe-path.ts';
 import { budgetTotals } from './budget.ts';
 import { classify } from './classify.ts';
-import type { LedgerRecord } from './ledger.ts';
+import { scrub, type LedgerRecord } from './ledger.ts';
 import type { Verified } from './verifier.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
 
@@ -165,11 +165,11 @@ export function renderReport(runDir: string): string {
     '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
-  return report;
+  return scrub(report);
 }
 
 export function buildReport(runDir: string): string {
   const report = renderReport(runDir);
   writeFileSync(safePath(runDir, 'morning-report.md'), report);
-  return report;
+  return scrub(report);
 }

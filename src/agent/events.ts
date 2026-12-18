@@ -1,6 +1,7 @@
 import { environmentSecrets, scrub } from '../ledger.ts';
 
-type EventBase = { sessionId: string; at: string; turn: number };
+export type SubagentTag = { id: string; agent: string };
+type EventBase = { sessionId: string; at: string; turn: number; subagent?: SubagentTag };
 type VerifyPayload = {
   target: string; done?: number; total?: number; verdict?: 'pass' | 'fail' | 'error'; receiptId?: string;
 };
@@ -105,6 +106,7 @@ export const EVENT_TYPES = Object.freeze(Object.keys(validators) as EventType[])
 
 export function isAgentEvent(value: unknown): value is AgentEvent {
   return isRecord(value) && value.v === 1 && isString(value.sessionId) && isIsoTime(value.at)
+    && optional(value.subagent, tag => isRecord(tag) && isString(tag.id) && isString(tag.agent))
     && typeof value.turn === 'number' && Number.isInteger(value.turn) && value.turn >= 0
     && isString(value.type) && Object.hasOwn(validators, value.type) && validators[value.type as EventType](value);
 }

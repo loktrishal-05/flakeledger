@@ -4,6 +4,10 @@ import type { ToolKind as Kind } from './tools/types.ts';
 export type Action = 'allow' | 'ask' | 'deny';
 export type Rule = { tool: string; pattern?: string; action: Action; source?: string };
 export type Mode = 'plan' | 'build' | 'auto';
+const modeOrder: Record<Mode, number> = { plan: 0, build: 1, auto: 2 };
+export function restrictMode(mode: Mode, ceiling: Mode): Mode {
+  return modeOrder[mode] <= modeOrder[ceiling] ? mode : ceiling;
+}
 export type Decision = { action: Action; rule?: Rule; reason: string };
 
 const dangerousRules: readonly Rule[] = [

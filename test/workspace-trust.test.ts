@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import test, { type TestContext } from 'node:test';
 import { loadConfig } from '../src/config/load.ts';
@@ -10,7 +11,7 @@ import { McpManager } from '../src/agent/mcp.ts';
 import { evaluate } from '../src/agent/permissions.ts';
 
 function workspace(t: TestContext) {
-  const temp = mkdtempSync(join(process.cwd(), 'trust-test-'));
+  const temp = mkdtempSync(join(tmpdir(), 'trust-test-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const cwd = join(temp, 'project');
   const global = join(temp, 'global');

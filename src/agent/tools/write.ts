@@ -30,8 +30,9 @@ export function change(path: string, before?: string, after?: string): FileChang
   return { path, kind, ...lineDiff(before ?? '', after ?? '') };
 }
 
-export function save(ctx: ToolContext, target: Mutation, data?: string) {
+export function save(ctx: ToolContext, target: Mutation, data?: string, before?: string) {
   target.save(data);
+  ctx.recordEdit?.(relativeLabel(ctx.cwd, target.abs), before, data);
   if (data === undefined) ctx.readFiles.delete(target.abs);
   else ctx.readFiles.set(target.abs, digest(data));
 }
@@ -47,7 +48,7 @@ export const write: Tool<Input> = {
     const before = target.exists ? readExisting(target, ctx) : undefined;
     await admit(ctx, abs, before, content);
     ctx.signal.throwIfAborted();
-    save(ctx, target, content);
+    save(ctx, target, content, before);
     const diff = capOutput(unifiedDiff(path, before ?? '', content), { maxLines: 80 });
     return { ok: true, output: 'Wrote ' + path + '\n' + diff.text, truncated: diff.truncated, changes: [change(path, before, content)] };
   },

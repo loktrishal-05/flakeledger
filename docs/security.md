@@ -102,3 +102,30 @@ repository code and can perform arbitrary operations with their OS permissions.
 The shell parser is conservative and has platform-specific interpretation limits.
 Local Git filter and textconv definitions, separately configured environment
 allowlists and complete child-process isolation require further hardening.
+
+## Network and MCP integrity (S05)
+
+Webfetch checks URL credentials and sensitive path/query values before resolving DNS.
+Each hop resolves once, rejects private or special addresses by default and connects
+using the validated address with the original HTTP host and TLS hostname.
+Redirects crossing origins require host authorization before resolution. Requests
+carry only a fixed user agent and no credentials or cookies. The existing user-level
+allowPrivate setting explicitly permits private addresses for trusted local use.
+Redirect, body and total time limits apply. Sensitive file values remembered from
+allowed read and grep operations are held in session memory, shared with subagents.
+The URL scanner also checks known credential formats and encoded environment values.
+Tool results render image destinations as text and MCP model results are labelled
+untrusted.
+
+MCP read-only annotations do not grant plan-mode execution. First use of each
+server catalog requires interactive approval, including automatic mode. The user
+data trust store binds a SHA-256 digest of tool names, descriptions and input schemas
+to the workspace and server configuration. Catalog changes require approval on
+reconnection. Calls recheck the catalog and refuse changed descriptions or schemas
+during a connection. The existing 50 KB displayed result cap remains in place.
+
+These controls cannot authenticate the server's actual tool behavior or prevent
+changes between catalog inspection and execution. Transport responses are parsed by
+Omega before the display cap. The secret scanner is heuristic and session memory
+does not cover arbitrary shell output, secrets reconstructed from fragments or
+previous sessions. Use independent network isolation for untrusted subprocesses.

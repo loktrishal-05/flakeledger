@@ -21,6 +21,7 @@ export const verify: Tool<Input> = {
       `verify ${verdict} | ${runs} runs | missProbability ${missProbability}${receiptId ? ` | receipt ${receiptId}` : ''}`,
       ...failures.map(seedLine), ...(error ? [error] : []),
     ].join('\n');
-    return { ok: verdict === 'pass', output, meta: result };
+    const exitCode = receiptId && failures.find(row => row.exitCode !== undefined)?.exitCode;
+    return { ok: verdict === 'pass', output, meta: exitCode ? { ...result, exitCode } : result };
   },
 };

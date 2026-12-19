@@ -172,9 +172,25 @@ test('--yes cannot grant protected shell commands or a protected section of a pa
   for (const request of [patchRequest, call('bash', { command: 'git push --force' })]) {
     const { err } = await run([question, '--yes'], '', [request, 'done']);
     if (request === patchRequest) assertProtectedFile(err, 'apply_patch');
-    else assert.match(err, /denied: .*protected target/);
+    else {
+      assert.match(err, /denied: .*protected target/);
+      assert.match(err, /S03\.1 restricted: destructive or external operation/);
+    }
   }
   assert.ok(!existsSync(path('normal')) && !existsSync(path('.env')));
+});
+
+test('--yes denies restricted commands even without a protected target rule', async t => {
+  const { run, path } = setup(t);
+  writeFileSync(path(note), 'keep');
+  const { out, err } = await run([question, '--yes', '--json'], '', [call('bash', { command: 'rm note.txt' }), 'done']);
+  assert.equal(err, '');
+  const { events } = decodeEvents(out);
+  assert.equal(events.find(e => e.type === 'tool.approval')?.decision, 'deny');
+  const result = events.find(e => e.type === 'tool.result');
+  assert.equal(result?.ok, false);
+  assert.match(result!.output, /Approval denied: S03\.1 restricted: destructive or external operation/);
+  assert.equal(readFileSync(path(note), 'utf8'), 'keep');
 });
 
 test('timeout interrupts an open stdin pipe', async t => {

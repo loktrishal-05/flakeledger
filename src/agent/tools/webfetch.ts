@@ -1,6 +1,5 @@
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { Readable } from 'node:stream';
 import { redact } from '../../security/redact.ts';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
@@ -13,21 +12,37 @@ import { capOutput } from './util.ts';
 type Input = { url: string; format?: 'markdown' | 'text' | 'html'; timeoutMs?: number };
 type Lookup = (host: string, options: { all: true }) => Promise<{ address: string }[]>;
 const limit = 2 * 1024 * 1024;
-const blocked = new BlockList();
+// BlockList matches mapped IPv6 subnets against native IPv4 too. Keep families separate.
+const blockedV4 = new BlockList();
+for (const [octets, prefix] of [
+  [[0, 0, 0, 0], 8], // This network
+  [[127, 0, 0, 0], 8], // Loopback
+  [[10, 0, 0, 0], 8], // Private class A
+  [[172, 16, 0, 0], 12], // Private class B
+  [[192, 168, 0, 0], 16], // Private class C
+  [[224, 0, 0, 0], 3], // Multicast and reserved
+  [[169, 254, 0, 0], 16], // Link-local
+  [[100, 64, 0, 0], 10], // Carrier-grade NAT
+  [[168, 63, 129, 16], 32], // Azure platform
+] as const) blockedV4.addSubnet(octets.join('.'), prefix);
+
+function networkV6(first: number, sixth = 0) {
+  return [first, 0, 0, 0, 0, sixth, 0, 0].map(word => word.toString(16)).join(':');
+}
+
 const globalV6 = new BlockList();
-globalV6.addSubnet('2000::', 3, 'ipv6');
-for (const [address, prefix] of [
-  ['0.0.0.0', 8], ['127.0.0.0', 8], ['10.0.0.0', 8], ['172.16.0.0', 12],
-  ['192.168.0.0', 16], ['224.0.0.0', 3], ['169.254.0.0', 16], ['100.64.0.0', 10], ['168.63.129.16', 32],
-] as const) blocked.addSubnet(address, prefix);
-blocked.addSubnet('::', 96, 'ipv6');
-blocked.addSubnet('ff00::', 8, 'ipv6');
-blocked.addSubnet('fec0::', 10, 'ipv6');
-blocked.addSubnet('2002::', 16, 'ipv6');
-blocked.addSubnet('2001::', 32, 'ipv6');
-blocked.addSubnet('::ffff:0:0', 96, 'ipv6');
-blocked.addSubnet('fc00::', 7, 'ipv6');
-blocked.addSubnet('fe80::', 10, 'ipv6');
+globalV6.addSubnet(networkV6(0x2000), 3, 'ipv6'); // Global unicast
+const blockedV6 = new BlockList();
+for (const [network, prefix] of [
+  [networkV6(0), 96], // IPv4-compatible
+  [networkV6(0xff00), 8], // Multicast
+  [networkV6(0xfec0), 10], // Site-local
+  [networkV6(0x2002), 16], // 6to4
+  [networkV6(0x2001), 32], // Teredo
+  [networkV6(0, 0xffff), 96], // IPv4-mapped
+  [networkV6(0xfc00), 7], // Unique local
+  [networkV6(0xfe80), 10], // Link-local
+] as const) blockedV6.addSubnet(network, prefix, 'ipv6');
 
 function parse(value: string, base?: URL) {
   const url = new URL(value, base);
@@ -36,12 +51,14 @@ function parse(value: string, base?: URL) {
   return url;
 }
 
-function privateAddress(address: string) {
+export function privateAddress(address: string) {
   const family = isIP(address);
-  return !family || family === 6 && !globalV6.check(address, 'ipv6') || blocked.check(address, family === 6 ? 'ipv6' : 'ipv4');
+  if (family === 4) return blockedV4.check(address);
+  return family !== 6 || !globalV6.check(address, 'ipv6') || blockedV6.check(address, 'ipv6');
 }
 
 async function checkHost(url: URL, resolve: Lookup, signal: AbortSignal, allowPrivate: boolean) {
+  signal.throwIfAborted();
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const host = hostname.replace(/\.$/, '');
   if (!allowPrivate && (['localhost', 'metadata.google.internal'].includes(host) || host.endsWith('.localhost'))) {
@@ -74,7 +91,7 @@ function checkUrl(url: URL, ctx: ToolContext) {
   }
 }
 
-function pinnedRequest(url: URL, address: string, signal: AbortSignal): Promise<Response> {
+function pinnedRequest(url: URL, address: string, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const request = send(url, {
@@ -82,14 +99,8 @@ function pinnedRequest(url: URL, address: string, signal: AbortSignal): Promise<
       lookup: (_host, _options, callback) => callback(null, address, isIP(address)),
       headers: { 'user-agent': 'flakeledger (+https://github.com/loktrishal-05/flakeledger)' },
     }, response => {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(response.headers)) {
-        if (value !== undefined) headers.set(key, String(value));
-      }
-      const status = response.statusCode!;
-      const body = [204, 205, 304].includes(status) ? null : Readable.toWeb(response) as ReadableStream<Uint8Array>;
-      if (!body) response.resume();
-      resolve(new Response(body, { status, headers }));
+      response.on('error', reject);
+      resolve(response);
     });
     request.on('error', error => reject(signal.aborted ? signal.reason : error));
     request.end();
@@ -107,45 +118,52 @@ async function request(start: URL, ctx: ToolContext, signal: AbortSignal, resolv
     ctx.progress?.(scrub('Fetching ' + url.hostname));
     const address = await checkHost(url, resolve, signal, ctx.webfetch?.allowPrivate === true);
     const response = await pinnedRequest(url, address, signal);
-    const location = response.headers.get('location');
-    if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, url };
-    await response.body?.cancel();
+    const location = response.headers.location;
+    if (!location || ![301, 302, 303, 307, 308].includes(response.statusCode!)) return { response, url };
+    response.destroy();
     url = parse(location, url);
   }
   throw new Error('Too many redirects (maximum 5)');
 }
 
-async function readBody(response: Response) {
-  const reader = response.body?.getReader();
+async function readBody(response: IncomingMessage) {
+  if ([204, 205, 304].includes(response.statusCode!)) {
+    response.destroy();
+    return { body: '', bytes: 0, truncated: false };
+  }
   const parts: Uint8Array[] = [];
   let bytes = 0;
-  while (reader && bytes < limit) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    const part = chunk.value.subarray(0, limit - bytes);
+  // Leaving the iterator destroys the stream, including on truncation.
+  for await (const chunk of response) {
+    const part: Buffer = chunk.subarray(0, limit - bytes);
     parts.push(part);
     bytes += part.length;
+    if (bytes === limit) break;
   }
-  if (bytes === limit) await reader?.cancel();
   return { body: Buffer.concat(parts).toString(), bytes, truncated: bytes === limit };
 }
 
 async function run({ url: raw, format = 'markdown', timeoutMs = 30000 }: Input, ctx: ToolContext, resolve: Lookup) {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(Math.min(timeoutMs, 120000))]);
   const { response, url } = await request(parse(raw), ctx, signal, resolve);
-  const type = response.headers.get('content-type') ?? 'application/octet-stream';
+  const status = response.statusCode!;
+  if (status < 200 || status > 599) {
+    response.destroy();
+    throw new RangeError(`Invalid HTTP status ${status}`);
+  }
+  const type = response.headers['content-type'] ?? 'application/octet-stream';
   const mime = type.split(';')[0]!.trim().toLowerCase();
   const binary = !mime.startsWith('text/') && !(mime.startsWith('application/')
     && /(?:json|xml|javascript)$/.test(mime));
-  const data = binary ? { bytes: response.headers.get('content-length') ?? 'unknown', body: '', truncated: false }
+  const data = binary ? { bytes: response.headers['content-length'] ?? 'unknown', body: '', truncated: false }
     : await readBody(response);
-  if (binary) await response.body?.cancel();
-  const header = `Fetched ${url.href} (${response.status}, ${type}, ${data.bytes} bytes)`;
+  if (binary) response.destroy();
+  const header = `Fetched ${url.href} (${status}, ${type}, ${data.bytes} bytes)`;
   const content = format !== 'html' && ['text/html', 'application/xhtml+xml'].includes(mime)
     ? convertHtml(data.body, url.href, format === 'markdown') : data.body;
   const output = header + (binary ? '' : '\n' + content) + (data.truncated ? '\n[body truncated]' : '');
   const capped = capOutput(scrub(output, environmentSecrets(ctx.env)), { maxBytes: 102400 - 64, maxLines: Infinity });
-  return { ok: response.ok, output: capped.text, truncated: capped.truncated || data.truncated };
+  return { ok: status < 300, output: capped.text, truncated: capped.truncated || data.truncated };
 }
 
 export function createWebfetch(resolve: Lookup = lookup): Tool<Input> {

@@ -146,9 +146,10 @@ test('delegation inherits approvals and config denies', async t => {
   assert.equal(events.find(e => e.type === 'file.changed')?.subagent?.agent, 'worker');
 });
 
-test('delegated checks bind to the parent candidate and record their provenance', async t => {
+for (const parentChecks of [false, true]) test(`delegated checks record their provenance, parent checks=${parentChecks}`, async t => {
   const command = 'node --test created.test.cjs';
-  const parent = scriptedModel({ turns: [delegate(), 'parent done'] });
+  const parent = scriptedModel({ turns: [delegate(), 'parent done',
+    ...(parentChecks ? [call('bash', { command }), 'Checked'] : ['Checks pending'])] });
   const child = scriptedModel({ turns: [write, call('bash', { command }), 'child done'] });
   const { session, cwd, events } = await setup(t, parent, child, { mode: 'auto' });
   writeFileSync(join(cwd, 'created.test.cjs'), [
@@ -157,14 +158,18 @@ test('delegated checks bind to the parent candidate and record their provenance'
     "test('created file', () => assert.equal(require('node:fs').readFileSync('new.txt', 'utf8'), 'written'));",
   ].join('\n'));
   const result = await session.turn('Create and check a file');
-  assert.equal(result.verification, 'verified');
-  assert.equal(parent.requests.length, 2);
+  assert.equal(result.verification, parentChecks ? 'verified' : 'unverified');
+  assert.equal(parent.requests.length, parentChecks ? 4 : 3);
   assert.equal(child.requests.length, 3);
   const record = events.find(e => e.type === 'verify.record');
   assert.equal(record?.subagent?.agent, 'worker');
   assert.equal(record?.candidateHash, result.candidateHash);
   assert.equal(record?.command, command);
   assert.equal(record?.exitCode, 0);
+  assert.match(String(parent.requests[2]?.messages.at(-1)?.content), /Verification for the current candidate/);
+  const parentRecords = events.filter(e => e.type === 'verify.record').filter(e => !e.subagent);
+  assert.equal(parentRecords.length, Number(parentChecks));
+  if (parentChecks) assert.equal(parentRecords[0]?.candidateHash, result.candidateHash);
 });
 
 test('caps final text in UTF-8 and rejects primary-only targets', async t => {
@@ -278,13 +283,14 @@ test('task cannot inherit a parent read or refresh its stale hash', async t => {
 
 
 test('delegated edits count toward the parent lean scope only', async t => {
-  const parent = scriptedModel({ turns: [delegate(), 'done', 'justified'] });
+  const parent = scriptedModel({ turns: [delegate(), 'done', 'justified', 'justified'] });
   const child = scriptedModel({ turns: [write, 'written'] });
   const { session, events } = await setup(t, parent, child, { lean: { maxNewFiles: 0 }, approve: async () => 'allow-once' });
-  assert.equal((await session.turn('go')).text, 'justified');
+  assert.equal((await session.turn('go')).text, 'justified\n\nVerification: unverified.');
   assert.equal(child.requests.length, 2);
-  assert.equal(parent.requests.length, 3);
+  assert.equal(parent.requests.length, 4);
   const warnings = events.filter(event => event.type === 'scope.warning');
   assert.equal(warnings.length, 1);
   assert.equal(warnings[0]?.subagent, undefined);
+  assert.deepEqual(events.filter(e => e.type === 'scope.warning' || e.type === 'verify.status').map(e => e.type), ['scope.warning', 'verify.status']);
 });

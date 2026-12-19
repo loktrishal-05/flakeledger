@@ -1,6 +1,6 @@
 import { tirionProvider } from '../src/agent/providers/tirion.ts';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -148,6 +148,17 @@ test('failed verification stays in the ledger after a correction succeeds', asyn
   assert.notEqual(records[0]?.candidateHash, records[1]?.candidateHash);
   assert.equal(records[1]?.candidateHash, result.candidateHash);
   assert.equal(saved.events.find(e => e.type === 'turn.end')?.verification, 'verified');
+});
+
+test('unavailable candidate evidence does not trigger a correction on a read-only turn', async t => {
+  const { session, events, model, file } = setup(t, ['done']);
+  linkSync(file, join(dirname(file), 'linked.txt'));
+  const result = await session.turn('inspect');
+  assert.equal(result.reason, 'done');
+  assert.equal(result.verification, 'unverified');
+  assert.equal(result.candidateHash, undefined);
+  assert.equal(model.requests.length, 1);
+  assert.equal(events.filter(e => e.type === 'verify.status').length, 1);
 });
 
 test('question sends an interactive answer back to the model without approval', async t => {
@@ -394,14 +405,15 @@ test('attachments reject protected files before sending a prompt', async t => {
 for (const approved of [true, false]) {
   test('auto mode requires dependency review, approved=' + approved, async t => {
     const input = { path: 'package.json', content: JSON.stringify({ dependencies: { demo: '1' } }) };
-    const { session, approvals, feedback, events, model } = setup(t, [call('write', input), 'done', 'Dependency is necessary.'], {
+    const { session, approvals, feedback, events, model } = setup(t, [call('write', input), 'done', 'Dependency is necessary.', pending], {
       mode: 'auto', approve: async () => approved ? 'allow-once' : 'deny',
     });
     await session.turn('install');
     assert.deepEqual(approvals(), ['pending', approved ? 'allow-once' : 'deny']);
     assert.match(feedback(), approved ? /Wrote/ : /Explicit approval/);
     assert.equal(events.filter(e => e.type === 'scope.warning').length, Number(approved));
-    assert.equal(model.requests.length, approved ? 3 : 2);
+    assert.equal(model.requests.length, approved ? 4 : 2);
+    assert.equal(events.filter(e => e.type === 'verify.status').length, Number(approved));
     if (approved) assert.match(String(model.requests[2]?.messages.at(-1)?.content), /1 new dependencies/);
   });
 }
@@ -424,29 +436,32 @@ test('provider fragments are masked before emitting a streamed credential', asyn
 
 test('lean scope warns once for sprawling edits and allows one correction', async t => {
   const writes = Array.from({ length: 6 }, (_, i) => call('write', { path: `new${i}.ts`, content: 'export {};\n' }, `write${i}`));
-  const { session, model, events } = setup(t, [...writes, 'finished', call('write', { path: 'extra.ts', content: 'extra' }, 'extra'), 'justified'], { mode: 'auto' });
-  assert.equal((await session.turn('create files')).text, 'justified');
+  const { session, model, events } = setup(t, [...writes, 'finished', call('write', { path: 'extra.ts', content: 'extra' }, 'extra'), 'justified', 'justified'], { mode: 'auto' });
+  assert.equal((await session.turn('create files')).text, 'justified\n\nVerification: unverified.');
   const warnings = events.filter(e => e.type === 'scope.warning');
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!.message, /6 new files/);
-  assert.equal(model.requests.length, 9);
+  assert.equal(model.requests.length, 10);
   assert.match(String(model.requests[7]?.messages.at(-1)?.content), /Justify the scope or reduce/);
+  assert.match(String(model.requests[9]?.messages.at(-1)?.content), /Verification for the current candidate/);
+  assert.deepEqual(events.filter(e => e.type === 'scope.warning' || e.type === 'verify.status').map(e => e.type), ['scope.warning', 'verify.status']);
   assert.equal(events.filter(e => e.type === 'file.changed').length, 7);
 });
 
 test('lean scope stays silent for a small edit', async t => {
-  const { session, model, events } = setup(t, [read, edit, 'done'], { mode: 'auto' });
-  assert.equal((await session.turn('small edit')).text, 'done');
-  assert.equal(model.requests.length, 3);
+  const { session, model, events } = setup(t, [read, edit, 'done', 'done'], { mode: 'auto' });
+  assert.equal((await session.turn('small edit')).text, 'done\n\nVerification: unverified.');
+  assert.equal(model.requests.length, 4);
+  assert.equal(events.filter(e => e.type === 'verify.status').length, 1);
   assert.ok(!events.some(e => e.type === 'scope.warning'));
 });
 
 test('lean scope captures shell changes using the user threshold', async t => {
   const shell = call('bash', { command: 'echo hello > shell.txt' });
-  const { session, events, file } = setup(t, [shell, 'done', 'justified'], {
+  const { session, events, file } = setup(t, [shell, 'done', 'justified', 'justified'], {
     lean: { maxNewFiles: 0 }, approve: async () => 'allow-once',
   });
-  assert.equal((await session.turn('create file')).text, 'justified', JSON.stringify(events));
+  assert.equal((await session.turn('create file')).text, 'justified\n\nVerification: unverified.', JSON.stringify(events));
   assert.match(readFileSync(join(dirname(file), 'shell.txt'), 'utf8'), /hello/);
   assert.ok(events.some(e => e.type === 'file.changed' && e.path === 'shell.txt'));
   assert.ok(events.some(e => e.type === 'scope.warning' && e.message.includes('1 new files')));

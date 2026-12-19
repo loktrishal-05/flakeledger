@@ -4,6 +4,8 @@ import { isRecord } from '../config/schema.ts';
 
 type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
 
+export type RateLimitOptions = { random?: () => number };
+
 const waitCap = 60_000;
 
 export function retryHintMs(message: string) {
@@ -23,7 +25,7 @@ function quotaError(provider: string, message: string, ms: number, remaining: nu
   return markModelTransportFinal(new Error(`rate limited by ${provider}: quota resets in ${duration}${detail}${budget}`), true);
 }
 
-function rateDelay(error: unknown, attempt: number, provider: string, remaining: number) {
+function rateDelay(error: unknown, attempt: number, provider: string, remaining: number, random: () => number) {
   const status = modelErrorHttpStatus(error);
   const fields = isRecord(error) ? error : {};
   const message = String(fields.message ?? error);
@@ -34,15 +36,15 @@ function rateDelay(error: unknown, attempt: number, provider: string, remaining:
     ? fields.retryAfterMs : retryHintMs(message);
   if (requested > Math.min(waitCap, remaining)) throw quotaError(provider, message, requested, remaining);
   const base = requested > 0 ? requested : 1000 * 2 ** attempt;
-  return Math.min(waitCap, Math.ceil(base + Math.random() * 500));
+  return Math.min(waitCap, Math.ceil(base + random() * 500));
 }
 
-function retryWait(provider: string, wait: Wait, signal?: AbortSignal) {
+function retryWait(provider: string, wait: Wait, random: () => number, signal?: AbortSignal) {
   let remaining = 180_000;
   let attempt = 0;
   return async (error: unknown) => {
     signal?.throwIfAborted();
-    const ms = rateDelay(error, attempt++, provider, remaining);
+    const ms = rateDelay(error, attempt++, provider, remaining, random);
     if (ms === undefined) throw error;
     if (ms > remaining) {
       throw markModelTransportFinal(new Error('Provider rate limit retry budget exhausted (180s).'), true);
@@ -56,9 +58,10 @@ function retryWait(provider: string, wait: Wait, signal?: AbortSignal) {
 
 // Keep Omega's transport retries for other failures. Never restart the agent or replay streamed output.
 export function withRateLimits(provider: ModelProvider,
-  wait: Wait = (ms, signal) => sleep(ms, undefined, { signal })): ModelProvider {
+  wait: Wait = (ms, signal) => sleep(ms, undefined, { signal }),
+  { random = Math.random }: RateLimitOptions = {}): ModelProvider {
   return retryRequests(provider, request => {
-    const waitForQuota = retryWait(provider.id, wait, request.signal);
+    const waitForQuota = retryWait(provider.id, wait, random, request.signal);
     return async error => {
       await waitForQuota(error);
       return request;

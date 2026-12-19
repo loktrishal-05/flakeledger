@@ -39,6 +39,10 @@ const help = `Usage: flakeledger [--help | --version]
   trust list|add|remove|status
   models [--remote] [--json]
   mcp list [--json]
+  learn list [--json] [--all]
+  learn show <id> [--json]
+  learn disable <id>
+  learn clear
 Resume defaults to the original duration and seed limit. Each invocation has its own time budget.
 Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lower it),
 --fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
@@ -140,6 +144,10 @@ async function execute(command: string, args: string[]) {
     if (command === 'mcp') {
       const { mcpCommand } = await import('./ext/mcp.ts');
       return await mcpCommand(cwd, args);
+    }
+    if (command === 'learn') {
+      const { learningCommand } = await import('./learning/cli.ts');
+      return await learningCommand(args);
     }
     if (command === 'sessions') {
       const { sessionsCommand } = await import('./session/cli.ts');
@@ -324,6 +332,7 @@ export function main(argv: readonly string[], lineInput = false): number | Promi
     case 'exec':
     case 'completion':
     case 'sessions':
+    case 'learn':
       return execute(command, argv.slice(1));
     case '--version':
       console.log(pkg.version);

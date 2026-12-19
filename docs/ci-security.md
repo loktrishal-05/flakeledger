@@ -10,5 +10,5 @@
 The current analysis job can request an OIDC token while repository-controlled tests run. Keep the existing workflow and check names when separating these responsibilities.
 
 1. Give the coverage job only contents read access. Run installation and tests there without secrets or OIDC. Upload only `coverage/lcov.info`.
-2. On a fresh runner, give only the scan job `id-token: write` alongside contents and pull request read access. Check out the same revision without stored credentials. Require the same run's coverage artifact and treat it as untrusted data. Never execute downloaded files, package scripts or tests in this job.
+2. On a fresh runner, give only the scan job write access to OIDC identity tokens alongside contents and pull request read access. Check out the same revision without stored credentials. Require the same run's coverage artifact and treat it as untrusted data. Never execute downloaded files, package scripts or tests in this job.
 3. Restrict federation to the intended repository, trusted workflow and allowed refs or environments. Authenticate immediately before the pinned scan action. Keep credentials out of artifacts and job outputs. Verify the existing Cloud gate on a PR before adopting the split.

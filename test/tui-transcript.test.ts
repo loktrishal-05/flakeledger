@@ -98,3 +98,11 @@ test('paging, mouse wheel, home and end suspend and resume follow', () => {
   assert.doesNotMatch(screen('\x1b[<64;2;2M'), /row-15/);
   assert.match(screen('\x1b[<65;2;2M'), /row-15/);
 });
+
+
+test('scope warnings are shown as advisory transcript items', () => {
+  const { view, screen } = fixture();
+  view.apply(makeEvent('scope.warning', base, { message: 'Lean change warning: review scope.' }));
+  assert.deepEqual(view.transcript.items.at(-1), { kind: 'warning', text: 'Lean change warning: review scope.' });
+  assert.match(screen(), /Lean change warning: review scope/);
+});

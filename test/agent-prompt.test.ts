@@ -114,6 +114,9 @@ test('builds mode-aware prompts, session prompts and agent definitions', () => {
   };
   const build = buildSystemPrompt(options);
   const plan = buildSystemPrompt({ ...options, agent: 'plan', tools: [] });
+  const lean = build.split('\n\n').find(part => part.startsWith('Lean change:'))!;
+  assert.ok(lean && lean.split(/\s+/).length < 250);
+  for (const phrase of ['Reuse project code', 'standard library', 'smallest readable', 'speculative abstractions', 'unrequested files', 'dependency unless asked', 'what was skipped']) assert.ok(lean.includes(phrase));
   assert.match(build, /Models propose; code and execution decide\./);
   assert.match(build, /verify .*seeded replay/);
   assert.match(build, /Custom guidance[\s\S]*<environment>~<\/environment>[\s\S]*Project guidance/);

@@ -58,6 +58,7 @@ test('all config sections and variants validate without transforming values', ()
     mode: 'auto', theme: 'custom', motion: 'full', keybinds: { send: 'enter' }, instructions: ['note'],
     mcp: { local: { type: 'local', command: ['demo', 'arg'], env: { LANG: 'C' }, enabled: true },
       remote: { type: 'remote', url: 'https://example.test/mcp', headers: {}, enabled: false } },
+    lean: { maxNewDependencies: 0, maxNewFiles: 2, maxAdditions: 100, maxAdditionRatio: 2.5, maxOutsideFiles: 0 },
     tui: { sidebar: 'hide', scrollSpeed: 2, plain: true }, compaction: { auto: false, reserveTokens: 30 },
   };
   assert.deepEqual(validateConfig(input, 'test'), { config: input, errors: [] });
@@ -75,6 +76,8 @@ test('invalid types, variants, unknown and missing fields give precise paths and
     [{ permissions: {} }, ['permissions']], [{ permissions: [{ action: 'skip' }] }, ['permissions.0.tool', 'permissions.0.action']],
     [{ mcp: { a: null, b: {}, c: { type: 'local', command: ['demo', 1] }, d: { type: 'remote', command: 'x' } } },
       ['mcp.a', 'mcp.b.type', 'mcp.c.command.1', 'mcp.d.url', 'mcp.d.command']],
+    [{ lean: { maxNewFiles: -1, maxAdditions: 1.5, maxAdditionRatio: 0, maxOutsideFiles: Infinity } },
+      ['lean.maxNewFiles', 'lean.maxAdditions', 'lean.maxAdditionRatio', 'lean.maxOutsideFiles']],
     [{ tui: { sidebar: 'left', plain: 0 }, compaction: { reserveTokens: 'one' } }, ['tui.sidebar', 'tui.plain', 'compaction.reserveTokens']],
   ];
   for (const [value, paths] of cases) {

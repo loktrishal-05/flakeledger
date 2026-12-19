@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../../security/env.ts';
 import { evaluate } from '../permissions.ts';
 import { execFile } from 'node:child_process';
 import { constants, lstatSync, realpathSync } from 'node:fs';
@@ -107,7 +108,7 @@ async function projectFiles(cwd: string, signal: AbortSignal) {
   const run = promisify(execFile);
   try {
     const { stdout } = await run(git, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-      { cwd, signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: { ...process.env, LC_ALL: 'C' } });
+      { cwd, signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: safeChildEnv(process.env, { LC_ALL: 'C' }) });
     return stdout.split('\0').filter(Boolean);
   } catch (error) {
     signal.throwIfAborted();

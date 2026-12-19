@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../security/env.ts';
 import type { ChildProcess } from 'node:child_process';
 import { addAbortListener } from 'node:events';
 import { statSync } from 'node:fs';
@@ -132,7 +133,7 @@ export class McpManager {
         if (!statSync(directory).isDirectory()) throw new Error('Invalid MCP working directory');
         const [command, ...args] = server.command;
         client = new McpStdioClient({
-          command: resolveExecutable(command!), args, cwd: directory, env: expand(server.env, env, secrets, server.envAllow), requestTimeoutMs,
+          command: resolveExecutable(command!), args, cwd: directory, env: { ...safeChildEnv(env), ...expand(server.env, env, secrets, server.envAllow) }, requestTimeoutMs,
           stderr() { /* Discard untrusted diagnostics, including split secrets. */ },
         });
       } else {

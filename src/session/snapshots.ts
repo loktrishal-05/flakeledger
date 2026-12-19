@@ -1,4 +1,5 @@
 import { mutation } from '../agent/tools/mutation.ts';
+import { safeChildEnv } from '../security/env.ts';
 import { isSensitivePath } from '../agent/sensitive.ts';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ const timeout = 20_000;
 const identity = { NAME: 'flakeledger', EMAIL: 'snapshots@flakeledger.local' };
 
 function environment(index: string) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
+  const env = safeChildEnv();
   for (const role of ['AUTHOR', 'COMMITTER']) {
     for (const [key, value] of Object.entries(identity)) env['GIT_' + role + '_' + key] = value;
   }

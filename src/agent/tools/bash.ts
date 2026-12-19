@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../../security/env.ts';
 import { isSensitivePath, protectedMessage } from '../sensitive.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -21,7 +22,7 @@ const usable = new Map<string, boolean>();
 function usableBash(file: string) {
   if (!usable.has(file)) {
     const probe = spawnSync(file, ['--noprofile', '--norc', '-c', 'exit 0'], {
-      windowsHide: true, timeout: 3000, stdio: 'ignore', env: { ...process.env, BASH_ENV: '' },
+      windowsHide: true, timeout: 3000, stdio: 'ignore', env: safeChildEnv(),
     });
     usable.set(file, probe.status === 0);
   }
@@ -95,7 +96,7 @@ function run({ command, timeoutMs = 120000 }: Input, ctx: ToolContext, stdoutOnl
   const listing = ['ls', 'dir', 'find'].includes(words[0]?.toLowerCase() ?? '');
   const output = capture(listing ? { ...ctx, progress: undefined } : ctx);
   const child = spawn(file, args, {
-    ...options, cwd: ctx.cwd, env: ctx.env, windowsHide: true,
+    ...options, cwd: ctx.cwd, env: safeChildEnv(ctx.env), windowsHide: true,
     detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
   });
   return new Promise((resolve, reject) => {

@@ -1,3 +1,4 @@
+import { safeChildEnv } from './security/env.ts';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import { resolveExecutable } from './exec-path.ts';
 
@@ -10,7 +11,7 @@ export function killTree(child: ChildProcess, timeout: number, sharedGroup = fal
       return;
     }
     const result = spawnSync(resolveExecutable('taskkill'), ['/T', '/F', '/PID', String(child.pid)], {
-      timeout, windowsHide: true, stdio: 'ignore',
+      timeout, env: safeChildEnv(), windowsHide: true, stdio: 'ignore',
     });
     if (result.status === 0) return;
   } catch {
@@ -22,7 +23,7 @@ export function killTree(child: ChildProcess, timeout: number, sharedGroup = fal
 function killDescendants(pid: number, timeout: number) {
   // Omega's stdio child shares the host's process group.
   const snapshot = spawnSync(resolveExecutable('ps'), ['-A', '-o', 'pid=', '-o', 'ppid='], {
-    timeout, encoding: 'utf8',
+    timeout, env: safeChildEnv(), encoding: 'utf8',
   });
   const children = new Map<number, number[]>();
   for (const row of (snapshot.stdout ?? '').split('\n')) {

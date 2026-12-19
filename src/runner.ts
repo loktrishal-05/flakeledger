@@ -1,3 +1,4 @@
+import { safeChildEnv } from './security/env.ts';
 import { spawn } from 'node:child_process';
 import { addAbortListener } from 'node:events';
 import { resolveExecutable } from './exec-path.ts';
@@ -117,8 +118,8 @@ export async function runFile({
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
-    env: { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
-      FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot },
+    env: safeChildEnv({}, { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
+      FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot }),
   });
   let child;
   try {

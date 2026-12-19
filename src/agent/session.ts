@@ -309,7 +309,6 @@ export class AgentSession {
   #turn = 0;
   #subagent?: SubagentTag;
   #scope?: ScopeGuard;
-  #parentEvidence?: CompletionEvidence;
   #activeTasks = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   #mcp?: McpManager;
@@ -395,7 +394,7 @@ export class AgentSession {
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
         mode: options.mode, configRules: options.configRules }).action === 'allow',
     };
-    const run: Run = { options, ctx, emit, grants: this.#grants, scope, evidence: this.#parentEvidence };
+    const run: Run = { options, ctx, emit, grants: this.#grants, scope };
     if (options.interactive && !options.headless) {
       ctx.review = async (target, content) => (await confirmTool(run, {
         callId: 'dependency-review', tool: 'write', target, input: { path: target, content },
@@ -414,7 +413,7 @@ export class AgentSession {
         result = await verifyCommand(run, prompt.trim().slice(command[0].length));
         this.#history.push({ role: 'user', content: redact(prompt, { providersOnly: true }) }, { role: 'assistant', content: result.text });
       } else {
-        if (!this.#subagent && !options.inspectionOnly && (options.mode !== 'plan' || options.registry.list().some(entry => entry.kind === 'execute'))) {
+        if (!options.inspectionOnly && (options.mode !== 'plan' || options.registry.list().some(entry => entry.kind === 'execute'))) {
           const data = options.evidenceDataDir ?? options.store?.dataDir;
           const excluded = data ? ['sessions', '.session-locks', 'snapshots', 'project-grants', 'prompt-history.jsonl', 'prompt-stash.jsonl']
             .map(path => resolve(data, path)) : [];
@@ -428,8 +427,11 @@ export class AgentSession {
       if (!signal.aborted) emit('error', { message: scrub(error instanceof Error ? error.message : String(error)) });
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
     }
-    if (!this.#subagent) result = await this.#reviewScope(run, areas, result);
-    if (run.evidence && !this.#subagent) result = await this.#complete(run, result);
+    if (!this.#subagent) {
+      // Scope corrections may change the candidate, so verify only after scope review.
+      result = await this.#reviewScope(run, areas, result);
+      result = await this.#complete(run, result);
+    }
     const { reason, verification, candidateHash } = result;
     emit('turn.end', { reason, durationMs: performance.now() - start, verification, candidateHash });
     if (result.reason === 'done' || result.reason === 'max-turns') {
@@ -458,7 +460,8 @@ export class AgentSession {
     emit('scope.warning', { message });
     if (result.reason !== 'done' || ctx.signal.aborted) return result;
     try {
-      return await this.#run(run, message);
+      const correction = await this.#run(run, message);
+      return correction.reason === 'done' ? { ...result, text: correction.text } : result;
     } catch {
       if (ctx.signal.aborted) return { reason: 'cancelled', text: result.text };
       emit('scope.warning', { message: 'Lean change correction did not complete.' });
@@ -471,7 +474,8 @@ export class AgentSession {
     if (!evidence) return result;
     let state = await evidence.status();
     if (!state) return result;
-    const correct = state.status !== 'verified' && !ctx.signal.aborted && (result.reason === 'done' || result.reason === 'max-turns');
+    const correct = !!state.candidateHash && state.status !== 'verified' && !ctx.signal.aborted
+      && (result.reason === 'done' || result.reason === 'max-turns');
     const initial = correct ? { ...state, status: 'unverified' as const } : state;
     emit('verify.status', initial);
     if (correct) {
@@ -522,6 +526,7 @@ export class AgentSession {
       const child = new AgentSession({
         ...options, ...agentModel(options, selected.model),
         sessionId, bus, registry, mode, agents: undefined, onTitle: undefined, store: undefined,
+        evidenceDataDir: options.evidenceDataDir ?? options.store?.dataDir,
         compaction: { auto: false }, systemPrompt: selected.prompt ?? this.#options.systemPrompt,
         approve: options.approve && (request => options.approve!({
           ...request, callId: `${sessionId}:${request.callId}`, title: `${id}: ${request.title}`,
@@ -529,12 +534,14 @@ export class AgentSession {
       });
       child.#subagent = subagent;
       child.#scope = parent.scope;
-      child.#parentEvidence = parent.evidence;
       child.#grants = grants;
       child.#sensitiveValues = this.#sensitiveValues;
       bus.on(event => {
         if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
-        if (event.type === 'file.changed') parent.emit('file.changed', event, event.subagent);
+        if (event.type === 'file.changed') {
+          parent.evidence?.observeChanges([event]);
+          parent.emit('file.changed', event, event.subagent);
+        }
         if (event.type === 'scope.warning') parent.emit('scope.warning', event, event.subagent);
         if (event.type === 'verify.record') parent.emit('verify.record', event, event.subagent);
       });

@@ -18,6 +18,7 @@ import { allTools, ToolRegistry } from './agent/tools/registry.ts';
 import { loadConfig } from './config/load.ts';
 import { configDir, dataDir } from './config/paths.ts';
 import { diagnostic, environmentSecrets, scrub } from './ledger.ts';
+import { advisoryFor, LearningStore, recordFailures } from './learning/store.ts';
 import { safePath } from './safe-path.ts';
 import { historyFromEvents, matchesProject, SessionStore } from './session/store.ts';
 
@@ -73,7 +74,8 @@ async function readPrompt(arg: string | undefined, stdin: NonNullable<ExecIO['st
   return `${arg}\n\n${fence}\n${input}${input.endsWith('\n') ? '' : '\n'}${fence}`;
 }
 
-async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected?: ModelProvider, previousModel?: string) {
+async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected?: ModelProvider,
+  previousModel?: string, learningStore?: LearningStore) {
   const { config, errors, trusted, ceiling } = loadConfig({ cwd, env, flags: args, trustProject: args['trust-project'] });
   const [error] = errors;
   if (error) throw new RangeError(`${error.path}: ${error.message}`);
@@ -95,11 +97,13 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   const [instructions, environment] = await Promise.all([
     discoverInstructions({ cwd, config, configDir: configDir(env) }), environmentBlock({ cwd }),
   ]);
+  const learningEnabled = !!learningStore && config.learning?.enabled !== false;
+  const advisory = learningStore && advisoryFor(learningStore, cwd, learningEnabled, environmentSecrets(env).concat(environmentSecrets()));
   const systemPrompt = buildSystemPrompt({ agent: agent.id, mode, tools: registry.list().map(t => t.name),
-    environment, instructions: instructions.text, custom: agent.description });
+    environment, instructions: instructions.text, custom: agent.description, learning: advisory });
   // Headless runs never allow a project config to exempt a protected target.
   const configRules = [...BUILTIN_RULES(mode).filter(rule => rule.action === 'deny'), ...config.permissions ?? []];
-  return { agent: agent.id, options: { cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
+  return { agent: agent.id, learningEnabled, options: { learningEnabled, cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
     lean: config.lean, ceiling, inspectionOnly: !trusted, pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
     headless: true, interactive: !!args.yes, approve: async (request: { reason: string }) => request.reason.startsWith('config rule') ? 'deny' as const : 'allow-once' as const } };
 }
@@ -173,8 +177,9 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
   const { stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, env = process.env } = io;
   const prompt = await readPrompt(args.prompt, stdin, signal);
   const store = args['no-session'] ? undefined : io.store ?? new SessionStore(resolve(cwd, dataDir(env)));
+  const learningStore = store && new LearningStore(store.dataDir, cwd);
   const previous = await resume(store, args, cwd);
-  const { agent, options } = await prepare(args, cwd, env, io.model, previous?.model);
+  const { agent, options, learningEnabled } = await prepare(args, cwd, env, io.model, previous?.model, learningStore);
   const { id, history, first } = previous ?? await openSession(store, { cwd, agent, mode: options.mode, model: options.modelRef });
   const bus = new EventBus();
   const show = args.json ? (event: AgentEvent) => stdout.write(encodeEvent(event)) : progress(stderr);
@@ -193,6 +198,8 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
     if (first) show(first);
     const result = await session.turn(prompt, { signal, files: args.files });
     await flush();
+    await recordFailures(learningStore, session.takeLearningFailures(), learningEnabled,
+      environmentSecrets(env).concat(environmentSecrets()));
     if (!args.json) stderr.write(usage(session, start));
     if (result.reason === 'done' || result.reason === 'max-turns') {
       const text = scrub(result.text, environmentSecrets(env).concat(environmentSecrets()));

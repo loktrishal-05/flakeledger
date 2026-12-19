@@ -40,6 +40,8 @@ The planned `flakeledger watch <run-dir>` live desk has no CLI entry point yet. 
 
 See the [terminal UI guide](docs/tui.md) for model setup, slash commands and key bindings, and the [shell completion guide](docs/completion.md) for loading completion scripts.
 
+For HTTP 429 responses before streaming starts, the agent uses the provider’s retry delay or exponential backoff. It adds 0–500 ms of random jitter to spread out retries. Each wait is capped at 60 seconds, with a total wait budget of 180 seconds per request. A provider delay above either limit fails immediately.
+
 ### Modes and agents
 
 - **Plan** (`--mode plan`) allows exploration and planning while restricting edits and command execution.

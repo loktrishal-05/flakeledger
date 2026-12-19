@@ -203,7 +203,7 @@ export async function startTui(options: Options) {
     baseModel ??= modelOptions(ref);
     return new AgentSession({
       agents, resolveModel: modelOptions,
-      compaction: config.compaction,
+      compaction: config.compaction, lean: config.lean,
       onMasked() {
         const text = 'Secret masked before model transmission.';
         if (view instanceof PlainView) view.print(text + '\n');

@@ -164,6 +164,7 @@ export class PlainView extends SessionView {
         if (e.ok && (label.startsWith('edit ') || label.startsWith('write ') || label.startsWith('apply_patch'))) this.print(e.output + '\n');
         break;
       }
+      case 'scope.warning':
       case 'error': this.print('\n' + e.message + '\n'); break;
       case 'turn.end':
         if (e.reason !== 'done') this.print('\n' + e.reason + '\n');

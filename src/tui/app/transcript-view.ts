@@ -154,6 +154,7 @@ export class TranscriptView {
       case 'reasoning': return [[{ text: `Thinking… ${item.text.split('\n', 1)[0]}`, style: dim }]];
       case 'tool': return toolLines(item, width, ctx, this.#expanded.has(i));
       case 'file': return [changeLine(ctx, item.change.path, item.change)];
+      case 'warning': return wrap(item.text, width).map(text => [{ text, style: palette.style('unstable') }]);
       case 'error': return wrap(item.text, width).map(text => [{ text, style: palette.style('failure') }]);
       case 'summary': return [[{ text: `${item.reason} · ${duration(item.durationMs)} · ${item.tokens} tokens · ${money(item.cost)}`, style: dim }]];
       case 'verify': {

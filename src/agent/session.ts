@@ -1,3 +1,4 @@
+import { captureScope, ScopeGuard } from './guards.ts';
 import { classifyCommand } from '../security/command.ts';
 import { withToolCorrections } from './tool-corrections.ts';
 import { isTirion } from './providers/tirion.ts';
@@ -34,6 +35,7 @@ export type SessionOptions = {
   ask?: ToolContext['ask']; webfetch?: ToolContext['webfetch'];
   headless?: boolean;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
+  lean?: FlakeConfig['lean'];
   compaction?: { auto?: boolean; threshold?: number };
   onMasked?: () => void;
   onTitle?: (title: string) => void;
@@ -51,19 +53,33 @@ type TurnOptions = {
   files?: string[]; signal?: AbortSignal;
 };
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>, subagent?: SubagentTag) => void;
-type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore };
+type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore; scope?: ScopeGuard };
 
-function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, { options, ctx, emit }: Run) {
+async function scopeSnapshot(ctx: ToolContext, emit: Emit) {
+  try {
+    return await captureScope(ctx);
+  } catch {
+    if (!ctx.signal.aborted) emit('scope.warning', { message: 'Lean change warning: shell scope capture unavailable.' });
+  }
+}
+
+function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyHint }: Tool, { options, ctx, emit, scope }: Run) {
   return tool({
     name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
     mutating: kind === 'edit' || kind === 'execute' || kind === 'mcp',
     // Omega adds a transport callId, not part of the tool's validated arguments.
     async execute({ callId, ...input }: JsonObject, context) {
+      const before = scope && (kind === 'execute' || kind === 'mcp' && !readOnlyHint)
+        ? await scopeSnapshot(ctx, emit) : undefined;
       const result = await options.registry.run(name, input, {
         ...ctx, signal: context.signal ?? ctx.signal,
         progress: (text, subagent) => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }, subagent),
       });
       for (const change of result.changes ?? []) emit('file.changed', change);
+      if (before && scope && !ctx.signal.aborted) {
+        const after = await scopeSnapshot(ctx, emit);
+        if (after) for (const change of scope.recordSnapshots(before, after)) emit('file.changed', change);
+      }
       const output = scrub(result.output, environmentSecrets(options.env).concat(environmentSecrets()));
       if (!result.ok) throw new Error(output);
       const items = name === 'todo' && todoStore.get(ctx.sessionId);
@@ -282,6 +298,7 @@ export class AgentSession {
   #grants = new GrantStore();
   #turn = 0;
   #subagent?: SubagentTag;
+  #scope?: ScopeGuard;
   #activeTasks = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   #mcp?: McpManager;
@@ -359,13 +376,15 @@ export class AgentSession {
         return events.slice(-n).map(event => `#${event.seq} turn ${event.turn} ${event.type}`);
       },
     };
+    const scope = this.#subagent ? this.#scope : new ScopeGuard();
     const ctx: ToolContext = {
       sessionId, cwd, signal, readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
+      recordEdit: scope && ((path, before, after) => scope.record(path, before, after)),
       ask: options.ask, webfetch: options.webfetch,
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
         mode: options.mode, configRules: options.configRules }).action === 'allow',
     };
-    const run = { options, ctx, emit, grants: this.#grants };
+    const run = { options, ctx, emit, grants: this.#grants, scope };
     if (options.interactive && !options.headless) {
       ctx.review = async (target, content) => (await confirmTool(run, {
         callId: 'dependency-review', tool: 'write', target, input: { path: target, content },
@@ -375,6 +394,7 @@ export class AgentSession {
     }
     emit('turn.start', { prompt, files: [...files] });
     let result: TurnResult;
+    let areas: string[] = [];
     try {
       signal.throwIfAborted();
       if (options.agents) this.#selectAgent(run, !!override?.model);
@@ -383,12 +403,15 @@ export class AgentSession {
         result = await verifyCommand(run, prompt.trim().slice(command[0].length));
         this.#history.push({ role: 'user', content: redact(prompt, { providersOnly: true }) }, { role: 'assistant', content: result.text });
       } else {
-        result = await this.#run(run, await attach(run, files, prompt));
+        const input = await attach(run, files, prompt);
+        areas = files.map(file => relativeLabel(cwd, resolveInside(cwd, file)));
+        result = await this.#run(run, input);
       }
     } catch (error) {
       if (!signal.aborted) emit('error', { message: scrub(error instanceof Error ? error.message : String(error)) });
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
     }
+    if (!this.#subagent) result = await this.#reviewScope(run, areas, result);
     emit('turn.end', { reason: result.reason, durationMs: performance.now() - start });
     if (result.reason === 'done' || result.reason === 'max-turns') {
       if (options.compaction?.auto !== false && this.#overLimit(this.#contextTokens ?? estimate(this.#history))) {
@@ -401,6 +424,27 @@ export class AgentSession {
       if (turn === 1 && options.onTitle && !isTirion(options.model)) void generateTitle(options.model, redact(prompt, { providersOnly: true })).then(options.onTitle);
     }
     return result;
+  }
+
+  async #reviewScope(run: Run, areas: string[], result: TurnResult): Promise<TurnResult> {
+    const { scope, emit, ctx, options } = run;
+    let warning: string | undefined;
+    try {
+      warning = scope?.assess(options.lean, areas);
+    } catch {
+      emit('scope.warning', { message: 'Lean change warning: scope assessment unavailable.' });
+    }
+    if (!warning) return result;
+    const message = scrub(warning);
+    emit('scope.warning', { message });
+    if (result.reason !== 'done' || ctx.signal.aborted) return result;
+    try {
+      return await this.#run(run, message);
+    } catch {
+      if (ctx.signal.aborted) return { reason: 'cancelled', text: result.text };
+      emit('scope.warning', { message: 'Lean change correction did not complete.' });
+      return result;
+    }
   }
 
   #selectAgent(run: Run, explicitModel: boolean) {
@@ -440,11 +484,13 @@ export class AgentSession {
         })),
       });
       child.#subagent = subagent;
+      child.#scope = parent.scope;
       child.#grants = grants;
       child.#sensitiveValues = this.#sensitiveValues;
       bus.on(event => {
         if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
         if (event.type === 'file.changed') parent.emit('file.changed', event, event.subagent);
+        if (event.type === 'scope.warning') parent.emit('scope.warning', event, event.subagent);
       });
       const result = await child.turn(prompt, { agent: id, signal });
       signal.throwIfAborted();

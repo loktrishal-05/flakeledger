@@ -100,7 +100,7 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   // Headless runs never allow a project config to exempt a protected target.
   const configRules = [...BUILTIN_RULES(mode).filter(rule => rule.action === 'deny'), ...config.permissions ?? []];
   return { agent: agent.id, options: { cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
-    ceiling, inspectionOnly: !trusted, pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
+    lean: config.lean, ceiling, inspectionOnly: !trusted, pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
     headless: true, interactive: !!args.yes, approve: async (request: { reason: string }) => request.reason.startsWith('config rule') ? 'deny' as const : 'allow-once' as const } };
 }
 
@@ -108,6 +108,7 @@ function progress(stderr: Writer) {
   const calls = new Map<string, string>();
   const log = (line: string) => stderr.write(`${diagnostic(line)}\n`);
   return (event: AgentEvent) => {
+    if (event.type === 'scope.warning') log(event.message);
     if (event.type === 'error') log(`✗ ${event.message}`);
     if (event.type === 'tool.call') {
       const { tool, title = tool } = event;

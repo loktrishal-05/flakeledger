@@ -39,6 +39,7 @@ type Payloads = {
   'verify.progress': VerifyPayload;
   'verify.end': VerifyPayload;
   'turn.end': { reason: 'done' | 'cancelled' | 'error' | 'max-turns' | 'approval-denied'; durationMs: number };
+  'scope.warning': { message: string };
   error: { message: string; code?: string; retryable?: boolean };
   'session.end': { reason: string };
 };
@@ -100,6 +101,7 @@ const validators: Record<EventType, (event: Fields) => boolean> = {
   'verify.end': isVerify,
   'turn.end': event => oneOf(event.reason, 'done', 'cancelled', 'error', 'max-turns', 'approval-denied')
     && Number.isFinite(event.durationMs),
+  'scope.warning': event => isString(event.message),
   error: event => isString(event.message) && optional(event.code, isString) && optional(event.retryable, isBoolean),
   'session.end': event => isString(event.reason),
 };

@@ -51,6 +51,105 @@ function call(name: string, args: Record<string, string>, id = 'first') {
 const edit = call('edit', { path, oldString: 'before', newString: 'after' });
 const read = call('read', { path });
 
+const checkFile = 'candidate.test.cjs';
+const checkCommand = `node --test ${checkFile}`;
+const check = call('bash', { command: checkCommand }, 'check');
+const laterEdit = call('edit', { path, oldString: 'after', newString: 'later' }, 'later');
+const claim = 'Done. All tests passed with exit code 0.';
+const pending = 'No further checks performed.';
+
+function checkFixture(file: string, expected: string, changeWhileChecking = false) {
+  const source = [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "const fs = require('node:fs');",
+    `test('candidate contents', () => {`,
+    `  assert.equal(fs.readFileSync('${path}', 'utf8').trim(), ${JSON.stringify(expected)});`,
+    ...(changeWhileChecking ? [`  fs.writeFileSync('${path}', 'changed during check');`] : []),
+    '});', '',
+  ].join('\n');
+  writeFileSync(join(dirname(file), checkFile), source);
+}
+
+type EvidenceCase = {
+  name: string; turns: ScriptedTurn[]; status: 'verified' | 'unverified' | 'stale' | 'failed';
+  recorded?: number; expected?: string; correction?: boolean; stale?: boolean; mutates?: boolean; denyCheck?: boolean;
+};
+
+const evidenceCases: EvidenceCase[] = [
+  { name: 'passing check', turns: [edit, check, 'Done'], status: 'verified', recorded: 0 },
+  { name: 'no check', turns: [edit, 'Done', pending], status: 'unverified', correction: true },
+  { name: 'claim only', turns: [edit, claim, pending], status: 'unverified', correction: true },
+  { name: 'successful non-check', turns: [edit, call('bash', { command: 'echo tests passed' }, 'echo'), claim, pending],
+    status: 'unverified', correction: true },
+  { name: 'denied check', turns: [edit, check, claim, pending], status: 'unverified', correction: true, denyCheck: true },
+  { name: 'failing check', turns: [edit, check, claim, pending], status: 'failed', recorded: 1,
+    expected: 'wrong', correction: true },
+  { name: 'stale check', turns: [edit, check, laterEdit, claim, pending], status: 'stale', recorded: 0,
+    correction: true, stale: true },
+  { name: 'corrected completion', turns: [edit, 'Done', check, 'Checked'], status: 'verified', recorded: 0, correction: true },
+  { name: 'correction unavailable', turns: [edit, 'Done', new Error('offline')], status: 'unverified', correction: true },
+  { name: 'shell edit', turns: [call('bash', { command: 'echo after > note.txt' }, 'shell-edit'), check, 'Done'],
+    status: 'verified', recorded: 0 },
+  { name: 'check edits candidate', turns: [edit, check, 'Done', pending], status: 'stale', recorded: 0,
+    correction: true, stale: true, mutates: true },
+];
+
+for (const scenario of evidenceCases) {
+  test('completion evidence: ' + scenario.name, async t => {
+    const { session, events, model, file } = setup(t, scenario.turns, {
+      approve: async request => scenario.denyCheck && request.tool === 'bash' ? 'deny' : 'allow-once',
+    });
+    checkFixture(file, scenario.expected ?? 'after', scenario.mutates);
+    const result = await session.turn('Change the note', { files });
+    assert.equal(result.reason, 'done');
+    assert.equal(result.verification, scenario.status);
+    assert.match(result.text, new RegExp(`Verification: ${scenario.status}\\.$`));
+
+    const statuses = events.filter(e => e.type === 'verify.status');
+    const summary = events.find(e => e.type === 'turn.end');
+    const records = events.filter(e => e.type === 'verify.record');
+    assert.equal(statuses.at(-1)?.status, scenario.status);
+    assert.equal(summary?.verification, scenario.status);
+    assert.equal(summary?.candidateHash, statuses.at(-1)?.candidateHash);
+    assert.match(summary?.candidateHash ?? '', /^[0-9a-f]{64}$/);
+    assert.equal(events.filter(e => e.type === 'turn.start').length, 1);
+    assert.equal(events.filter(e => e.type === 'turn.end').length, 1);
+    const corrections = model.requests.filter(request => String(request.messages.at(-1)?.content)
+      .includes('Verification for the current candidate'));
+    assert.equal(corrections.length, Number(!!scenario.correction));
+
+    if (scenario.recorded === undefined) assert.equal(records.length, 0);
+    else {
+      assert.equal(records.length, 1);
+      assert.equal(records[0]?.command, checkCommand);
+      assert.equal(records[0]?.exitCode, scenario.recorded);
+      if (scenario.stale) assert.notEqual(records[0]?.candidateHash, summary?.candidateHash);
+      else assert.equal(records[0]?.candidateHash, summary?.candidateHash);
+    }
+  });
+}
+
+test('failed verification stays in the ledger after a correction succeeds', async t => {
+  const { session, events, file } = setup(t, [edit, check, claim, laterEdit,
+    call('bash', { command: checkCommand }, 'recheck'), 'Checked'], { approve: async () => 'allow-once' });
+  checkFixture(file, 'later');
+  const result = await session.turn('Change note', { files });
+  assert.equal(result.verification, 'verified');
+  const root = mkdtempSync(join(tmpdir(), 'evidence-ledger-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new SessionStore(root);
+  const { id, append } = await store.create({ cwd: dirname(file), model: 'mock/test', agent: 'build', mode: 'build' });
+  for (const event of events) await append({ ...event, sessionId: id });
+  const saved = await store.load(id);
+  assert.ok(saved.integrity.ok);
+  const records = saved.events.filter(e => e.type === 'verify.record');
+  assert.deepEqual(records.map(e => e.exitCode), [1, 0]);
+  assert.notEqual(records[0]?.candidateHash, records[1]?.candidateHash);
+  assert.equal(records[1]?.candidateHash, result.candidateHash);
+  assert.equal(saved.events.find(e => e.type === 'turn.end')?.verification, 'verified');
+});
+
 test('question sends an interactive answer back to the model without approval', async t => {
   const prompt = 'Which platform?';
   const { session, feedback, approvals } = setup(t, [call('question', { question: prompt }), 'done'], {
@@ -99,7 +198,7 @@ test('read delivers full output to Omega, clips only the event and prices aggreg
 for (const scenario of ['allow-once', 'deny', 'plan', 'headless', 'missing'] as const) {
   test(`edit with attachment: ${scenario}`, async t => {
     const allowed = scenario === 'allow-once';
-    const { session, events, file, model, approvals, feedback } = setup(t, [edit, 'finished'], {
+    const { session, events, file, model, approvals, feedback } = setup(t, [edit, 'finished', 'Checks pending'], {
       mode: scenario === 'plan' ? 'plan' : 'build', interactive: scenario !== 'headless',
       approve: scenario === 'missing' ? undefined : async () => scenario === 'deny' ? 'deny' : 'allow-once',
     });

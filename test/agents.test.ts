@@ -132,7 +132,7 @@ test('plan delegates using the tighter registry, and a child cannot delegate aga
 });
 
 test('delegation inherits approvals and config denies', async t => {
-  const parent = scriptedModel({ turns: [delegate(), 'parent done'] });
+  const parent = scriptedModel({ turns: [delegate(), 'parent done', 'Checks pending'] });
   const child = scriptedModel({ turns: [read, write, 'result'] });
   const seen: string[] = [];
   const { session, cwd, events } = await setup(t, parent, child, {
@@ -144,6 +144,27 @@ test('delegation inherits approvals and config denies', async t => {
   assert.match(JSON.stringify(child.requests[1]?.messages), /config rule sets deny/);
   assert.equal(readFileSync(join(cwd, 'new.txt'), 'utf8'), 'written');
   assert.equal(events.find(e => e.type === 'file.changed')?.subagent?.agent, 'worker');
+});
+
+test('delegated checks bind to the parent candidate and record their provenance', async t => {
+  const command = 'node --test created.test.cjs';
+  const parent = scriptedModel({ turns: [delegate(), 'parent done'] });
+  const child = scriptedModel({ turns: [write, call('bash', { command }), 'child done'] });
+  const { session, cwd, events } = await setup(t, parent, child, { mode: 'auto' });
+  writeFileSync(join(cwd, 'created.test.cjs'), [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "test('created file', () => assert.equal(require('node:fs').readFileSync('new.txt', 'utf8'), 'written'));",
+  ].join('\n'));
+  const result = await session.turn('Create and check a file');
+  assert.equal(result.verification, 'verified');
+  assert.equal(parent.requests.length, 2);
+  assert.equal(child.requests.length, 3);
+  const record = events.find(e => e.type === 'verify.record');
+  assert.equal(record?.subagent?.agent, 'worker');
+  assert.equal(record?.candidateHash, result.candidateHash);
+  assert.equal(record?.command, command);
+  assert.equal(record?.exitCode, 0);
 });
 
 test('caps final text in UTF-8 and rejects primary-only targets', async t => {
@@ -246,7 +267,7 @@ test('the TUI launches a flagged custom agent and renders tagged delegation prog
 
 test('task cannot inherit a parent read or refresh its stale hash', async t => {
   const overwrite = call('write', { path: 'note.txt', content: 'child change' });
-  const parent = scriptedModel({ turns: [read, delegate(), overwrite, 'done'] });
+  const parent = scriptedModel({ turns: [read, delegate(), overwrite, 'done', 'Checks pending'] });
   const child = scriptedModel({ turns: [overwrite, read, overwrite, 'done'] });
   const { session, events } = await setup(t, parent, child, { mode: 'auto' });
   await session.turn('start');

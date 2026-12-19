@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../../security/env.ts';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { listAgents } from '../../agent/prompt/agents.ts';
@@ -43,7 +44,7 @@ function projectFiles(cwd: string) {
     expires = Date.now() + 30_000;
     try {
       files = execFileSync(resolveExecutable('git'), ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-        cwd, encoding: 'utf8', timeout: 2000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+        cwd, env: safeChildEnv(), encoding: 'utf8', timeout: 2000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
       }).split('\0', 5000).filter(Boolean);
     } catch { files = []; }
     return files;

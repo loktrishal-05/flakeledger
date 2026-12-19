@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../../security/env.ts';
 import { isSensitivePath } from '../sensitive.ts';
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -28,7 +29,7 @@ export function homeLabel(path: string) {
 async function gitFields(cwd: string) {
   const run = async (...args: string[]) => {
     const { stdout } = await exec(resolveExecutable('git'), args, {
-      cwd, timeout: 2_000, windowsHide: true, env: { ...process.env, LC_ALL: 'C' },
+      cwd, timeout: 2_000, windowsHide: true, env: safeChildEnv(process.env, { LC_ALL: 'C' }),
     });
     return stdout;
   };

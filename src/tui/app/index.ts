@@ -1,3 +1,4 @@
+import { safeChildEnv } from '../../security/env.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -41,7 +42,7 @@ type Options = {
 function branch(cwd: string) {
   try {
     return execFileSync(resolveExecutable('git'), ['branch', '--show-current'], {
-      cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
+      cwd, env: safeChildEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
     }).trim();
   } catch { return ''; }
 }

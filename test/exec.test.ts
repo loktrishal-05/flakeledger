@@ -42,8 +42,9 @@ test('untrusted exec with --yes remains inspection-only', async t => {
   assert.equal(code, 0, err);
   assert.match(err, /not permitted/);
   assert.equal(existsSync(path(note)), false);
-  const trusted = await run([...args, '--trust-project'], '', [write, 'done'], {}, false);
+  const trusted = await run([...args, '--trust-project'], '', [write, 'done', 'Checks still needed.'], {}, false);
   assert.equal(trusted.code, 0, trusted.err);
+  assert.match(trusted.out, /Verification: unverified/);
   assert.equal(readFileSync(path(note), 'utf8'), 'new');
 });
 
@@ -131,7 +132,7 @@ for (const [flags, pathName, allowed] of [
   test(`write ${pathName} with ${flags.join(' ') || 'default permissions'}`, async t => {
     const { run, path } = setup(t);
     const write = call('write', { path: pathName, content: 'new' });
-    const { code, err } = await run([question, ...flags], '', [write, 'finished']);
+    const { code, err } = await run([question, ...flags], '', [write, 'finished', 'Checks still needed.']);
     assert.equal(code, 0, err);
     assert.equal(existsSync(path(pathName)), allowed);
     if (pathName === '.env') assertProtectedFile(err, 'write');
@@ -151,6 +152,26 @@ test('JSON tool results redact secrets and human progress stays on stderr', asyn
   assert.equal(out, 'ok\n');
   assert.match(err, /● read note.txt/);
   assert.match(err, /tokens 5,611 in · 288 out · \$0.0000 · \d+\.\ds/);
+});
+
+test('JSON completion status is bound to the session ledger', async t => {
+  const { run, store, path } = setup(t);
+  const write = call('write', { path: note, content: 'new' });
+  const { out, err, code } = await run([question, '--json', '--yes', '--output-last-message', 'last.txt'], '',
+    [write, 'done', 'Checks still needed.']);
+  assert.equal(code, 0, err);
+  const { events, errors } = decodeEvents(out);
+  assert.deepEqual(errors, []);
+  const status = events.find(e => e.type === 'verify.status');
+  const end = events.find(e => e.type === 'turn.end');
+  assert.equal(status?.status, 'unverified');
+  assert.match(status!.candidateHash!, /^[a-f0-9]{64}$/);
+  assert.equal(end?.verification, 'unverified');
+  assert.equal(end?.candidateHash, status?.candidateHash);
+  const { integrity, events: saved } = await store.load(events[0]!.sessionId);
+  assert.ok(integrity.ok);
+  assert.equal(saved.find(e => e.type === 'verify.status')?.candidateHash, status?.candidateHash);
+  assert.match(readFileSync(path('last.txt'), 'utf8'), /Verification: unverified\.$/);
 });
 
 test('continue and explicit session restore history and advance the turn number', async t => {

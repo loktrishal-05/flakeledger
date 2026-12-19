@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { AgentSession } from '../src/agent/session.ts';
 import { EventBus } from '../src/agent/event-bus.ts';
+import { makeEvent } from '../src/agent/events.ts';
 import { allTools, ToolRegistry } from '../src/agent/tools/registry.ts';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
@@ -57,7 +58,7 @@ for (const [key, expected] of [['y', 'allow-once'], ['n', 'deny'], ['a', 'allow-
     const choices: string[] = [];
     const model = scriptedModel({ stream: true, turns: [
       { toolCalls: [{ id: 'edit', name: 'edit', arguments: { path: 'note.txt', oldString: 'before', newString: 'after' } }] },
-      'finished',
+      'finished', 'Checks still needed.',
     ] });
     const session = new AgentSession({ cwd, sessionId: 'plain', registry, model, modelRef: 'mock/test', bus,
       mode: 'build', configRules: [], interactive: true, systemPrompt: 'Help with code.',
@@ -75,6 +76,7 @@ for (const [key, expected] of [['y', 'allow-once'], ['n', 'deny'], ['a', 'allow-
     assert.equal(readFileSync(join(cwd, 'note.txt'), 'utf8'), key === 'n' ? 'before' : 'after');
     assert.match(io.text(), /\[tool\] edit note.txt/);
     if (key !== 'n') assert.match(io.text(), /-before[^]*\+after/);
+    if (key !== 'n') assert.match(io.text(), /Verification: unverified/);
   });
 }
 test('plain interrupt cancels approval and second interrupt exits', async t => {
@@ -102,7 +104,7 @@ test('plain undo and redo restore a scripted write turn', async t => {
   const script = join(root, 'script.json');
   writeFileSync(script, JSON.stringify([
     { toolCalls: [{ id: 'write', name: 'write', arguments: { path: 'note.txt', content: 'hello\n' } }] },
-    'finished',
+    'finished', 'Checks still needed.',
   ]));
   const io = streams();
   const done = startTui({ cwd, store: new SessionStore(join(root, 'data')), flags: { plain: true }, streams: io,
@@ -113,4 +115,19 @@ test('plain undo and redo restore a scripted write turn', async t => {
   assert.match(io.text(), /undo turn 1/);
   assert.match(io.text(), /redo turn 1/);
   assert.equal(readFileSync(file, 'utf8'), 'hello\n');
+});
+
+test('plain verification events and final summaries display every status', () => {
+  const io = streams();
+  const view = new PlainView({ runTurn() {} }, io);
+  const base = { sessionId: 'plain', turn: 1, at: '2026-12-18T00:00:00Z' };
+  const candidateHash = 'a'.repeat(64);
+  for (const status of ['unverified', 'stale', 'failed', 'verified'] as const) {
+    view.apply(makeEvent('verify.status', base, { status, candidateHash }));
+    const end = makeEvent('turn.end', base, { reason: 'done', durationMs: 1, verification: status, candidateHash });
+    view.apply(end);
+    assert.equal(io.text().split(`Verification: ${status}`).length, 2);
+    view.apply(end);
+    assert.equal(io.text().split(`Verification: ${status}`).length, 3);
+  }
 });

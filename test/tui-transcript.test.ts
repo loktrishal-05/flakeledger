@@ -69,6 +69,19 @@ test('tool lifecycle, running progress, keyboard expansion and click collapse', 
   assert.doesNotMatch(screen('\x1b[<0;1;1M'), /line-/);
 });
 
+test('verification status is visible during correction and in the final summary', () => {
+  const { view, screen } = fixture();
+  view.apply(makeEvent('turn.start', base, { prompt: 'Update project' }));
+  const candidateHash = 'a'.repeat(64);
+  for (const status of ['unverified', 'stale', 'failed', 'verified'] as const) {
+    view.apply(makeEvent('verify.status', base, { status, candidateHash }));
+    assert.ok(screen().includes(`Verification: ${status}`));
+    view.apply(makeEvent('turn.end', base, { reason: 'done', durationMs: 100, verification: status, candidateHash }));
+    assert.ok(screen().includes(`done · verification: ${status}`));
+    assert.doesNotMatch(screen(), new RegExp(`Verification: ${status}`));
+  }
+});
+
 test('edit and patch cards use coloured diff lines, interrupted calls stop spinning', () => {
   const { view, screen, app } = fixture();
   for (const tool of ['edit', 'apply_patch']) {

@@ -31,7 +31,8 @@ function inline(s: string, p: Palette, style = p.style("textPrimary"), depth = 0
     const url = "[<".includes(s[i]!) && linkAt(s, i);
     if (url) {
       flush(i);
-      out.push(...inline(url.label, p, merge(style, { underline: true, link: url.link }), depth + 1));
+      if (s[i - 1] === "!") out.push({ text: s.slice(i, url.end), style });
+      else out.push(...inline(url.label, p, merge(style, { underline: true, link: url.link }), depth + 1));
       start = url.end;
       i = start - 1;
       continue;

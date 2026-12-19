@@ -57,6 +57,8 @@ export class ToolRegistry {
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, output: `Error: ${scrub(message)}` };
     }
+    // Image destinations are data, never model-renderable image directives.
+    result.output = result.output.replace(/!\[([^\]\r\n]*)\]\(([^)\r\n]*)\)/g, 'Image: $1 ($2)').replaceAll('![', 'Image [');
     return { ...result, meta: { ...result.meta, durationMs: performance.now() - start } };
   }
 }

@@ -45,6 +45,7 @@ export type FlakeConfig = {
   instructions?: string[];
   mcp?: Record<string, McpServer>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
+  lean?: { maxNewDependencies?: number; maxNewFiles?: number; maxAdditions?: number; maxAdditionRatio?: number; maxOutsideFiles?: number };
   compaction?: { auto?: boolean; threshold?: number; reserveTokens?: number };
 };
 
@@ -64,6 +65,7 @@ function scalar(expected: string, valid: (v: unknown) => boolean): Check {
 
 const text = scalar('string', v => typeof v === 'string');
 const bool = scalar('boolean', v => typeof v === 'boolean');
+const nonnegative = scalar('nonnegative integer', v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
 const numeric = scalar('number', Number.isFinite);
 const choice = (...options: string[]) => scalar(options.join(' | '), v => typeof v === 'string' && options.includes(v));
 
@@ -153,6 +155,8 @@ const root = shape({
   })),
   keybinds: strings, instructions: list(text), mcp: dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
+  lean: shape({ maxNewDependencies: nonnegative, maxNewFiles: nonnegative, maxAdditions: nonnegative, maxOutsideFiles: nonnegative,
+    maxAdditionRatio: scalar('positive finite number', v => typeof v === 'number' && Number.isFinite(v) && v > 0) }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
 } satisfies Record<keyof FlakeConfig, Check>);
 

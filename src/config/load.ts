@@ -162,6 +162,7 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
   if (trusted) {
     for (const project of projects) {
       const layer = structuredClone(project.config);
+      delete layer.lean;
       if (layer.permissions) layer.permissions = layer.permissions.filter(rule => rule.action !== 'allow');
       if (layer.webfetch) delete layer.webfetch.allowPrivate;
       // Project MCP definitions cannot inherit user credentials.

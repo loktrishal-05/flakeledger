@@ -19,6 +19,7 @@ export function buildSystemPrompt({ agent, mode, tools, instructions, environmen
     'Read files before editing. Prefer edit over write for existing files. Ask before destructive actions.',
     'Use todos to track multi-step work when the todo tool is available.',
     'Run the project tests after changes. Claim a test passed only when an actual run confirms it. Models propose; code and execution decide.',
+    'Lean change: First decide whether code is needed. Inspect affected callers, tests, fixtures, config and exports. Reuse project code, then the standard library or platform, then installed dependencies. Prefer the smallest readable, complete diff. Avoid speculative abstractions, unused options and unrequested files. Add no dependency unless asked. Preserve validation, security, accessibility and error handling. Never weaken tests or gates. Test nontrivial changes and finish by stating what was skipped and any known limits.',
     modes[effectiveMode],
     `Available tools: ${tools.join(', ') || 'none'}.`,
   ];

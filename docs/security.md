@@ -72,3 +72,12 @@ Tool results receive full filtering before model use. Prompts and attachments re
 The shared sanitizer handles nested data and keys, credential syntax, private keys, home paths, sensitive environment values and common encodings. It also checks assigned strings of at least 24 characters for high entropy, allowing labelled hashes and known evidence identifiers. Typed markers identify the detection kind. Existing ledger readers retain their original markers.
 
 Detection is heuristic. Arbitrary transformations, secrets split across independent events, Git history and unstaged source outside evidence directories are outside the scan guarantee. Review changes and retain independent secret scanning and human approval.
+
+
+## Workspace file mutations
+
+Write, edit, patch, restore, undo and redo check each destination against the real workspace root. They refuse linked path components and multiply linked files. Windows also checks the reparse attribute through Windows PowerShell and fails closed if that check cannot run. Read and grep can follow links within the workspace and check the opened file identity before reading.
+
+Replacement writes and syncs an exclusive sibling file, preserves ordinary permission bits and checks the destination again before rename. New files require filesystem support for exclusive hard-link publication. Deletes also recheck identity. Snapshot restore uses raw Git blobs so binary data and line endings survive.
+
+Atomicity applies per file. A later failure can leave earlier changes in place. Portable Node APIs cannot lock the directory hierarchy across the final check and rename or unlink. Keep untrusted concurrent writers isolated. Ownership, ACLs and extended attributes may change on replacement.

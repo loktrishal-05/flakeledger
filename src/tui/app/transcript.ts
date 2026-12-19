@@ -9,6 +9,7 @@ export type Message = { kind: 'assistant' | 'reasoning'; messageId: string; text
 export type Item = Message | ToolCard | { kind: 'user' | 'error' | 'warning'; text: string }
   | { kind: 'file'; change: EventPayload<'file.changed'> }
   | ({ kind: 'summary'; tokens: number; cost?: number } & EventPayload<'turn.end'>)
+  | ({ kind: 'verification' } & EventPayload<'verify.status'>)
   | ({ kind: 'verify' } & EventPayload<'verify.progress'>);
 
 export class Transcript {
@@ -109,6 +110,7 @@ export class Transcript {
       }
       case 'scope.warning': this.#items.push({ kind: 'warning', text: e.message }); break;
       case 'error': this.#items.push({ kind: 'error', text: e.message }); break;
+      case 'verify.status': this.#items.push({ kind: 'verification', status: e.status, candidateHash: e.candidateHash }); break;
       case 'usage':
         this.input += e.inputTokens;
         this.output += e.outputTokens;
@@ -122,6 +124,8 @@ export class Transcript {
         break;
       case 'turn.end':
         this.finish();
+        const previous = this.#items.at(-1);
+        if (previous?.kind === 'verification' && previous.status === e.verification) this.#items.pop();
         this.#items.push({ ...e, kind: 'summary', tokens: this.#tokens, cost: this.#cost });
         break;
       case 'session.end': this.finish(); break;

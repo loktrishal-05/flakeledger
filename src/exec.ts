@@ -110,6 +110,7 @@ function progress(stderr: Writer) {
   return (event: AgentEvent) => {
     if (event.type === 'scope.warning') log(event.message);
     if (event.type === 'error') log(`✗ ${event.message}`);
+    if (event.type === 'verify.status') log(`Verification: ${event.status}`);
     if (event.type === 'tool.call') {
       const { tool, title = tool } = event;
       const label = title.toLowerCase().startsWith(tool) ? tool + title.slice(tool.length) : `${tool} ${title}`;
@@ -184,7 +185,8 @@ async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal)
       ? [{ role: 'user', content: prompt }, { role: 'assistant', content: assistantText }]
       : [{ role: 'user', content: prompt }]),
   };
-  const session = new AgentSession({ ...options, sessionId: id, bus, onMasked: () => stderr.write('Secret masked before model transmission.\n') }, resumed);
+  const session = new AgentSession({ ...options, sessionId: id, bus, evidenceDataDir: store?.dataDir,
+    onMasked: () => stderr.write('Secret masked before model transmission.\n') }, resumed);
   const start = performance.now();
   let code = 1;
   try {

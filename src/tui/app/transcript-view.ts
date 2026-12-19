@@ -156,7 +156,13 @@ export class TranscriptView {
       case 'file': return [changeLine(ctx, item.change.path, item.change)];
       case 'warning': return wrap(item.text, width).map(text => [{ text, style: palette.style('unstable') }]);
       case 'error': return wrap(item.text, width).map(text => [{ text, style: palette.style('failure') }]);
-      case 'summary': return [[{ text: `${item.reason} · ${duration(item.durationMs)} · ${item.tokens} tokens · ${money(item.cost)}`, style: dim }]];
+      case 'verification': return [[{ text: `Verification: ${item.status}`,
+        style: palette.style(item.status === 'verified' ? 'pass' : item.status === 'failed' ? 'failure' : 'blocked') }]];
+      case 'summary': {
+        const text = [item.reason, item.verification && `verification: ${item.verification}`, duration(item.durationMs),
+          `${item.tokens} tokens`, money(item.cost)].filter(Boolean).join(' · ');
+        return wrap(text, width).map(text => [{ text, style: dim }]);
+      }
       case 'verify': {
         const ratio = (item.done ?? 0) / (item.total || 1);
         const n = Math.max(0, Math.min(10, Math.round(10 * ratio)));

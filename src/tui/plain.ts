@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
-import type { AgentEvent } from '../agent/events.ts';
+import type { AgentEvent, VerificationStatus } from '../agent/events.ts';
 import type { ApprovalRequest } from '../agent/session.ts';
 import type { Question } from '../agent/tools/types.ts';
 import { isRecord } from '../config/schema.ts';
@@ -26,6 +26,7 @@ export class PlainView extends SessionView {
   #reader?: ReturnType<typeof createInterface>;
   #calls = new Map<string, string>();
   #streaming = new Set<string>();
+  #lastVerification?: VerificationStatus;
   #questions = Promise.resolve();
 
   constructor(hooks: SessionOptions, streams: PlainStreams) {
@@ -149,6 +150,7 @@ export class PlainView extends SessionView {
       case 'message.end':
         if (!this.#streaming.has(e.messageId)) this.print(e.text);
         this.#streaming.clear();
+        this.#lastVerification = undefined;
         this.print('\n');
         break;
       case 'tool.call': {
@@ -166,8 +168,14 @@ export class PlainView extends SessionView {
       }
       case 'scope.warning':
       case 'error': this.print('\n' + e.message + '\n'); break;
+      case 'verify.status':
+        this.print(`\nVerification: ${e.status}\n`);
+        this.#lastVerification = e.status;
+        break;
       case 'turn.end':
         if (e.reason !== 'done') this.print('\n' + e.reason + '\n');
+        if (e.verification && this.#lastVerification !== e.verification) this.print(`Verification: ${e.verification}\n`);
+        this.#lastVerification = undefined;
         this.#calls.clear();
         this.#streaming.clear();
         break;

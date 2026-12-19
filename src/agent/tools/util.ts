@@ -79,50 +79,48 @@ export function isBinary(buffer: Buffer) {
 }
 
 const excluded = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.venv']);
-const fileLimit = 50_000;
+export const projectFileLimit = 50_000;
 
-async function walk(cwd: string, signal: AbortSignal) {
+async function walk(cwd: string, signal: AbortSignal, excludedDirectories: readonly string[]) {
   const files: string[] = [];
   const pending = [cwd];
-  while (pending.length && files.length < fileLimit) {
+  while (pending.length && files.length < projectFileLimit) {
     signal.throwIfAborted();
     const dir = pending.pop()!;
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (excluded.has(entry.name)) continue;
       const child = path.join(dir, entry.name);
-      if (entry.isDirectory()) pending.push(child);
+      if (entry.isDirectory() && !excludedDirectories.some(dir => path.relative(dir, child) === '')) pending.push(child);
       if (entry.isFile()) files.push(relativeLabel(cwd, child));
-      if (files.length >= fileLimit) break;
+      if (files.length >= projectFileLimit) break;
     }
   }
   return files;
 }
 
-async function projectFiles(cwd: string, signal: AbortSignal) {
-  let git: string;
-  try {
-    git = resolveExecutable('git');
-  } catch {
-    return walk(cwd, signal);
-  }
+async function projectFiles(cwd: string, signal: AbortSignal, excludedDirectories: readonly string[]) {
+  if (!hasGitAncestor(cwd)) return walk(cwd, signal, excludedDirectories);
+  const git = resolveExecutable('git');
   const run = promisify(execFile);
-  try {
-    const { stdout } = await run(git, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-      { cwd, signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: safeChildEnv(process.env, { LC_ALL: 'C' }) });
-    return stdout.split('\0').filter(Boolean);
-  } catch (error) {
-    signal.throwIfAborted();
-    // Never expose ignored files by silently walking after an index or permission error.
-    const stderr = (error as { stderr?: string }).stderr;
-    if (!stderr?.includes('not a git repository') && !stderr?.includes('must be run in a work tree')) throw error;
-    return walk(cwd, signal);
+  const { stdout } = await run(git, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+    { cwd, signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: safeChildEnv(process.env, { LC_ALL: 'C' }) });
+  return stdout.split('\0').filter(Boolean);
+}
+
+function hasGitAncestor(cwd: string) {
+  let dir = realpathSync(cwd);
+  while (true) {
+    if (lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) return true;
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
   }
 }
 
-export async function listProjectFiles(cwd: string, signal: AbortSignal) {
+export async function listProjectFiles(cwd: string, signal: AbortSignal, excludedDirectories: readonly string[] = []) {
   signal.throwIfAborted();
-  const files = await projectFiles(cwd, signal);
-  return [...new Set(files)].sort((a, b) => a.localeCompare(b)).slice(0, fileLimit);
+  const files = await projectFiles(cwd, signal, excludedDirectories);
+  return [...new Set(files)].sort((a, b) => a.localeCompare(b)).slice(0, projectFileLimit);
 }
 
 export async function scopedFiles(ctx: ToolContext, scope = '.') {

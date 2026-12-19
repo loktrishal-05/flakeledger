@@ -8,6 +8,7 @@ const beforeTurn = { ...base, turn: 0 };
 const delta = { messageId: 'message-1', text: 'Line one\nLine two' };
 const tool = { callId: 'call-1', tool: 'read' };
 const verify = { target: 'checks' };
+const candidateHash = 'ab'.repeat(32);
 
 const cases = [
   [makeEvent('session.start', beforeTurn, { cwd: '.', model: 'test', agent: 'builder', mode: 'build',
@@ -35,11 +36,21 @@ const cases = [
   [makeEvent('verify.start', base, verify), { target: 7 }],
   [makeEvent('verify.progress', base, { ...verify, done: 1, total: 2 }), { done: '1' }],
   [makeEvent('verify.end', base, { ...verify, verdict: 'pass', receiptId: 'receipt-1' }), { verdict: 'ok' }],
+  [makeEvent('verify.record', base, { at: base.at, command: 'npm test', exitCode: 0, candidateHash,
+    candidateUnchanged: true }), { candidateUnchanged: 1 }],
+  [makeEvent('verify.status', base, { status: 'verified', candidateHash }), { candidateHash: undefined }],
   [makeEvent('turn.end', base, { reason: 'done', durationMs: 100 }), { reason: 'finished' }],
   [makeEvent('scope.warning', base, { message: 'Review scope' }), { message: 1 }],
   [makeEvent('error', base, { message: 'Retry', code: 'TIMEOUT', retryable: true }), { message: undefined }],
   [makeEvent('session.end', base, { reason: 'Done' }), { reason: 1 }],
 ] as const;
+
+test('turn completion binds verification to the candidate', () => {
+  const event = makeEvent('turn.end', base, { reason: 'done', durationMs: 1, verification: 'verified', candidateHash });
+  assert.deepEqual(decodeEvents(encodeEvent(event)).events, [event]);
+  assert.equal(isAgentEvent({ ...event, candidateHash: undefined }), false);
+  assert.equal(isAgentEvent({ ...event, verification: 'unverified', candidateHash: undefined }), true);
+});
 
 test('EVENT_TYPES lists every supported event once', () => {
   assert.deepEqual(EVENT_TYPES, cases.map(([event]) => event.type));

@@ -2,6 +2,8 @@ import { redact } from '../security/redact.ts';
 import { environmentSecrets } from '../ledger.ts';
 
 export type SubagentTag = { id: string; agent: string };
+export type VerificationStatus = 'verified' | 'unverified' | 'stale' | 'failed';
+export type VerificationRecord = { command: string; exitCode: number; candidateHash: string; candidateUnchanged: boolean; at: string };
 type EventBase = { sessionId: string; at: string; turn: number; subagent?: SubagentTag };
 type VerifyPayload = {
   target: string; done?: number; total?: number; verdict?: 'pass' | 'fail' | 'error'; receiptId?: string;
@@ -38,7 +40,10 @@ type Payloads = {
   'verify.start': VerifyPayload;
   'verify.progress': VerifyPayload;
   'verify.end': VerifyPayload;
-  'turn.end': { reason: 'done' | 'cancelled' | 'error' | 'max-turns' | 'approval-denied'; durationMs: number };
+  'verify.record': VerificationRecord;
+  'verify.status': { status: VerificationStatus; candidateHash?: string };
+  'turn.end': { reason: 'done' | 'cancelled' | 'error' | 'max-turns' | 'approval-denied'; durationMs: number;
+    verification?: VerificationStatus; candidateHash?: string };
   'scope.warning': { message: string };
   error: { message: string; code?: string; retryable?: boolean };
   'session.end': { reason: string };
@@ -65,6 +70,10 @@ const isTool = (event: Fields) => isString(event.callId) && isString(event.tool)
 const isVerify = (event: Fields) => isString(event.target)
   && optional(event.done, Number.isFinite) && optional(event.total, Number.isFinite)
   && optional(event.verdict, value => oneOf(value, 'pass', 'fail', 'error')) && optional(event.receiptId, isString);
+const isCandidateHash = (value: unknown) => isString(value) && /^[a-f0-9]{64}$/.test(value);
+const isVerificationStatus = (value: unknown) => oneOf(value, 'verified', 'unverified', 'stale', 'failed');
+const bindsCandidate = (status: unknown, hash: unknown) =>
+  status !== undefined && status !== 'unverified' ? isCandidateHash(hash) : optional(hash, isCandidateHash);
 const isTodo = (item: unknown) => isRecord(item) && isString(item.id) && isString(item.text)
   && oneOf(item.status, 'pending', 'active', 'done', 'cancelled');
 
@@ -99,8 +108,12 @@ const validators: Record<EventType, (event: Fields) => boolean> = {
   'verify.start': isVerify,
   'verify.progress': isVerify,
   'verify.end': isVerify,
+  'verify.record': event => isString(event.command) && Number.isInteger(event.exitCode)
+    && isCandidateHash(event.candidateHash) && isBoolean(event.candidateUnchanged),
+  'verify.status': event => isVerificationStatus(event.status) && bindsCandidate(event.status, event.candidateHash),
   'turn.end': event => oneOf(event.reason, 'done', 'cancelled', 'error', 'max-turns', 'approval-denied')
-    && Number.isFinite(event.durationMs),
+    && Number.isFinite(event.durationMs) && optional(event.verification, isVerificationStatus)
+    && bindsCandidate(event.verification, event.candidateHash),
   'scope.warning': event => isString(event.message),
   error: event => isString(event.message) && optional(event.code, isString) && optional(event.retryable, isBoolean),
   'session.end': event => isString(event.reason),

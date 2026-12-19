@@ -108,12 +108,14 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
     if (tool === 'bash') {
       const policy = classifyCommand(target, run.ctx.cwd);
       title = JSON.stringify(policy);
-      if (action !== 'deny') {
+      const alreadyDenied = action === 'deny';
+      if (!alreadyDenied) {
         if (policy.classification === 'restricted' || policy.classification === 'unknown') {
           action = mode === 'build' && !options.headless && interactive ? 'ask' : 'deny';
         } else if (policy.classification === 'build') action = interactive ? 'ask' : 'deny';
       }
-      reason = (reason.startsWith('config rule') ? reason + '; ' : '') + policy.reason + (action === 'deny' ? ' ? run it yourself or approve in the TUI build mode' : '');
+      const permissionReason = alreadyDenied || reason.startsWith('config rule') ? reason + '; ' : '';
+      reason = (action === 'deny' ? 'Approval denied: ' : '') + permissionReason + policy.reason;
       if (action !== 'ask') run.emit('tool.approval', { callId, tool, reason, decision: action === 'deny' ? 'deny' : 'allow-once' });
     }
     if (action === 'deny') return { approved: false, reason };

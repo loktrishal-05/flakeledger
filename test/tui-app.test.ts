@@ -123,7 +123,7 @@ test('approved scripted edit is reversible from palette, leader and slash comman
   const file = join(options.cwd, 'demo.ts');
   writeFileSync(file, 'old');
   const model = scriptedModel({ stream: true, turns: [
-    { toolCalls: [{ id: 'edit1', name: 'edit', arguments: request.input }] }, 'Updated demo.ts.',
+    { toolCalls: [{ id: 'edit1', name: 'edit', arguments: request.input }] }, 'Updated demo.ts.', 'Checks still needed.',
   ] });
   const { run, screen, app } = await launch({ ...options, provider: () => model });
   assert.match(screen(), /proof before patches/);
@@ -131,6 +131,7 @@ test('approved scripted edit is reversible from palette, leader and slash comman
   await t.waitFor(() => assert.match(screen(), /Approve edit/), wait);
   screen('y');
   await t.waitFor(() => assert.match(screen(), /Updated demo.ts.[^]*chain verified/), wait);
+  assert.match(screen(), /verification: unverified/);
   assert.equal(readFileSync(file, 'utf8'), 'new');
   assert.match(screen('\x10'), /Command palette/);
   for (const keys of ['undo\r', '\x18r', '/undo\r']) {

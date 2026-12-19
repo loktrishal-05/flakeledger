@@ -71,7 +71,8 @@ for (const [key, expected] of [['y', 'allow-once'], ['n', 'deny'], ['a', 'allow-
     io.input.end('go\n' + key + '\n/exit\n');
     assert.equal(await done, 0);
     assert.deepEqual(choices, [expected]);
-    assert.match(io.text(), /Allow edit "note.txt"\?/);
+    assert.ok(io.text().includes('Allow edit "note.txt" build mode sets ask for kind:edit ? [y]es once / [a]lways this session / [n]o: '));
+    assert.equal(readFileSync(join(cwd, 'note.txt'), 'utf8'), key === 'n' ? 'before' : 'after');
     assert.match(io.text(), /\[tool\] edit note.txt/);
     if (key !== 'n') assert.match(io.text(), /-before[^]*\+after/);
   });

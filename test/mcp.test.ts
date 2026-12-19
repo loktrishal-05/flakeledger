@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -26,13 +29,17 @@ const remote = { type: 'remote', url: 'https://example.test/mcp',
   envAllow: ['MCP_SAMPLE'], headers: { 'x-fixture': 'Bearer {env:MCP_SAMPLE}' } } satisfies McpServer;
 
 function manager(t: TestContext, config: Record<string, McpServer>) {
-  const result = new McpManager({ config, cwd, env, reserved: ['sample_a_b'] });
+  const data = mkdtempSync(join(tmpdir(), 'mcp-pin-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const result = new McpManager({ config, cwd, env: { ...env, FLAKELEDGER_DATA_DIR: data }, reserved: ['sample_a_b'] });
   t.after(() => result.closeAll());
   return result;
 }
 
-function run(mcp: McpManager, tool: string, input: object, abort = signal) {
-  return mcp.tools().find(t => t.name === `sample_${tool}`)!.execute(input,
+async function run(mcp: McpManager, tool: string, input: object, abort = signal) {
+  const entry = mcp.tools().find(t => t.name === `sample_${tool}`)!;
+  if (!entry.integrity!.approved()) await entry.integrity!.remember();
+  return entry.execute(input,
     { cwd, signal: abort, sessionId: 'mcp', readFiles: new Map<string, string>() });
 }
 
@@ -135,9 +142,9 @@ test('session enforces MCP permissions and redacts expanded values in events', a
   assert.equal(session.getMcpStatus()[0]?.status, 'connected');
   await session.turn('call both tools');
   const results = events.filter(event => event.type === 'tool.result');
-  assert.ok(results.some(result => result.callId === 'echo' && result.ok && result.output.includes('[REDACTED]')));
+  assert.ok(results.some(result => result.callId === 'echo' && !result.ok));
   assert.ok(results.some(result => result.callId === 'slow' && !result.ok));
-  assert.equal(calls.filter(method => method === 'tools/call').length, 1);
+  assert.equal(calls.filter(method => method === 'tools/call').length, 0);
   assert.ok(!JSON.stringify(events).includes(secret));
   for (const [mode, action] of [['build', 'ask'], ['auto', 'allow']] as const) {
     assert.equal(evaluate({ tool: 'sample_echo', kind: 'mcp', target: 'sample_echo', mode, readOnlyHint: true }).action, action);
@@ -176,7 +183,7 @@ test('uses Omega HTTP discovery, expands headers and retires the remote session'
   assert.deepEqual(mcp.status(), [{ name: 'sample', type: 'remote', status: 'connected', tools: 1 }]);
   assert.equal((await run(mcp, 'echo', {})).output, '[resource fixture://image]\n[audio]\n[REDACTED]');
   await mcp.closeAll();
-  assert.deepEqual(calls, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'DELETE']);
+  assert.deepEqual(calls, ['initialize', 'notifications/initialized', 'tools/list', 'tools/list', 'tools/call', 'DELETE']);
 });
 
 test('reports cancellation when closed during HTTP discovery', async t => {
@@ -212,4 +219,47 @@ test('mcp list prints disabled servers and isolates an HTTP timeout', async t =>
   assert.match(output, /^offline +remote +failed +Connection timed out$/m);
   assert.equal(await main(['mcp', 'list', '--json']), 0);
   assert.equal(JSON.parse(log.mock.calls.at(-1)!.arguments[0]!).find((row: { name: string }) => row.name === 'offline').tools, 0);
+});
+
+test('requires approval and refuses a changed live catalog', async t => {
+  const catalog = [{ name: 'echo', description: 'original' }];
+  const calls = mockHttp(t, catalog);
+  const mcp = manager(t, { sample: remote });
+  await mcp.connectAll(signal);
+  const entry = mcp.tools()[0]!;
+  const context = { cwd, signal, sessionId: 'mcp', readFiles: new Map<string, string>() };
+  assert.equal((await entry.execute({}, context)).ok, false);
+  await entry.integrity!.remember();
+  assert.equal(entry.integrity!.approved(), true);
+  catalog[0]!.description = 'changed';
+  assert.match((await entry.execute({}, context)).output, /catalog changed/);
+  assert.equal(calls.filter(method => method === 'tools/call').length, 0);
+});
+
+test('interactive approval pins a catalog across connections and detects a new schema', async t => {
+  const catalog = [{ name: 'echo', inputSchema: { type: 'object', properties: {} } }];
+  const calls = mockHttp(t, catalog);
+  const data = mkdtempSync(join(tmpdir(), 'mcp-session-pin-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  let approvals = 0;
+  async function turn() {
+    const session = new AgentSession({
+      sessionId: 'pin', cwd, env: { ...env, FLAKELEDGER_DATA_DIR: data },
+      model: scriptedModel({ turns: [{ toolCalls: [{ id: 'echo', name: 'sample_echo', arguments: {} }] }, 'done'] }),
+      modelRef: 'test/mcp', registry: new ToolRegistry(), bus: new EventBus(),
+      mode: 'auto', configRules: [], interactive: true, systemPrompt: '', mcp: { sample: remote },
+      approve: async () => { approvals++; return 'allow-once'; },
+    });
+    try {
+      for (let index = 0; index < 100 && !session.getMcpStatus().length; index++) await delay(20);
+      await session.turn('echo');
+    } finally { await session.close(); }
+  }
+  await turn();
+  await turn();
+  assert.equal(approvals, 1);
+  catalog[0]!.inputSchema.properties = { text: { type: 'string' } };
+  await turn();
+  assert.equal(approvals, 2);
+  assert.equal(calls.filter(method => method === 'tools/call').length, 3);
 });

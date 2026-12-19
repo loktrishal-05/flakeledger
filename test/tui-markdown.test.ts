@@ -71,3 +71,9 @@ test("stream caches completed blocks and highlights unfinished fences", () => {
   stream.append("\n```\nend");
   assert.deepEqual(text(stream.lines(20)), ["Head", "", "  ts", "  const x = 1", "end"]);
 });
+
+test('image destinations remain literal and have no link style', () => {
+  const spans = render('![pic](https://example.test/image)').flat();
+  assert.match(spans.map(span => span.text).join(''), /https:\/\/example.test\/image/);
+  assert.ok(spans.every(span => !span.style?.link));
+});

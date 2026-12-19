@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test, { before, after } from 'node:test';
+import { rememberSensitive } from '../src/agent/sensitive.ts';
 import { evaluate } from '../src/agent/permissions.ts';
 import { convertHtml } from '../src/agent/tools/html.ts';
 import { ToolRegistry, allTools } from '../src/agent/tools/registry.ts';
@@ -13,6 +14,7 @@ const page = `<!-- <p>hidden</p> --><style>hidden</style><h2>A &amp; B</h2><p>Se
 const server = createServer((req, res) => {
   const path = req.url!.slice(1);
   if (path === 'slow') return;
+  if (path === 'redirect-host') return res.writeHead(302, { location: base }).end();
   if (Number(path)) return res.writeHead(302, { location: '/' + (Number(path) - 1) }).end();
   if (path === 'pdf') return res.writeHead(200, { 'content-type': 'application/pdf' }).end('binary');
   if (path === 'headers') return res.writeHead(200, { 'content-type': 'text/plain' })
@@ -61,7 +63,7 @@ test('redirect and size limits, binary, timeout and cancellation', async () => {
 });
 
 test('refuses unsafe schemes, credentials, private addresses and mixed DNS results', async () => {
-  for (const host of ['localhost', '127.0.0.1', '[::1]', '10.1.2.3', '169.254.169.254', 'metadata.google.internal',
+  for (const host of ['localhost', '127.0.0.1', '2130706433', '0177.0.0.1', '0x7f000001', '[::1]', '10.1.2.3', '169.254.169.254', 'metadata.google.internal',
     '[fc00::1]', '[fe80::1]', '[::ffff:127.0.0.1]', '172.16.1.1', '192.168.2.1']) {
     await assert.rejects(webfetch.execute({ url: 'http://' + host }, ctx), /Private/);
   }
@@ -73,15 +75,23 @@ test('refuses unsafe schemes, credentials, private addresses and mixed DNS resul
   assert.match((await registry.run('webfetch', { url: 'https://mixed.test' }, ctx)).output, /Private/);
 });
 
-test('redirect destination is screened before a second request', async t => {
-  const mock = t.mock.method(globalThis, 'fetch', async () => Response.redirect(base));
-  const tool = createWebfetch(async host => [{ address: host === 'public.test' ? '192.0.2.1' : host }]);
-  await assert.rejects(tool.execute({ url: 'https://public.test' }, ctx), /Private/);
-  assert.equal(mock.mock.callCount(), 1);
-  await assert.rejects(tool.execute({ url: 'https://public.test' }, {
+test('redirect destination is screened before a second request', async () => {
+  let lookups = 0;
+  const tool = createWebfetch(async () => { lookups++; return [{ address: '127.0.0.1' }]; });
+  const url = base.replace('127.0.0.1', 'public.test') + '/headers';
+  assert.match((await tool.execute({ url }, { ...ctx, webfetch: { allowPrivate: true } })).output, /flakeledger/);
+  assert.equal(lookups, 1);
+  await assert.rejects(tool.execute({ url }, ctx), /Private/);
+  assert.equal(lookups, 2);
+  await assert.rejects(tool.execute({ url: url + '?password=canary' }, ctx), /Sensitive/);
+  assert.equal(lookups, 2);
+  await assert.rejects(tool.execute({ url: url + '/encoded-canary' }, {
+    ...ctx, sensitiveValues: new Set(['encoded-canary']),
+  }), /Sensitive/);
+  await assert.rejects(tool.execute({ url: url.replace('/headers', '/redirect-host') }, {
     ...ctx, webfetch: { allowPrivate: true }, allowRedirect: () => false,
   }), /not authorized/);
-  assert.equal(mock.mock.callCount(), 2);
+  assert.equal(lookups, 3);
 });
 
 test('fetch permissions require explicit hosts in plan', () => {
@@ -103,5 +113,22 @@ test('seeded malformed HTML remains convertible', () => {
       return tokens[seed % tokens.length];
     }).join('');
     assert.doesNotThrow(() => convertHtml(html, base));
+  }
+});
+
+test('registry exposes image destinations as text', async () => {
+  const registry = new ToolRegistry();
+  registry.register(webfetch);
+  const result = await registry.run('webfetch', { url: base }, { ...ctx, webfetch: { allowPrivate: true } });
+  assert.match(result.output, /Image: pic/);
+  assert.ok(!result.output.includes('!['));
+});
+
+test('tracks sensitive file values even when the file is later unavailable', async () => {
+  const context = { ...ctx, sensitiveValues: new Set<string>() };
+  rememberSensitive('.env', 'PRIVATE_VALUE=synthetic-canary', context);
+  rememberSensitive('credentials.key', '{"nested":{"value":"json-canary"}}', context);
+  for (const value of ['synthetic-canary', 'json-canary']) {
+    await assert.rejects(webfetch.execute({ url: base + '/' + encodeURIComponent(value) }, context), /Sensitive/);
   }
 });

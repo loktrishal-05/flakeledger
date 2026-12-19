@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test, { before, after } from 'node:test';
 import { rememberSensitive } from '../src/agent/sensitive.ts';
 import { evaluate } from '../src/agent/permissions.ts';
 import { convertHtml } from '../src/agent/tools/html.ts';
 import { ToolRegistry, allTools } from '../src/agent/tools/registry.ts';
-import { createWebfetch, webfetch } from '../src/agent/tools/webfetch.ts';
+import { createWebfetch, privateAddress, webfetch } from '../src/agent/tools/webfetch.ts';
 
 const page = `<!-- <p>hidden</p> --><style>hidden</style><h2>A &amp; B</h2><p>See <a href="/docs">here</a><br>now</p>
 <ul><li>one</li></ul><ol><li>two</li></ol><pre><code>x &lt; 2</code></pre>
@@ -13,6 +14,13 @@ const page = `<!-- <p>hidden</p> --><style>hidden</style><h2>A &amp; B</h2><p>Se
 <blockquote><strong>bold</strong> <em>this</em></blockquote><img alt="pic" src="pic.png">`;
 const server = createServer((req, res) => {
   const path = req.url!.slice(1);
+  if (path === 'invalid') return res.writeHead(600).end();
+  if (path === 'empty') return res.writeHead(205, { 'content-type': 'text/plain' }).end();
+  if (path === 'reset') return res.destroy();
+  if (path === 'partial') {
+    res.writeHead(200, { 'content-type': 'text/plain', 'content-length': 100 });
+    return res.write('short', () => res.destroy());
+  }
   if (path === 'slow') return;
   if (path === 'redirect-host') return res.writeHead(302, { location: base }).end();
   if (Number(path)) return res.writeHead(302, { location: '/' + (Number(path) - 1) }).end();
@@ -24,17 +32,49 @@ const server = createServer((req, res) => {
 });
 let base: string;
 before(async () => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   base = 'http://127.0.0.1:' + address.port;
 });
-after(() => { server.close(); server.closeAllConnections(); });
+after(async () => {
+  const closed = once(server, 'close');
+  server.close();
+  server.closeAllConnections();
+  await closed;
+});
 
 const ctx = { cwd: '.', sessionId: 'test', readFiles: new Map<string, string>(), signal: new AbortController().signal };
 function local(path = '', extra = {}, signal = ctx.signal) {
   return webfetch.execute({ url: base + '/' + path, ...extra }, { ...ctx, signal, webfetch: { allowPrivate: true } });
 }
+
+test('screens reserved networks without blocking native public addresses', () => {
+  const ipv4 = (octets: number[]) => octets.join('.');
+  for (const octets of [
+    [0, 1, 2, 3], [127, 1, 2, 3], [10, 255, 1, 1], [172, 31, 1, 1], [192, 168, 1, 2],
+    [239, 1, 2, 3], [255, 255, 255, 255], [169, 254, 1, 2], [100, 127, 1, 2], [168, 63, 129, 16],
+  ]) {
+    assert.equal(privateAddress(ipv4(octets)), true, ipv4(octets));
+  }
+  assert.equal(privateAddress(ipv4([93, 184, 216, 34])), false);
+  const ipv6 = (first: number, second = 0, sixth = 0) =>
+    [first, second, 0, 0, 0, sixth, 1, 2].map(word => word.toString(16)).join(':');
+  for (const first of [0, 0xff02, 0xfec1, 0x2002, 0x2001, 0xfd00, 0xfe81, 0x4000]) {
+    assert.equal(privateAddress(ipv6(first)), true, ipv6(first));
+  }
+  assert.equal(privateAddress(ipv6(0, 0, 0xffff)), true);
+  assert.equal(privateAddress(ipv6(0x2001, 0x4860)), false);
+});
+
+test('rejects resets before and during the body and invalid response status', async () => {
+  for (const path of ['reset', 'partial']) {
+    await assert.rejects(local(path), /reset|hang up|aborted|premature close/i);
+  }
+  await assert.rejects(local('invalid'), /Invalid HTTP status/);
+  assert.match((await local('empty')).output, /205, text\/plain, 0 bytes/);
+});
 
 test('local HTML, markdown and plain text', async () => {
   assert.ok(allTools().includes(webfetch));

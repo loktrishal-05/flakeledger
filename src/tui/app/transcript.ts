@@ -6,7 +6,7 @@ export type ToolCard = EventPayload<'tool.call'> & {
   result?: EventPayload<'tool.result'>; stopped?: boolean;
 };
 export type Message = { kind: 'assistant' | 'reasoning'; messageId: string; text: string; streaming: boolean };
-export type Item = Message | ToolCard | { kind: 'user' | 'error'; text: string }
+export type Item = Message | ToolCard | { kind: 'user' | 'error' | 'warning'; text: string }
   | { kind: 'file'; change: EventPayload<'file.changed'> }
   | ({ kind: 'summary'; tokens: number; cost?: number } & EventPayload<'turn.end'>)
   | ({ kind: 'verify' } & EventPayload<'verify.progress'>);
@@ -107,6 +107,7 @@ export class Transcript {
         this.#items.push({ kind: 'file', change: e });
         break;
       }
+      case 'scope.warning': this.#items.push({ kind: 'warning', text: e.message }); break;
       case 'error': this.#items.push({ kind: 'error', text: e.message }); break;
       case 'usage':
         this.input += e.inputTokens;

@@ -19,7 +19,7 @@ const dangerousRules: readonly Rule[] = [
   ].map((pattern): Rule => ({ tool: 'bash', pattern, action: 'deny' })),
 ];
 
-export function BUILTIN_RULES(mode: Mode, readOnlyHint = false): Rule[] {
+export function BUILTIN_RULES(mode: Mode, _readOnlyHint = false): Rule[] {
   return [
     ...dangerousRules.map(rule => ({ ...rule })),
     { tool: 'kind:edit', pattern: '**/package-lock.json', action: 'ask' },
@@ -28,7 +28,7 @@ export function BUILTIN_RULES(mode: Mode, readOnlyHint = false): Rule[] {
     { tool: 'kind:execute', action: mode === 'auto' ? 'allow' : 'ask' },
     { tool: 'kind:fetch', action: mode === 'plan' ? 'deny' : mode === 'auto' ? 'allow' : 'ask' },
     { tool: 'kind:other', action: 'allow' },
-    { tool: 'kind:mcp', action: mode === 'auto' || mode === 'plan' && readOnlyHint ? 'allow' : mode === 'build' ? 'ask' : 'deny' },
+    { tool: 'kind:mcp', action: mode === 'auto' ? 'allow' : mode === 'build' ? 'ask' : 'deny' },
   ];
 }
 
@@ -141,7 +141,7 @@ export function evaluate({
     const rule = strictest(configRules, tool, target, kind);
     if (rule?.action === 'deny') return { action: 'deny', rule, reason: ruleReason('config rule', rule) };
   }
-  if (kind === 'mcp' && mode === 'plan' && !readOnlyHint) return { action: 'deny', reason: 'plan mode is read-only' };
+  if (kind === 'mcp' && mode === 'plan') return { action: 'deny', reason: 'plan mode is read-only' };
   for (const rule of dangerousRules) {
     if (matches(rule, tool, target, kind) && !configRules.some(config =>
       config.action === 'allow' && config.pattern === rule.pattern && matches(config, tool, target, kind),

@@ -13,6 +13,7 @@ export type ToolContext = {
   webfetch?: { allowPrivate?: boolean };
   allowRedirect?: (host: string) => boolean;
   cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string, subagent?: SubagentTag) => void;
+  sensitiveValues?: Set<string>;
   readFiles: Map<string, string>; env?: NodeJS.ProcessEnv;
   ledger?: { verify(): Promise<{ ok: boolean; events: number }>; recent(n: number): Promise<string[]> };
   emitVerify?: VerifyEmit;
@@ -26,6 +27,7 @@ export type JsonSchema = {
 export type Tool<I = any> = {
   name: string; description: string; kind: ToolKind; parameters: JsonSchema;
   readOnlyHint?: boolean;
+  integrity?: { approved(): boolean; remember(): Promise<void>; description: string };
   validate(input: unknown): { ok: true; value: I } | { ok: false; error: string };
   target(input: I): string;
   targets?(input: I): string[];

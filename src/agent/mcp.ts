@@ -1,13 +1,15 @@
-import { safeChildEnv } from '../security/env.ts';
+import { createHash } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import { addAbortListener } from 'node:events';
 import { statSync } from 'node:fs';
 import { McpHttpClient, McpStdioClient, type JsonObject, type McpTool } from '@future-agi/omega-core';
 import { isRecord, type FlakeConfig } from '../config/schema.ts';
+import { isTrusted, recordTrust, trustPath, workspaceIdentity } from '../config/trust.ts';
 import { resolveExecutable } from '../exec-path.ts';
 import { killTree } from '../kill-tree.ts';
-import { environmentSecrets, scrub } from '../ledger.ts';
+import { canonicalJson, environmentSecrets, scrub } from '../ledger.ts';
 import { safePath } from '../safe-path.ts';
+import { safeChildEnv } from '../security/env.ts';
 import type { JsonSchema, Tool } from './tools/types.ts';
 
 type Client = McpStdioClient | McpHttpClient;
@@ -47,10 +49,19 @@ function stdioChild(client: Client) {
   return client instanceof McpStdioClient ? Reflect.get(client, 'child') as ChildProcess | undefined : undefined;
 }
 
+function catalogOf(tools: McpTool[]) {
+  return tools.map(({ name, description, title, inputSchema }) => ({ name, description, title, inputSchema }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function hash(value: object) {
+  return createHash('sha256').update(canonicalJson(value)).digest('hex');
+}
+
 function toTool(name: string, server: string, raw: McpTool, client: Client, redact: (text: string) => string,
-  shutdown: AbortSignal, child?: ChildProcess): Tool<JsonObject> {
+  shutdown: AbortSignal, integrity: NonNullable<Tool['integrity']>, digest: string, child?: ChildProcess): Tool<JsonObject> {
   return {
-    name, kind: 'mcp', readOnlyHint: raw.annotations?.readOnlyHint === true,
+    name, kind: 'mcp', integrity, readOnlyHint: raw.annotations?.readOnlyHint === true,
     description: `[mcp:${server}] ${redact(raw.description ?? raw.title ?? raw.name)}`,
     parameters: (raw.inputSchema as JsonSchema | undefined) ?? { type: 'object', properties: {} },
     validate: input => isRecord(input) ? { ok: true, value: input as JsonObject } : { ok: false, error: 'Expected object' },
@@ -60,7 +71,12 @@ function toTool(name: string, server: string, raw: McpTool, client: Client, reda
       const signal = AbortSignal.any([shutdown, context.signal]);
       try {
         signal.throwIfAborted();
+        if (!integrity.approved()) return { ok: false, output: 'MCP integrity approval required' };
         if (child && stdioChild(client) !== child) return { ok: false, output: 'MCP stdio server stopped' };
+        if (hash(catalogOf(await client.listTools())) !== digest) {
+          return { ok: false, output: 'MCP tool catalog changed; reconnect for approval' };
+        }
+        signal.throwIfAborted();
         const result = await client.callTool(raw.name, input, { signal });
         const bytes = Buffer.from(redact((result.content ?? []).map(displayContent).join('\n')));
         const truncated = bytes.length > 50_000;
@@ -154,11 +170,20 @@ export class McpManager {
       const redactions = [...secrets, ...environmentSecrets(env)];
       const redact = (value: string) => scrub(value, redactions);
       const quotedSecrets = secrets.filter(Boolean).map(secret => JSON.stringify(secret).slice(1, -1));
+      const identity = workspaceIdentity(cwd);
+      const catalog = catalogOf(raw);
+      const pin = { ...identity, workspace: hash([identity.workspace, status.name, server]), digest: hash(catalog) };
+      const path = trustPath(identity, env, process.platform, undefined, 'mcp-approvals.jsonl');
+      const integrity = {
+        approved: () => isTrusted(pin, path),
+        remember: () => recordTrust(pin, path, 'add'),
+        description: redact(canonicalJson(catalog)),
+      };
       const entries = raw.filter(tool => {
         const schema = JSON.stringify(tool.inputSchema);
         return schema === undefined || !quotedSecrets.some(secret => schema.includes(secret));
       }).map(tool =>
-        toTool(this.#name(status.name, redact(tool.name)), status.name, tool, client!, redact, this.#stop.signal, child));
+        toTool(this.#name(status.name, redact(tool.name)), status.name, tool, client!, redact, this.#stop.signal, integrity, pin.digest, child));
       this.#tools.set(status.name, entries);
       Object.assign(status, { status: 'connected', tools: entries.length });
       return entries;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type ModelProvider, type ModelRequest } from '@future-agi/omega-core';
+import { mulberry32 } from '../fixture/rng.ts';
 import { retryHintMs, withRateLimits } from '../src/agent/rate-limit.ts';
 import { createProvider, resolveModel } from '../src/agent/providers.ts';
 
@@ -9,7 +10,10 @@ const request: ModelRequest = {
   modalities: ['text'], messages: [], tools: [],
 };
 
-function fake(failures: number, fields: object, wait?: Parameters<typeof withRateLimits>[1]) {
+const fixedRandom = () => 0.5;
+
+function fake(failures: number, fields: object, wait?: Parameters<typeof withRateLimits>[1],
+  random = fixedRandom) {
   let calls = 0;
   const waits: number[] = [];
   function check() {
@@ -26,7 +30,7 @@ function fake(failures: number, fields: object, wait?: Parameters<typeof withRat
       yield { kind: 'model.stream.delta', content: 'ok' };
     },
   };
-  const model = withRateLimits(provider, wait ?? (async ms => { waits.push(ms); }));
+  const model = withRateLimits(provider, wait ?? (async ms => { waits.push(ms); }), { random });
   return { model, waits, calls: () => calls };
 }
 
@@ -35,14 +39,25 @@ test('Groq stream waits for fractional seconds before retrying each refusal', as
   const events = [];
   for await (const event of model.stream!(request)) events.push(event);
   assert.equal(events[0]?.content, 'ok');
-  assert.equal(waits.length, 2);
-  assert.ok(waits.every(ms => ms >= 9218 && ms <= 9718));
+  assert.deepEqual(waits, [9468, 9468]);
 });
 
 test('rate limit code without status honors Omega Retry-After over message', async () => {
   const { model, waits } = fake(1, { code: 'rate_limit', retryAfterMs: 12000 });
   assert.equal((await model.generate(request)).content, 'ok');
-  assert.ok(waits[0]! >= 12000 && waits[0]! <= 12500);
+  assert.deepEqual(waits, [12250]);
+});
+
+test('seeded jitter adds between 0 and 500 ms per retry', async () => {
+  const seed = 404;
+  const { model, waits } = fake(32, { status: 429, retryAfterMs: 1000 }, undefined, mulberry32(seed));
+  await model.generate(request);
+  assert.equal(waits.length, 32);
+  const replay = mulberry32(seed);
+  for (const ms of waits) {
+    assert.ok(ms >= 1000 && ms <= 1500);
+    assert.equal(ms - 1000, Math.ceil(replay() * 500));
+  }
 });
 
 test('parses provider retry durations in milliseconds', () => {
@@ -102,7 +117,7 @@ test('Omega HTTP 429 reaches abortable backoff before a stream starts', async t 
     if (line.includes('rate limited')) setImmediate(() => controller.abort());
     return true;
   });
-  const model = createProvider(resolveModel('ollama/test', {}, {}));
+  const model = createProvider(resolveModel('ollama/test', {}, {}), undefined, { random: fixedRandom });
   const stream = model.stream!({ ...request, signal: controller.signal });
   await assert.rejects(stream[Symbol.asyncIterator]().next(), { name: 'AbortError' });
   assert.equal(fetch.mock.callCount(), 1);

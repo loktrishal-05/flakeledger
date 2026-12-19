@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { inputs, positive, text } from './input.ts';
 import type { Tool, ToolContext, ToolResult } from './types.ts';
-import { isBinary, listProjectFiles, output, accessible } from './util.ts';
+import { checkedRead, isBinary, listProjectFiles, output, accessible } from './util.ts';
 
 type Input = { path: string; offset?: number; limit?: number };
 
@@ -57,7 +57,7 @@ export const read: Tool<Input> = {
     const abs = accessible(ctx.cwd, input.path);
     try {
       if (!(await stat(abs)).isFile()) return { ok: false, output: 'Error: Not a regular file' };
-      const data = await readFile(abs, { signal: ctx.signal });
+      const data = await checkedRead(ctx, abs);
       if (isBinary(data)) return { ok: false, output: 'Error: Binary file' };
       const result = numbered(data, input);
       ctx.readFiles.set(abs, digest(data));

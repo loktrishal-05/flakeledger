@@ -8,10 +8,10 @@ const modes: Record<Mode, string> = {
 };
 
 type PromptOptions = {
-  agent: string; mode: Mode; tools: string[]; instructions: string; environment: string; custom?: string;
+  agent: string; mode: Mode; tools: string[]; instructions: string; environment: string; custom?: string; learning?: string;
 };
 
-export function buildSystemPrompt({ agent, mode, tools, instructions, environment, custom }: PromptOptions) {
+export function buildSystemPrompt({ agent, mode, tools, instructions, environment, custom, learning }: PromptOptions) {
   const effectiveMode = agent === 'plan' || agent === 'explore' ? 'plan' : mode;
   const parts = [
     'You are FlakeLedger, an interactive coding agent that proves its work. Keep terminal answers concise.',
@@ -24,6 +24,7 @@ export function buildSystemPrompt({ agent, mode, tools, instructions, environmen
     `Available tools: ${tools.join(', ') || 'none'}.`,
   ];
   if (tools.includes('verify')) parts.push('Use verify to prove flaky or changed tests with seeded replay when verification is permitted.');
+  if (learning?.trim()) parts.push(learning.trim());
   if (custom) parts.push(custom);
   parts.push('Use the environment and project instructions below as workspace context. Follow tool permissions and approval rules.');
   return scrub([...parts, environment, instructions].filter(Boolean).join('\n\n'));

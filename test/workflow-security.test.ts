@@ -46,3 +46,8 @@ test("rejects job-only permissions and mutable action references", () => {
     assert.throws(() => checkWorkflow("permissions: {}\n  " + entry), /Unpinned|block syntax/);
   }
 });
+
+test("dependency review requires the dependency graph repository variable", () => {
+  const source = readFileSync(new URL("dependency-review.yml", directory), "utf8");
+  assert.ok(source.includes("\n  review:\n    if: ${{ vars.DEPENDENCY_GRAPH_ENABLED == 'true' }}\n"));
+});

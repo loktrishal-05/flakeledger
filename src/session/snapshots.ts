@@ -1,3 +1,4 @@
+import { mutation } from '../agent/tools/mutation.ts';
 import { isSensitivePath } from '../agent/sensitive.ts';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -43,7 +44,7 @@ function runner(cwd: string, dir: string, index: string): Git {
     child.on('error', () => failure('could not start'));
     child.on('close', code => {
       clearTimeout(timer);
-      if (code === 0) done(Buffer.concat(chunks).toString());
+      if (code === 0) done(Buffer.concat(chunks).toString(args[0] === 'cat-file' ? 'latin1' : 'utf8'));
       else failure('failed with exit code ' + code);
     });
     child.stdin.end(input);
@@ -204,13 +205,21 @@ export class SnapshotStore {
       const before = await this.#capture(git, 'pre-restore');
       const files = await changes(git, before.ref, ref);
       const selected = files.filter(({ path }) => (!paths || paths.includes(path)) && !isSensitivePath(path, this.#cwd, false));
-      for (const { path, kind } of selected) {
-        // Never overwrite an ignored or oversized file absent from the safety snapshot.
-        if (kind === 'A' && existsSync(join(this.#cwd, path))) throw new Error('Protected file');
-      }
-      if (selected.length) {
-        await git(['restore', '--worktree', '--source=' + ref, '--pathspec-from-file=-', '--pathspec-file-nul'],
-          selected.map(file => file.path).join('\0'));
+      const plans = selected.map(({ path, kind }) => {
+        const target = mutation(this.#cwd, path);
+        // Never overwrite a file missing from the safety snapshot.
+        if (target.exists === (kind === 'A')) throw new Error('Protected file');
+        return { target, path, kind };
+      });
+      for (const { target, path, kind } of plans) {
+        if (kind === 'D') target.save();
+        else {
+          const entry = await git(['ls-tree', '-z', ref, '--', path]);
+          const [mode, type, oid] = entry.split('\t', 1)[0]!.split(' ');
+          if (type !== 'blob' || !oid || !['100644', '100755'].includes(mode!)) throw new Error('Unsafe snapshot entry');
+          const bytes = Buffer.from(await git(['cat-file', 'blob', checkedRef(oid)]), 'latin1');
+          target.save(bytes, mode === '100755' ? 0o755 : 0o644);
+        }
       }
       return { before: before.ref, files: selected };
     });

@@ -137,6 +137,7 @@ test('verification replays observed failures, runs fresh seeds and binds the dif
   const options = { cwd, file, failingSeeds: [1, 3], passingSeeds: [2, 4], fresh: 2 };
   const unfixed = await verifyChange(options);
   assert.equal(unfixed.verdict, 'fail');
+  assert.ok(unfixed.failures.every(row => row.exitCode === 1));
   assert.deepEqual(unfixed.failures.map(row => row.seed), [1, 3, 5]);
 
   write(file, 'false');

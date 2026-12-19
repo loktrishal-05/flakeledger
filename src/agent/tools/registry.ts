@@ -5,7 +5,7 @@ import { webfetch } from './webfetch.ts';
 import { bash } from './bash.ts';
 import { edit } from './edit.ts';
 import { todo } from './todo.ts';
-import { write } from './write.ts';
+import { StaleEditError, write } from './write.ts';
 import { glob } from './glob.ts';
 import { grep } from './grep.ts';
 import { list } from './list.ts';
@@ -56,6 +56,7 @@ export class ToolRegistry {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, output: `Error: ${scrub(message)}` };
+      if (error instanceof StaleEditError) result.meta = { staleEdit: true };
     }
     // Image destinations are data, never model-renderable image directives.
     result.output = result.output.replace(/!\[([^\]\r\n]*)\]\(([^)\r\n]*)\)/g, 'Image: $1 ($2)').replaceAll('![', 'Image [');

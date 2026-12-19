@@ -13,13 +13,15 @@ export function targetFor(ctx: ToolContext, path: string) {
   return mutation(ctx.cwd, path);
 }
 
+export class StaleEditError extends Error {}
+
 export function readExisting(target: Mutation, ctx: ToolContext) {
   const { abs } = target;
   const path = relativeLabel(ctx.cwd, abs);
   const expected = ctx.readFiles.get(abs);
   if (!expected) throw new Error(path + ': Read the file before overwriting it');
   const data = target.read();
-  if (digest(data) !== expected) throw new Error('Stale file, re-read ' + path + ' before changing it');
+  if (digest(data) !== expected) throw new StaleEditError('Stale file, re-read ' + path + ' before changing it');
   return data.toString('utf8');
 }
 

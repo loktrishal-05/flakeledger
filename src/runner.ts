@@ -17,6 +17,7 @@ export interface AttemptResult {
   endedAt: string;
   durationMs: number;
   outputTail: string;
+  exitCode?: number;
 }
 
 type Report = Pick<AttemptResult, 'order' | 'outcome' | 'outputTail'>;
@@ -158,5 +159,7 @@ export async function runFile({
   abort?.[Symbol.dispose]();
   if (problem) return finish(ids.map(() => errorReport(problem)), stderr());
   const reports = target ? [fileReport(stdout(), code)] : parseReports(ids, stdout(), code);
-  return finish(reports, stderr());
+  const results = finish(reports, stderr());
+  if (target && code !== null && code !== 0) results[0]!.exitCode = code;
+  return results;
 }

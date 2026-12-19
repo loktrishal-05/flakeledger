@@ -1,7 +1,7 @@
 import { evaluate } from '../permissions.ts';
 import { execFile } from 'node:child_process';
-import { lstatSync, realpathSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { constants, lstatSync, realpathSync } from 'node:fs';
+import fs, { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { resolveExecutable } from '../../exec-path.ts';
@@ -36,6 +36,21 @@ export function accessible(cwd: string, path: string) {
   const decision = evaluate({ tool: 'read', kind: 'read', target: path, root: cwd, mode: 'auto' });
   if (decision.action === 'deny') throw new Error(decision.reason);
   return abs;
+}
+
+export async function checkedRead(ctx: ToolContext, abs: string) {
+  const info = lstatSync(abs, { bigint: true });
+  if (!info.isFile() || resolveInside(ctx.cwd, abs) !== abs) throw new Error('Not a regular workspace file');
+  const handle = await fs.open(abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (opened.dev !== info.dev || opened.ino !== info.ino || resolveInside(ctx.cwd, abs) !== abs) {
+      throw new Error('File changed during read');
+    }
+    return await fs.readFile(handle, { signal: ctx.signal });
+  } finally {
+    await handle.close();
+  }
 }
 
 export function relativeLabel(cwd: string, abs: string) {

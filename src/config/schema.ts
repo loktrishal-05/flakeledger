@@ -47,6 +47,7 @@ export type FlakeConfig = {
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
   lean?: { maxNewDependencies?: number; maxNewFiles?: number; maxAdditions?: number; maxAdditionRatio?: number; maxOutsideFiles?: number };
   compaction?: { auto?: boolean; threshold?: number; reserveTokens?: number };
+  learning?: { enabled?: boolean };
 };
 
 export type ConfigError = { path: string; message: string };
@@ -158,6 +159,7 @@ const root = shape({
   lean: shape({ maxNewDependencies: nonnegative, maxNewFiles: nonnegative, maxAdditions: nonnegative, maxOutsideFiles: nonnegative,
     maxAdditionRatio: scalar('positive finite number', v => typeof v === 'number' && Number.isFinite(v) && v > 0) }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),
+  learning: shape({ enabled: bool }),
 } satisfies Record<keyof FlakeConfig, Check>);
 
 export function validateConfig(value: unknown, source: string) {

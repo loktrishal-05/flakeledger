@@ -10,6 +10,7 @@ import { isRecord, validateConfig, type ConfigError, type FlakeConfig } from './
 
 const defaults: FlakeConfig = {
   mode: 'build', motion: 'auto', theme: 'night-shift', defaultAgent: 'build', compaction: { auto: true },
+  learning: { enabled: true },
 };
 const options = ['model', 'theme', 'motion', 'mode', 'agent'] as const;
 export type ConfigFlags = Partial<Record<typeof options[number], string>>;
@@ -110,6 +111,7 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
 
   function apply(value: unknown, source: string) {
     const checked = validateConfig(value, source);
+    if (source.startsWith('env:')) delete checked.config.learning;
     if (checked.errors.length) errors.push(...checked.errors);
     else if (source.startsWith('project:')) projects.push({ config: checked.config, source });
     else config = merge(config, checked.config, source, sources);
@@ -163,6 +165,8 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
     for (const project of projects) {
       const layer = structuredClone(project.config);
       delete layer.lean;
+      // Only user configuration may enable or disable learning.
+      delete layer.learning;
       if (layer.permissions) layer.permissions = layer.permissions.filter(rule => rule.action !== 'allow');
       if (layer.webfetch) delete layer.webfetch.allowPrivate;
       // Project MCP definitions cannot inherit user credentials.

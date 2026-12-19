@@ -73,7 +73,7 @@ export const edit: Tool<Input> = {
     const diff = capOutput(note + unifiedDiff(input.path, before, after), { maxLines: 80 });
     await admit(ctx, abs, before, after);
     ctx.signal.throwIfAborted();
-    save(ctx, target, after);
+    save(ctx, target, after, before);
     return { ok: true, output: diff.text, truncated: diff.truncated, changes: [change(input.path, before, after)] };
   },
 };

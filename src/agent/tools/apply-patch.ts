@@ -100,7 +100,7 @@ export const applyPatch: Tool<Input> = {
     for (const plan of plans) await admit(ctx, plan.target.abs, plan.before, plan.after);
     ctx.signal.throwIfAborted();
     const changes = plans.map(({ path, before, after }) => change(path, before, after));
-    for (const { target, after } of plans) save(ctx, target, after);
+    for (const { target, before, after } of plans) save(ctx, target, after, before);
     const diff = capOutput(plans.map(({ path, before, after }) => unifiedDiff(path, before ?? '', after ?? '')).join(''), { maxLines: 80 });
     return { ...output(changes.map(file => file.kind + ' ' + file.path).join('\n') + '\n' + diff.text, diff.truncated), changes };
   },

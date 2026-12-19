@@ -68,6 +68,14 @@ test('git includes tracked and untracked files but honors ignore rules', async t
   write('skip.txt');
   write('src/a b.ts');
   assert.deepEqual(await listProjectFiles(cwd, ctx.signal), ['.gitignore', 'src/a b.ts', 'tracked.txt']);
+  assert.deepEqual(await listProjectFiles(join(cwd, 'src'), ctx.signal), ['a b.ts']);
+});
+
+test('an invalid Git marker cannot make listings bypass Git ignore rules', async t => {
+  const { cwd, ctx, write } = project(t);
+  write('.git', 'invalid git file');
+  write('src/file.ts');
+  await assert.rejects(listProjectFiles(join(cwd, 'src'), ctx.signal));
 });
 
 test('read counts CRLF lines, numbers ranges and records successful reads only', async t => {

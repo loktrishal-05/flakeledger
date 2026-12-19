@@ -37,8 +37,8 @@ const cases = [
   [makeEvent('verify.progress', base, { ...verify, done: 1, total: 2 }), { done: '1' }],
   [makeEvent('verify.end', base, { ...verify, verdict: 'pass', receiptId: 'receipt-1' }), { verdict: 'ok' }],
   [makeEvent('verify.record', base, { at: base.at, command: 'npm test', exitCode: 0, candidateHash,
-    candidateUnchanged: true }), { candidateUnchanged: 1 }],
-  [makeEvent('verify.status', base, { status: 'verified', candidateHash }), { candidateHash: undefined }],
+    candidateUnchanged: true }), { candidateUnchanged: 1 }, { exitCode: '0' }],
+  [makeEvent('verify.status', base, { status: 'verified', candidateHash }), { candidateHash: undefined }, { status: 'pass' }],
   [makeEvent('turn.end', base, { reason: 'done', durationMs: 100 }), { reason: 'finished' }],
   [makeEvent('scope.warning', base, { message: 'Review scope' }), { message: 1 }],
   [makeEvent('error', base, { message: 'Retry', code: 'TIMEOUT', retryable: true }), { message: undefined }],
@@ -56,10 +56,24 @@ test('EVENT_TYPES lists every supported event once', () => {
   assert.deepEqual(EVENT_TYPES, cases.map(([event]) => event.type));
 });
 
-for (const [event, invalid] of cases) {
+test('completion event hashes and optional turn verification are validated', () => {
+  const status = makeEvent('verify.status', base, { status: 'unverified' });
+  const end = makeEvent('turn.end', base, { reason: 'done', durationMs: 100, verification: 'failed', candidateHash });
+  for (const event of [status, end]) {
+    assert.ok(isAgentEvent(event));
+    assert.equal(isAgentEvent({ ...event, candidateHash: 'bad' }), false);
+  }
+  assert.equal(isAgentEvent({ ...end, verification: 'passed' }), false);
+  assert.equal(isAgentEvent({ ...end, candidateHash: undefined }), false);
+  assert.equal(isAgentEvent({ ...status, status: 'verified' }), false);
+});
+
+for (const [event, ...invalidPayloads] of cases) {
   test(`${event.type} round-trips and rejects an invalid payload`, () => {
     assert.equal(isAgentEvent(event), true);
-    assert.equal(isAgentEvent({ ...event, ...invalid }), false);
+    for (const invalid of invalidPayloads) {
+      assert.equal(isAgentEvent({ ...event, ...invalid }), false);
+    }
     const line = encodeEvent(event);
     assert.equal(line.indexOf('\n'), line.length - 1);
     assert.deepEqual(decodeEvents(line), { events: [event], errors: [] });

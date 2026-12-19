@@ -11,12 +11,13 @@ import {
 import { compactHistory, estimate, generateTitle, pruneToolOutputs, shouldCompact } from './compact.ts';
 import { redact } from '../security/redact.ts';
 import { environmentSecrets, scrub } from '../ledger.ts';
+import { buildFailureRecord, failureFromOutcome, workspaceHash, type FailureInput, type MeasuredOutcome } from '../learning/failures.ts';
 import type { SessionStore } from '../session/store.ts';
 import { EventBus } from './event-bus.ts';
 import { CompletionEvidence } from './completion.ts';
 import type { FlakeConfig } from '../config/schema.ts';
 import { McpManager } from './mcp.ts';
-import { makeEvent, type EventPayload, type EventType, type SubagentTag } from './events.ts';
+import { makeEvent, type EventPayload, type EventType, type SubagentTag, type VerificationRecord } from './events.ts';
 import { evaluate, failClosed, GrantStore, restrictMode, type Mode, type Rule } from './permissions.ts';
 import type { AgentDefinition } from './prompt/agents.ts';
 import { task } from './tools/task.ts';
@@ -35,6 +36,7 @@ export type SessionOptions = {
   sessionId: string; cwd: string; model: ModelProvider; modelRef: string; registry: ToolRegistry;
   bus: EventBus; mode: Mode; configRules: Rule[]; interactive: boolean; systemPrompt: string;
   env?: NodeJS.ProcessEnv;
+  learningEnabled?: boolean;
   ask?: ToolContext['ask']; webfetch?: ToolContext['webfetch'];
   headless?: boolean;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
@@ -57,7 +59,12 @@ type TurnOptions = {
   files?: string[]; signal?: AbortSignal;
 };
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>, subagent?: SubagentTag) => void;
-type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore; scope?: ScopeGuard; evidence?: CompletionEvidence };
+type Approval = { approved: boolean; reason?: string };
+type Run = {
+  options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore;
+  scope?: ScopeGuard; evidence?: CompletionEvidence;
+  measure: (outcome: MeasuredOutcome, verification?: VerificationRecord) => void;
+};
 
 async function scopeSnapshot(ctx: ToolContext, emit: Emit) {
   try {
@@ -67,7 +74,13 @@ async function scopeSnapshot(ctx: ToolContext, emit: Emit) {
   }
 }
 
-function omegaTool(entry: Tool, { options, ctx, emit, scope, evidence }: Run) {
+function denial(run: Run, request: { tool: string; input?: unknown }, reason: string): Approval {
+  run.measure({ tool: request.tool, input: request.input, ok: false, output: reason, denied: true });
+  return { approved: false, reason };
+}
+
+function omegaTool(entry: Tool, run: Run) {
+  const { options, ctx, emit, scope, evidence } = run;
   const { name, description, parameters: inputSchema, kind, readOnlyHint } = entry;
   return tool({
     name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
@@ -82,13 +95,16 @@ function omegaTool(entry: Tool, { options, ctx, emit, scope, evidence }: Run) {
         progress: (text, subagent) => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }, subagent),
       });
       evidence?.observeChanges(result.changes ?? []);
+      if (name !== 'bash') run.measure({ tool: name, input, ok: result.ok, output: result.output, meta: result.meta });
       for (const change of result.changes ?? []) emit('file.changed', change);
       if (before && scope && !ctx.signal.aborted) {
         const after = await scopeSnapshot(ctx, emit);
         if (after) for (const change of scope.recordSnapshots(before, after)) emit('file.changed', change);
       }
       if (attempt && evidence && typeof result.meta?.exitCode === 'number') {
-        emit('verify.record', await evidence.finish(attempt, result.meta.exitCode));
+        const record = await evidence.finish(attempt, result.meta.exitCode);
+        emit('verify.record', record);
+        run.measure({ tool: name, ok: result.ok, output: result.output }, record);
       }
       const output = scrub(result.output, environmentSecrets(options.env).concat(environmentSecrets()));
       if (!result.ok) throw new Error(output);
@@ -114,16 +130,17 @@ async function ask(run: Run, request: ApprovalRequest): Promise<Choice> {
 }
 
 async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
-  Pick<ToolApprovalRequest, 'callId' | 'toolName' | 'arguments'>) {
+  Pick<ToolApprovalRequest, 'callId' | 'toolName' | 'arguments'>): Promise<Approval> {
   const { options, grants } = run;
   const { registry, mode, configRules, interactive } = options;
   const entry = registry.get(tool);
+  const request = { callId, tool, input };
   if (!entry) return { approved: false, reason: 'Unknown tool' };
   const parsed = entry.validate(input);
   if (!parsed.ok) return { approved: false, reason: parsed.error };
   const { kind } = entry;
-  if (options.inspectionOnly && kind !== 'read') return { approved: false, reason: 'workspace is inspection-only' };
-  if (mode === 'plan' && kind === 'edit') return { approved: false, reason: 'plan mode is read-only' };
+  if (options.inspectionOnly && kind !== 'read') return denial(run, request, 'workspace is inspection-only');
+  if (mode === 'plan' && kind === 'edit') return denial(run, request, 'plan mode is read-only');
   const targets = entry.targets?.(parsed.value) ?? [entry.target(parsed.value)];
   const rules = [...grants.toSessionGrants(), ...grants.toConfigRules()];
   for (const target of targets) {
@@ -144,14 +161,14 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
       reason = (action === 'deny' ? 'Approval denied: ' : '') + permissionReason + policy.reason;
       if (action !== 'ask') run.emit('tool.approval', { callId, tool, reason, decision: action === 'deny' ? 'deny' : 'allow-once' });
     }
-    if (action === 'deny') return { approved: false, reason };
+    if (action === 'deny') return denial(run, request, reason);
     if (action === 'ask') {
       const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title, reason });
       if (!answer.approved) return answer;
     }
   }
   if (entry.integrity && !entry.integrity.approved()) {
-    if (!interactive || options.headless) return { approved: false, reason: 'MCP integrity approval required' };
+    if (!interactive || options.headless) return denial(run, request, 'MCP integrity approval required');
     const answer = await confirmTool(run, {
       callId, tool, target: entry.target(parsed.value), input: entry.integrity.description,
       title: 'Approve MCP tool catalog', reason: 'New or changed MCP tool catalog',
@@ -162,7 +179,7 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
   return { approved: true };
 }
 
-async function confirmTool(run: Run, request: ApprovalRequest, remember = true) {
+async function confirmTool(run: Run, request: ApprovalRequest, remember = true): Promise<Approval> {
   const { grants, emit } = run;
   const { callId, tool, target, reason } = request;
   emit('tool.approval', { callId, tool, reason, decision: 'pending' });
@@ -173,7 +190,7 @@ async function confirmTool(run: Run, request: ApprovalRequest, remember = true) 
   }
   emit('tool.approval', { callId, tool, reason, decision: choice });
   return choice === 'allow-once' || choice === 'allow-session' || choice === 'allow-always'
-    ? { approved: true } : { approved: false, reason: 'Approval denied' };
+    ? { approved: true } : denial(run, request, 'Approval denied');
 }
 
 async function verifyCommand(run: Run, args: string): Promise<TurnResult> {
@@ -189,8 +206,12 @@ async function verifyCommand(run: Run, args: string): Promise<TurnResult> {
   const tool = 'verify';
   run.emit('tool.call', { callId, tool, input });
   const approval = await authorize(run, { callId, toolName: tool, arguments: input });
-  const result = approval.approved ? await registry.run(tool, input, run.ctx)
+  const result: { ok: boolean; output: string; meta?: Record<string, unknown> } = approval.approved
+    ? await registry.run(tool, input, run.ctx)
     : { ok: false, output: approval.reason ?? 'Approval denied' };
+  if (approval.approved) {
+    run.measure({ tool, input, ok: result.ok, output: result.output, meta: result.meta });
+  }
   const text = scrub(result.output);
   run.emit('tool.result', { callId, ok: result.ok, output: text.slice(0, 4000), truncated: text.length > 4000,
     durationMs: performance.now() - start });
@@ -311,6 +332,7 @@ export class AgentSession {
   #scope?: ScopeGuard;
   #activeTasks = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  #measured: FailureInput[] = [];
   #mcp?: McpManager;
   #mcpSignal = new AbortController();
 
@@ -331,6 +353,7 @@ export class AgentSession {
   }
 
   history() { return structuredClone(this.#history); }
+  takeLearningFailures() { return this.#measured.splice(0); }
   getMcpStatus() { return this.#mcp?.status() ?? []; }
   async close() {
     this.#mcpSignal.abort();
@@ -394,7 +417,24 @@ export class AgentSession {
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
         mode: options.mode, configRules: options.configRules }).action === 'allow',
     };
-    const run: Run = { options, ctx, emit, grants: this.#grants, scope };
+    const run: Run = {
+      options, ctx, emit, grants: this.#grants, scope,
+      measure: (outcome, verification) => {
+        if (outcome.ok || options.learningEnabled === false) return;
+        try {
+          const workspace = workspaceHash(options.cwd);
+          const secrets = environmentSecrets(options.env).concat([...this.#sensitiveValues]);
+          const failure = verification
+            ? verification.exitCode > 0 && buildFailureRecord({ workspaceHash: workspace,
+              failureClass: 'verification', tool: outcome.tool, command: verification.command,
+              exitCode: verification.exitCode, timestamp: verification.at, excerpt: outcome.output }, secrets)
+            : failureFromOutcome(outcome, workspace, secrets);
+          if (failure) this.#measured.push(failure);
+        } catch {
+          // Skip unredactable data without changing the tool result.
+        }
+      },
+    };
     if (options.interactive && !options.headless) {
       ctx.review = async (target, content) => (await confirmTool(run, {
         callId: 'dependency-review', tool: 'write', target, input: { path: target, content },
@@ -536,6 +576,7 @@ export class AgentSession {
       child.#scope = parent.scope;
       child.#grants = grants;
       child.#sensitiveValues = this.#sensitiveValues;
+      child.#measured = this.#measured;
       bus.on(event => {
         if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
         if (event.type === 'file.changed') {

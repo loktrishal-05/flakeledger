@@ -3,6 +3,7 @@ import { classifyCommand } from '../security/command.ts';
 import { withToolCorrections } from './tool-corrections.ts';
 import { isTirion } from './providers/tirion.ts';
 import { addAbortListener } from 'node:events';
+import { resolve } from 'node:path';
 import {
   agent, createOmega, streamRun, tool, type JsonObject, type Message, type ModelProvider, type ModelStreamEvent,
   type RunOutput, type RunStreamEvent, type ToolApprovalRequest,
@@ -12,6 +13,7 @@ import { redact } from '../security/redact.ts';
 import { environmentSecrets, scrub } from '../ledger.ts';
 import type { SessionStore } from '../session/store.ts';
 import { EventBus } from './event-bus.ts';
+import { CompletionEvidence } from './completion.ts';
 import type { FlakeConfig } from '../config/schema.ts';
 import { McpManager } from './mcp.ts';
 import { makeEvent, type EventPayload, type EventType, type SubagentTag } from './events.ts';
@@ -19,6 +21,7 @@ import { evaluate, failClosed, GrantStore, restrictMode, type Mode, type Rule } 
 import type { AgentDefinition } from './prompt/agents.ts';
 import { task } from './tools/task.ts';
 import { todoStore } from './tools/todo.ts';
+import { bash } from './tools/bash.ts';
 import type { ToolRegistry } from './tools/registry.ts';
 import type { Tool, ToolContext } from './tools/types.ts';
 import { relativeLabel, resolveInside } from './tools/util.ts';
@@ -40,20 +43,21 @@ export type SessionOptions = {
   onMasked?: () => void;
   onTitle?: (title: string) => void;
   pricing?: { inputCostPerMTok?: number; outputCostPerMTok?: number };
-  store?: Pick<SessionStore, 'verify' | 'load'>;
+  store?: Pick<SessionStore, 'verify' | 'load'> & Partial<Pick<SessionStore, 'dataDir'>>;
+  evidenceDataDir?: string;
   mcp?: FlakeConfig['mcp'];
   agents?: readonly AgentDefinition[];
   resolveModel?: (ref: string) => ModelOptions;
 };
 type ModelOptions = Pick<SessionOptions, 'model' | 'modelRef' | 'pricing' | 'contextWindow'>;
-export type TurnResult = { reason: EventPayload<'turn.end'>['reason']; text: string };
+export type TurnResult = Pick<EventPayload<'turn.end'>, 'reason' | 'verification' | 'candidateHash'> & { text: string };
 type TurnOptions = {
   agent?: string;
   override?: Partial<Pick<SessionOptions, 'model' | 'modelRef' | 'pricing' | 'contextWindow' | 'mode'>>;
   files?: string[]; signal?: AbortSignal;
 };
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>, subagent?: SubagentTag) => void;
-type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore; scope?: ScopeGuard };
+type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore; scope?: ScopeGuard; evidence?: CompletionEvidence };
 
 async function scopeSnapshot(ctx: ToolContext, emit: Emit) {
   try {
@@ -63,7 +67,8 @@ async function scopeSnapshot(ctx: ToolContext, emit: Emit) {
   }
 }
 
-function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyHint }: Tool, { options, ctx, emit, scope }: Run) {
+function omegaTool(entry: Tool, { options, ctx, emit, scope, evidence }: Run) {
+  const { name, description, parameters: inputSchema, kind, readOnlyHint } = entry;
   return tool({
     name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
     mutating: kind === 'edit' || kind === 'execute' || kind === 'mcp',
@@ -71,14 +76,19 @@ function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyH
     async execute({ callId, ...input }: JsonObject, context) {
       const before = scope && (kind === 'execute' || kind === 'mcp' && !readOnlyHint)
         ? await scopeSnapshot(ctx, emit) : undefined;
+      const attempt = entry === bash && typeof input.command === 'string' ? await evidence?.begin(input.command) : undefined;
       const result = await options.registry.run(name, input, {
         ...ctx, signal: context.signal ?? ctx.signal,
         progress: (text, subagent) => emit('tool.progress', { callId: context.toolCallId ?? String(callId), text }, subagent),
       });
+      evidence?.observeChanges(result.changes ?? []);
       for (const change of result.changes ?? []) emit('file.changed', change);
       if (before && scope && !ctx.signal.aborted) {
         const after = await scopeSnapshot(ctx, emit);
         if (after) for (const change of scope.recordSnapshots(before, after)) emit('file.changed', change);
+      }
+      if (attempt && evidence && typeof result.meta?.exitCode === 'number') {
+        emit('verify.record', await evidence.finish(attempt, result.meta.exitCode));
       }
       const output = scrub(result.output, environmentSecrets(options.env).concat(environmentSecrets()));
       if (!result.ok) throw new Error(output);
@@ -299,6 +309,7 @@ export class AgentSession {
   #turn = 0;
   #subagent?: SubagentTag;
   #scope?: ScopeGuard;
+  #parentEvidence?: CompletionEvidence;
   #activeTasks = 0;
   #totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   #mcp?: McpManager;
@@ -368,7 +379,7 @@ export class AgentSession {
     const turn = ++this.#turn;
     const start = performance.now();
     const emit: Emit = (type, payload, subagent = this.#subagent) => bus.emit(makeEvent(type,
-      { sessionId, turn, at: new Date().toISOString(), ...(subagent && { subagent }) }, payload));
+      { sessionId, turn, at: 'at' in payload ? payload.at : new Date().toISOString(), ...(subagent && { subagent }) }, payload));
     const ledger = store && {
       verify: () => store.verify(sessionId),
       async recent(n: number) {
@@ -384,7 +395,7 @@ export class AgentSession {
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
         mode: options.mode, configRules: options.configRules }).action === 'allow',
     };
-    const run = { options, ctx, emit, grants: this.#grants, scope };
+    const run: Run = { options, ctx, emit, grants: this.#grants, scope, evidence: this.#parentEvidence };
     if (options.interactive && !options.headless) {
       ctx.review = async (target, content) => (await confirmTool(run, {
         callId: 'dependency-review', tool: 'write', target, input: { path: target, content },
@@ -403,6 +414,12 @@ export class AgentSession {
         result = await verifyCommand(run, prompt.trim().slice(command[0].length));
         this.#history.push({ role: 'user', content: redact(prompt, { providersOnly: true }) }, { role: 'assistant', content: result.text });
       } else {
+        if (!this.#subagent && !options.inspectionOnly && (options.mode !== 'plan' || options.registry.list().some(entry => entry.kind === 'execute'))) {
+          const data = options.evidenceDataDir ?? options.store?.dataDir;
+          const excluded = data ? ['sessions', '.session-locks', 'snapshots', 'project-grants', 'prompt-history.jsonl', 'prompt-stash.jsonl']
+            .map(path => resolve(data, path)) : [];
+          run.evidence = await CompletionEvidence.start(ctx, excluded);
+        }
         const input = await attach(run, files, prompt);
         areas = files.map(file => relativeLabel(cwd, resolveInside(cwd, file)));
         result = await this.#run(run, input);
@@ -412,7 +429,9 @@ export class AgentSession {
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
     }
     if (!this.#subagent) result = await this.#reviewScope(run, areas, result);
-    emit('turn.end', { reason: result.reason, durationMs: performance.now() - start });
+    if (run.evidence && !this.#subagent) result = await this.#complete(run, result);
+    const { reason, verification, candidateHash } = result;
+    emit('turn.end', { reason, durationMs: performance.now() - start, verification, candidateHash });
     if (result.reason === 'done' || result.reason === 'max-turns') {
       if (options.compaction?.auto !== false && this.#overLimit(this.#contextTokens ?? estimate(this.#history))) {
         try {
@@ -445,6 +464,31 @@ export class AgentSession {
       emit('scope.warning', { message: 'Lean change correction did not complete.' });
       return result;
     }
+  }
+
+  async #complete(run: Run, result: TurnResult): Promise<TurnResult> {
+    const { evidence, emit, ctx } = run;
+    if (!evidence) return result;
+    let state = await evidence.status();
+    if (!state) return result;
+    const correct = state.status !== 'verified' && !ctx.signal.aborted && (result.reason === 'done' || result.reason === 'max-turns');
+    const initial = correct ? { ...state, status: 'unverified' as const } : state;
+    emit('verify.status', initial);
+    if (correct) {
+      try {
+        const correction = await this.#run(run, 'Verification for the current candidate is missing, stale, or failed. Run the project\'s tests or typecheck as standalone commands using the shell tool, then summarize the observed result.');
+        if (correction.reason === 'done') result = { ...result, text: correction.text };
+      } catch (error) {
+        if (!ctx.signal.aborted) emit('error', { message: scrub(`Verification correction: ${String(error)}`), retryable: true });
+      }
+      if (ctx.signal.aborted) result = { ...result, reason: 'cancelled' };
+      const current = await evidence.status();
+      if (!current) return result;
+      if (current.status !== initial.status || current.candidateHash !== initial.candidateHash) emit('verify.status', current);
+      state = current;
+    }
+    return { ...result, verification: state.status, candidateHash: state.candidateHash,
+      text: `${result.text}\n\nVerification: ${state.status}.` };
   }
 
   #selectAgent(run: Run, explicitModel: boolean) {
@@ -485,12 +529,14 @@ export class AgentSession {
       });
       child.#subagent = subagent;
       child.#scope = parent.scope;
+      child.#parentEvidence = parent.evidence;
       child.#grants = grants;
       child.#sensitiveValues = this.#sensitiveValues;
       bus.on(event => {
         if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
         if (event.type === 'file.changed') parent.emit('file.changed', event, event.subagent);
         if (event.type === 'scope.warning') parent.emit('scope.warning', event, event.subagent);
+        if (event.type === 'verify.record') parent.emit('verify.record', event, event.subagent);
       });
       const result = await child.turn(prompt, { agent: id, signal });
       signal.throwIfAborted();

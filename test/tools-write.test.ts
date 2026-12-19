@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { mutation } from '../src/agent/tools/mutation.ts';
 import { lineDiff, unifiedDiff } from '../src/agent/tools/diff.ts';
 import { allTools, ToolRegistry } from '../src/agent/tools/registry.ts';
 import { todoStore } from '../src/agent/tools/todo.ts';
@@ -259,4 +260,81 @@ test('own creation and overwrite refresh the next edit', async t => {
   for (const content of ['first', 'second']) assert.equal((await run('write', { path, content })).ok, true);
   assert.equal((await run('edit', { path, oldString: 'second', newString: 'third' })).ok, true);
   assert.equal(get(path), 'third');
+});
+
+
+test('directory junction cannot redirect creation or reads', async t => {
+  const { cwd, run } = project(t);
+  const outside = project(t);
+  outside.put('file', 'outside');
+  fs.symlinkSync(outside.cwd, join(cwd, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal((await run('read', { path: 'alias/file' })).ok, false);
+  assert.equal((await run('write', { path: 'alias/new', content: 'bad' })).ok, false);
+  assert.equal(existsSync(join(outside.cwd, 'new')), false);
+});
+
+for (const kind of ['symlink', 'hardlink'] as const) {
+  test(kind + ' is refused by all mutations even after a read', async t => {
+    const { cwd, run, put, get, patch } = project(t);
+    const path = 'alias';
+    const alias = join(cwd, path);
+    put('original', 'old');
+    const original = join(cwd, 'original');
+    if (kind === 'hardlink') fs.linkSync(original, alias);
+    else {
+      try {
+        fs.symlinkSync(original, alias, 'file');
+      } catch (error) {
+        if (!['EPERM', 'EACCES', 'ENOSYS'].includes((error as NodeJS.ErrnoException).code!)) throw error;
+        return t.skip('OS denied file symlink creation');
+      }
+    }
+    assert.ok((await run('read', { path })).ok);
+    assert.equal((await run('write', { path, content: 'bad' })).ok, false);
+    assert.equal((await run('edit', { path, oldString: 'old', newString: 'bad' })).ok, false);
+    assert.equal((await patch('*** Delete File: alias')).ok, false);
+    assert.equal(get(path), 'old');
+    if (kind === 'symlink') {
+      fs.unlinkSync(alias);
+      const outside = project(t);
+      outside.put('file', 'outside');
+      fs.symlinkSync(join(outside.cwd, 'file'), alias);
+      assert.equal((await run('read', { path })).ok, false);
+      assert.equal((await run('write', { path, content: 'bad' })).ok, false);
+      assert.equal(outside.get('file'), 'outside');
+    }
+  });
+}
+
+for (const exists of [true, false]) {
+  test('swap after fsync refuses publication and cleans staging file, existing=' + exists, t => {
+    const { cwd, put, get } = project(t);
+    if (exists) put('file', 'old');
+    const target = mutation(cwd, 'file');
+    const sync = fs.fsyncSync;
+    t.mock.method(fs, 'fsyncSync', (fd: number) => {
+      sync(fd);
+      if (exists) fs.renameSync(target.abs, join(cwd, 'original'));
+      put('file', 'concurrent');
+    });
+    assert.throws(() => target.save('unsafe'), /changed/);
+    assert.equal(get('file'), 'concurrent');
+    if (exists) assert.equal(get('original'), 'old');
+    assert.equal(fs.readdirSync(cwd).length, exists ? 2 : 1);
+  });
+}
+
+test('replacement preserves permissions and CRLF while changing identity', async t => {
+  const { cwd, put, run, get } = project(t);
+  const path = 'script';
+  const file = join(cwd, path);
+  put(path, 'one\r\ntwo\r\n');
+  fs.chmodSync(file, 0o751);
+  const before = fs.statSync(file, { bigint: true });
+  await run('read', { path });
+  assert.ok((await run('edit', { path, oldString: 'two', newString: 'three\nfour' })).ok);
+  const after = fs.statSync(file, { bigint: true });
+  assert.notEqual(after.ino, before.ino);
+  assert.equal(after.mode, before.mode);
+  assert.equal(get(path), 'one\r\nthree\r\nfour\r\n');
 });

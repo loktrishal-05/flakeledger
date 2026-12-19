@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
@@ -137,4 +137,20 @@ test('snapshots exclude protected material before staging and during restore', {
   assert.equal(await store.diff(first.ref), '');
   await store.restore(first.ref);
   assert.equal(read('.env.local'), 'changed');
+});
+
+
+test('undo refuses a hardlink and can retry a binary restore', { skip: unavailable() }, async t => {
+  const { timeline, put, path, read } = project(t);
+  const bytes = Buffer.from([0, 255, 13, 10, 128]);
+  put('file', bytes);
+  await timeline().beforeTurn(1);
+  put('file', 'changed');
+  await timeline().afterTurn(1);
+  linkSync(path('file'), path('alias'));
+  await assert.rejects(timeline().undo(), /Snapshot operation failed/);
+  assert.equal(read('alias'), 'changed');
+  rmSync(path('alias'));
+  await timeline().undo();
+  assert.deepEqual(readFileSync(path('file')), bytes);
 });

@@ -1,4 +1,4 @@
-import { isSensitivePath } from '../sensitive.ts';
+import { isSensitivePath, rememberSensitive } from '../sensitive.ts';
 import { basename } from 'node:path';
 import { inputs, optionalText, positive, text } from './input.ts';
 import type { Tool, ToolContext, ToolResult } from './types.ts';
@@ -11,7 +11,9 @@ async function fileLines(file: string, ctx: ToolContext) {
   if (!entry || isSensitivePath(file, ctx.cwd) || entry.info.size > 2 * 1024 * 1024) return [];
   const buffer = await checkedRead(ctx, entry.abs);
   if (isBinary(buffer)) return [];
-  return buffer.toString('utf8').split(/\r?\n/);
+  const content = buffer.toString('utf8');
+  rememberSensitive(entry.abs, content, ctx);
+  return content.split(/\r?\n/);
 }
 
 async function search(regex: RegExp, { include, path, maxResults = 200 }: Input, ctx: ToolContext): Promise<ToolResult> {

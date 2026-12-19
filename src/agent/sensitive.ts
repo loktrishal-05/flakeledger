@@ -68,3 +68,17 @@ export function isSensitivePath(path: string, root: string, allowExceptions = tr
     return matcher.test(local) || matcher.test(requested);
   });
 }
+
+export function rememberSensitive(path: string, content: string, ctx: { cwd: string; sensitiveValues?: Set<string> }) {
+  if (!ctx.sensitiveValues || !isSensitivePath(path, ctx.cwd, false)) return;
+  function collect(value: unknown) {
+    if (typeof value === 'string' && value) ctx.sensitiveValues!.add(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+  }
+  try { collect(JSON.parse(content)); } catch { /* Non-JSON credentials are handled line by line. */ }
+  for (const line of content.split(/\r?\n/)) {
+    if (line.trim()) ctx.sensitiveValues.add(line.trim());
+    const value = line.slice(line.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
+    if (value) ctx.sensitiveValues.add(value);
+  }
+}

@@ -54,10 +54,10 @@ export function workspaceIdentity(cwd: string) {
 
 type Identity = ReturnType<typeof workspaceIdentity>;
 
-export function trustPath(identity: Identity, env = process.env, platform = process.platform, home?: string) {
+export function trustPath(identity: Identity, env = process.env, platform = process.platform, home?: string, file: 'approvals.jsonl' | 'mcp-approvals.jsonl' = 'approvals.jsonl') {
   const dir = dataDir(env, platform, home);
   if (!isAbsolute(dir)) throw new Error('Trust data directory must be absolute');
-  const path = resolve(dir, 'workspace-trust', 'approvals.jsonl');
+  const path = resolve(dir, 'workspace-trust', file);
   // Resolve existing ancestors, including junctions, before checking containment.
   let ancestor = dirname(path);
   while (!existsSync(ancestor)) ancestor = dirname(ancestor);

@@ -53,10 +53,10 @@ type TurnOptions = {
 type Emit = <K extends EventType>(type: K, payload: EventPayload<K>, subagent?: SubagentTag) => void;
 type Run = { options: SessionOptions & { agentName?: string }; ctx: ToolContext; emit: Emit; grants: GrantStore };
 
-function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyHint }: Tool, { options, ctx, emit }: Run) {
+function omegaTool({ name, description, parameters: inputSchema, kind }: Tool, { options, ctx, emit }: Run) {
   return tool({
     name, description, inputSchema: inputSchema as JsonObject, annotations: { approval: { mode: 'always' } },
-    mutating: kind === 'edit' || kind === 'execute' || kind === 'mcp' && !readOnlyHint,
+    mutating: kind === 'edit' || kind === 'execute' || kind === 'mcp',
     // Omega adds a transport callId, not part of the tool's validated arguments.
     async execute({ callId, ...input }: JsonObject, context) {
       const result = await options.registry.run(name, input, {
@@ -68,7 +68,7 @@ function omegaTool({ name, description, parameters: inputSchema, kind, readOnlyH
       if (!result.ok) throw new Error(output);
       const items = name === 'todo' && todoStore.get(ctx.sessionId);
       if (items) emit('todo.update', { items });
-      return output;
+      return kind === 'mcp' ? '[Untrusted MCP data]\n' + output : output;
     },
   });
 }
@@ -123,6 +123,15 @@ async function authorize(run: Run, { callId, toolName: tool, arguments: input }:
       const answer = await confirmTool(run, { callId, tool, target, input: structuredClone(input), title, reason });
       if (!answer.approved) return answer;
     }
+  }
+  if (entry.integrity && !entry.integrity.approved()) {
+    if (!interactive || options.headless) return { approved: false, reason: 'MCP integrity approval required' };
+    const answer = await confirmTool(run, {
+      callId, tool, target: entry.target(parsed.value), input: entry.integrity.description,
+      title: 'Approve MCP tool catalog', reason: 'New or changed MCP tool catalog',
+    }, false);
+    if (!answer.approved) return answer;
+    await entry.integrity.remember();
   }
   return { approved: true };
 }
@@ -268,6 +277,7 @@ function agentModel(options: SessionOptions, ref?: string) {
 export class AgentSession {
   #options: SessionOptions;
   #history: Message[] = [];
+  #sensitiveValues = new Set<string>();
   #readFiles = new Map<string, string>();
   #grants = new GrantStore();
   #turn = 0;
@@ -350,7 +360,7 @@ export class AgentSession {
       },
     };
     const ctx: ToolContext = {
-      sessionId, cwd, signal, readFiles: this.#readFiles, ledger, emitVerify: emit, env: options.env,
+      sessionId, cwd, signal, readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
       ask: options.ask, webfetch: options.webfetch,
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
         mode: options.mode, configRules: options.configRules }).action === 'allow',
@@ -431,6 +441,7 @@ export class AgentSession {
       });
       child.#subagent = subagent;
       child.#grants = grants;
+      child.#sensitiveValues = this.#sensitiveValues;
       bus.on(event => {
         if (event.type === 'tool.call') ctx.progress?.(`${id}: ${event.tool}`, event.subagent);
         if (event.type === 'file.changed') parent.emit('file.changed', event, event.subagent);

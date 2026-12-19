@@ -1,3 +1,4 @@
+import { rememberSensitive } from '../sensitive.ts';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -59,6 +60,7 @@ export const read: Tool<Input> = {
       if (!(await stat(abs)).isFile()) return { ok: false, output: 'Error: Not a regular file' };
       const data = await checkedRead(ctx, abs);
       if (isBinary(data)) return { ok: false, output: 'Error: Binary file' };
+      rememberSensitive(abs, data.toString('utf8'), ctx);
       const result = numbered(data, input);
       ctx.readFiles.set(abs, digest(data));
       return result;

@@ -1,5 +1,5 @@
 import { tirionProvider } from './providers/tirion.ts';
-import { withRateLimits } from './rate-limit.ts';
+import { withRateLimits, type RateLimitOptions } from './rate-limit.ts';
 import { readFileSync } from 'node:fs';
 import {
   AnthropicMessagesProvider, ChatCompletionsCompatibleProvider, createRetryingModelProvider, type ModelProvider,
@@ -90,7 +90,8 @@ function scriptedTurns(script: string | undefined): ScriptedTurn[] {
   return turns as ScriptedTurn[];
 }
 
-export function createProvider(resolved: ReturnType<typeof resolveModel>, cwd = process.cwd()): ModelProvider {
+export function createProvider(resolved: ReturnType<typeof resolveModel>, cwd = process.cwd(),
+  rateLimits?: RateLimitOptions): ModelProvider {
   const { type, ref: id, modelId: model, baseUrl, apiKey, headers: defaultHeaders, script } = resolved;
   let provider: ModelProvider;
   switch (type) {
@@ -109,7 +110,7 @@ export function createProvider(resolved: ReturnType<typeof resolveModel>, cwd = 
     case 'tirion':
       return tirionProvider(id, cwd);
   }
-  return createRetryingModelProvider(withRateLimits(provider), { maxRetries: 6, totalRetryBudgetMs: 120_000 });
+  return createRetryingModelProvider(withRateLimits(provider, undefined, rateLimits), { maxRetries: 6, totalRetryBudgetMs: 120_000 });
 }
 
 type ModelRow = {

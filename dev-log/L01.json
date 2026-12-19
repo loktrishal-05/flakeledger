@@ -1,0 +1,10 @@
+{
+  "task": "L01",
+  "tool": "codex",
+  "role": "worker",
+  "outcome": "implemented, full verification blocked by spawn EPERM",
+  "typecheck_exit": 0,
+  "test_exit": 1,
+  "coverage_exit": 1,
+  "focused": { "tests": 20, "passed": 17, "failed": 3, "learning_line_percent": 97.42 }
+}

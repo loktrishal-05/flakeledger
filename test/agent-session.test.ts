@@ -295,12 +295,15 @@ test('attachments reject protected files before sending a prompt', async t => {
 for (const approved of [true, false]) {
   test('auto mode requires dependency review, approved=' + approved, async t => {
     const input = { path: 'package.json', content: JSON.stringify({ dependencies: { demo: '1' } }) };
-    const { session, approvals, feedback } = setup(t, [call('write', input), 'done'], {
+    const { session, approvals, feedback, events, model } = setup(t, [call('write', input), 'done', 'Dependency is necessary.'], {
       mode: 'auto', approve: async () => approved ? 'allow-once' : 'deny',
     });
     await session.turn('install');
     assert.deepEqual(approvals(), ['pending', approved ? 'allow-once' : 'deny']);
     assert.match(feedback(), approved ? /Wrote/ : /Explicit approval/);
+    assert.equal(events.filter(e => e.type === 'scope.warning').length, Number(approved));
+    assert.equal(model.requests.length, approved ? 3 : 2);
+    if (approved) assert.match(String(model.requests[2]?.messages.at(-1)?.content), /1 new dependencies/);
   });
 }
 
@@ -317,4 +320,35 @@ test('provider fragments are masked before emitting a streamed credential', asyn
   await session.turn('answer');
   const text = events.filter(e => e.type === 'text.delta').map(e => e.text).join('');
   assert.equal(text, '[REDACTED]');
+});
+
+
+test('lean scope warns once for sprawling edits and allows one correction', async t => {
+  const writes = Array.from({ length: 6 }, (_, i) => call('write', { path: `new${i}.ts`, content: 'export {};\n' }, `write${i}`));
+  const { session, model, events } = setup(t, [...writes, 'finished', call('write', { path: 'extra.ts', content: 'extra' }, 'extra'), 'justified'], { mode: 'auto' });
+  assert.equal((await session.turn('create files')).text, 'justified');
+  const warnings = events.filter(e => e.type === 'scope.warning');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!.message, /6 new files/);
+  assert.equal(model.requests.length, 9);
+  assert.match(String(model.requests[7]?.messages.at(-1)?.content), /Justify the scope or reduce/);
+  assert.equal(events.filter(e => e.type === 'file.changed').length, 7);
+});
+
+test('lean scope stays silent for a small edit', async t => {
+  const { session, model, events } = setup(t, [read, edit, 'done'], { mode: 'auto' });
+  assert.equal((await session.turn('small edit')).text, 'done');
+  assert.equal(model.requests.length, 3);
+  assert.ok(!events.some(e => e.type === 'scope.warning'));
+});
+
+test('lean scope captures shell changes using the user threshold', async t => {
+  const shell = call('bash', { command: 'echo hello > shell.txt' });
+  const { session, events, file } = setup(t, [shell, 'done', 'justified'], {
+    lean: { maxNewFiles: 0 }, approve: async () => 'allow-once',
+  });
+  assert.equal((await session.turn('create file')).text, 'justified', JSON.stringify(events));
+  assert.match(readFileSync(join(dirname(file), 'shell.txt'), 'utf8'), /hello/);
+  assert.ok(events.some(e => e.type === 'file.changed' && e.path === 'shell.txt'));
+  assert.ok(events.some(e => e.type === 'scope.warning' && e.message.includes('1 new files')));
 });

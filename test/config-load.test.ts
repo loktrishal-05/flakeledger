@@ -47,8 +47,8 @@ test('ordered layers merge objects, replace arrays and concatenate rules and ins
   const { options, global, root, cwd, write } = workspace(t);
   const rule = (action: string) => ({ action, tool: 'write' });
   write(global, { theme: 'global', providers: { p: { type: 'scripted', baseUrl: 'base' } },
-    permissions: [rule('ask')], instructions: ['global'], compaction: { reserveTokens: 5 } });
-  write(root, { theme: 'parent', instructions: ['root'], permissions: [rule('deny')],
+    lean: { maxNewFiles: 2 }, permissions: [rule('ask')], instructions: ['global'], compaction: { reserveTokens: 5 } });
+  write(root, { theme: 'parent', lean: { maxNewFiles: 99 }, instructions: ['root'], permissions: [rule('deny')],
     mcp: { x: { type: 'local', command: ['demo', 'old'], env: { LANG: 'C' }, enabled: true } } });
   write(cwd, { theme: 'child', instructions: ['cwd'], providers: { p: { type: 'scripted', models: { m: { reasoning: true } } } },
     mcp: { x: { type: 'local', command: ['demo', 'new'] } } });
@@ -56,6 +56,7 @@ test('ordered layers merge objects, replace arrays and concatenate rules and ins
   assert.deepEqual(errors, []);
   assert.deepEqual(files, ['~/global/config.json', '~/repo/.flakeledger/config.json', '.flakeledger/config.json']);
   assert.equal(config.theme, 'child');
+  assert.deepEqual(config.lean, { maxNewFiles: 2 });
   assert.deepEqual(config.instructions, ['global', 'root', 'cwd']);
   assert.deepEqual(config.permissions, [rule('ask'), rule('deny')]);
   assert.deepEqual(config.compaction, { auto: true, reserveTokens: 5 });

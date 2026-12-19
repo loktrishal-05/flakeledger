@@ -36,6 +36,7 @@ const cases = [
   [makeEvent('verify.progress', base, { ...verify, done: 1, total: 2 }), { done: '1' }],
   [makeEvent('verify.end', base, { ...verify, verdict: 'pass', receiptId: 'receipt-1' }), { verdict: 'ok' }],
   [makeEvent('turn.end', base, { reason: 'done', durationMs: 100 }), { reason: 'finished' }],
+  [makeEvent('scope.warning', base, { message: 'Review scope' }), { message: 1 }],
   [makeEvent('error', base, { message: 'Retry', code: 'TIMEOUT', retryable: true }), { message: undefined }],
   [makeEvent('session.end', base, { reason: 'Done' }), { reason: 1 }],
 ] as const;

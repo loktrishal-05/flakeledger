@@ -254,3 +254,16 @@ test('task cannot inherit a parent read or refresh its stale hash', async t => {
   assert.match(JSON.stringify(child.requests[1]?.messages), /Read the file before overwriting it/);
   assert.match(results.at(-1)!, /Stale file, re-read note.txt/);
 });
+
+
+test('delegated edits count toward the parent lean scope only', async t => {
+  const parent = scriptedModel({ turns: [delegate(), 'done', 'justified'] });
+  const child = scriptedModel({ turns: [write, 'written'] });
+  const { session, events } = await setup(t, parent, child, { lean: { maxNewFiles: 0 }, approve: async () => 'allow-once' });
+  assert.equal((await session.turn('go')).text, 'justified');
+  assert.equal(child.requests.length, 2);
+  assert.equal(parent.requests.length, 3);
+  const warnings = events.filter(event => event.type === 'scope.warning');
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]?.subagent, undefined);
+});

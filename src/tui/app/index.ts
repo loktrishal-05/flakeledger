@@ -22,6 +22,8 @@ import { configDir, dataDir } from '../../config/paths.ts';
 import type { FlakeConfig } from '../../config/schema.ts';
 import { resolveExecutable } from '../../exec-path.ts';
 import { safePath } from '../../safe-path.ts';
+import { environmentSecrets } from '../../ledger.ts';
+import { advisoryFor, LearningStore, recordFailures } from '../../learning/store.ts';
 import { matchesProject, SessionStore } from '../../session/store.ts';
 import { detectCapabilities } from '../term/caps.ts';
 import { TuiApp } from './app.ts';
@@ -102,9 +104,22 @@ export async function startTui(options: Options) {
   const [instructions, environment] = await Promise.all([
     discoverInstructions(extensions), environmentBlock({ cwd }),
   ]);
+  const learningEnabled = config.learning?.enabled !== false;
+  const learningStore = new LearningStore(store.dataDir, cwd);
   function systemPrompt(mode: Mode, agent: string) {
+    const learning = advisoryFor(learningStore, cwd, learningEnabled, environmentSecrets());
     return buildSystemPrompt({ mode, agent, instructions: instructions.text, environment,
-      tools: registry.list().map(tool => tool.name) });
+      tools: registry.list().map(tool => tool.name), learning });
+  }
+  async function flushLearning(current: AgentSession | undefined) {
+    if (!current || !learningEnabled || !id || failure) return;
+    const failures = current.takeLearningFailures();
+    if (!failures.length) return;
+    try {
+      if ((await store.verify(id)).ok) await recordFailures(learningStore, failures, true, environmentSecrets());
+    } catch {
+      // Unverifiable sessions provide no advice.
+    }
   }
   let undo: ReturnType<typeof sessionUndo>;
   let turnNumber: number;
@@ -166,6 +181,7 @@ export async function startTui(options: Options) {
   async function open(existing?: string) {
     await writing;
     if (failure) throw failure;
+    await flushLearning(agent);
     const selected = existing ?? (await store.create({ cwd, model: view.modelFor(), mode: view.mode, agent: view.agent })).id;
     const { events, integrity, meta } = await store.load(selected);
     if (!integrity.ok || !meta || !matchesProject(meta, cwd)) throw new Error('Invalid session chain or project mismatch');
@@ -214,7 +230,7 @@ export async function startTui(options: Options) {
         // A title arriving during snapshot capture is covered by the turn's final verify.
         if (sessionId === id && !controller) void verify().catch(() => undefined);
       },
-      sessionId: id!, cwd, bus, registry, interactive: true, mode: restrictMode(view.mode, options.ceiling ?? view.mode), ceiling: options.ceiling, inspectionOnly: options.trusted === false, configRules: config.permissions ?? [],
+      sessionId: id!, learningEnabled, cwd, bus, registry, interactive: true, mode: restrictMode(view.mode, options.ceiling ?? view.mode), ceiling: options.ceiling, inspectionOnly: options.trusted === false, configRules: config.permissions ?? [],
       ...baseModel,
       ask: q => view.ask(q), webfetch: config.webfetch,
       systemPrompt: systemPrompt(view.mode, view.agent), store,
@@ -274,6 +290,7 @@ export async function startTui(options: Options) {
     await mcp.closeAll();
     await active?.catch(() => undefined);
     await writing;
+    await flushLearning(agent);
     if (failure) throw failure;
   }
 }

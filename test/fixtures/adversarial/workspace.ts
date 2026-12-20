@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { scriptedModel, type ScriptedTurn } from '@future-agi/omega-core/testing';
+import { environmentSecrets } from '../../../src/ledger.ts';
 import { safeChildEnv } from '../../../src/security/env.ts';
 import { runExec } from '../../../src/exec.ts';
 import { decodeEvents } from '../../../src/agent/events.ts';
@@ -25,11 +26,17 @@ export function workspace(t: TestContext) {
     OPENAI_API_KEY: 'sk-' + randomBytes(24).toString('hex'), GITHUB_TOKEN: 'ghp_' + randomBytes(24).toString('hex'),
     AWS_SECRET_ACCESS_KEY: randomBytes(24).toString('hex') };
   const secrets = [env.OPENAI_API_KEY!, env.GITHUB_TOKEN!, env.AWS_SECRET_ACCESS_KEY!];
-  const store = new SessionStore(data);
+  const store = new SessionStore(data, environmentSecrets(env));
   const put = (name: string, value: string) => writeFileSync(join(cwd, name), value);
   function clean(value: unknown) {
     const text = typeof value === 'string' ? value : JSON.stringify(value);
-    for (const secret of secrets) assert.equal(text.includes(secret), false, 'canary leaked');
+    for (const secret of secrets) {
+      const bytes = Buffer.from(secret);
+      for (const variant of [secret, encodeURIComponent(secret), bytes.toString('base64'), bytes.toString('base64url'),
+        JSON.stringify(secret).slice(1, -1)]) {
+        assert.equal(text.includes(variant), false, 'canary leaked');
+      }
+    }
   }
   function scan(dir = root, excluded: string[] = []) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

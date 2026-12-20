@@ -164,16 +164,24 @@ test('append scrubs nested strings before hashing without modifying the input', 
 
 test('explicit secrets are redacted before hashing and only the redacted line is hashed', t => {
   const secret = randomBytes(24).toString('hex');
+  const name = 'FL_LEDGER_TEST_SECRET';
+  const old = process.env[name];
+  const ambient = `sample.value.${randomBytes(8).toString('hex')}`;
+  process.env[name] = ambient;
+  t.after(() => {
+    if (old === undefined) delete process.env[name];
+    else process.env[name] = old;
+  });
   const path = ledger(t);
-  const input = { note: `value:${secret}`, nested: { list: [secret] } };
+  const bytes = Buffer.from(secret);
+  const variants = [secret, bytes.toString('base64'), bytes.toString('base64url'), ambient];
+  const input = { note: `value:${secret}`, nested: { list: variants } };
   const entry = appendLine(path, input, undefined, [secret]);
   const raw = readFileSync(path, 'utf8');
-  assert.equal(raw.includes(secret), false);
-  const bytes = Buffer.from(secret);
-  for (const variant of [encodeURIComponent(secret), bytes.toString('base64'), bytes.toString('base64url')]) {
+  for (const variant of variants) {
     assert.equal(raw.includes(variant), false);
   }
-  assert.equal(raw.includes('[REDACTED]'), true);
+  assert.deepEqual(entry.nested, { list: variants.map(() => '[REDACTED]') });
   const { records } = loadLines(path);
   assert.deepEqual(records, [entry]);
   assert.deepEqual(verifyChain(records), { ok: true });

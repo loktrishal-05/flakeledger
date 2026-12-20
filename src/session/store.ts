@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { encodeEvent, isAgentEvent, type AgentEvent, type EventPayload } from '../agent/events.ts';
 import { isRecord } from '../config/schema.ts';
-import { redactedJson, appendLine, environmentSecrets, InvalidLedgerJson, loadLines, recoverLedger, verifyChain, type LedgerRecord } from '../ledger.ts';
+import { redactedJson, appendLine, InvalidLedgerJson, loadLines, recoverLedger, verifyChain, type LedgerRecord } from '../ledger.ts';
 import { acquireLock, RunLockedError } from '../run-lock.ts';
 import { safePath } from '../safe-path.ts';
 import { metadata, type SessionMeta, type SessionStart } from './metadata.ts';
@@ -71,7 +71,7 @@ function readEvents(path: string, id: string) {
   return { events, integrity };
 }
 
-function writeMeta(dir: string, meta: SessionMeta, secrets: string[] = environmentSecrets()) {
+function writeMeta(dir: string, meta: SessionMeta, secrets: readonly string[]) {
   const path = safePath(dir, 'meta.json');
   const json = redactedJson(meta, undefined, secrets);
   try {
@@ -102,12 +102,8 @@ export class SessionStore {
     this.#extraSecrets = secrets.filter(Boolean);
   }
 
-  #secrets() {
-    return environmentSecrets().concat(this.#extraSecrets);
-  }
-
   #record(path: string, event: AgentEvent) {
-    return appendLine(path, redactedEvent(event, this.#extraSecrets), undefined, this.#secrets()) as StoredEvent;
+    return appendLine(path, redactedEvent(event, this.#extraSecrets), undefined, this.#extraSecrets) as StoredEvent;
   }
 
   get dataDir() { return this.#root; }
@@ -153,7 +149,7 @@ export class SessionStore {
     const path = join(dir, 'events.jsonl');
     const first = this.#record(path, { ...start, sessionId: id }) as SessionStart;
     const stored = events.map(event => this.#record(path, { ...event, sessionId: id }));
-    writeMeta(dir, metadata(first, stored), this.#secrets());
+    writeMeta(dir, metadata(first, stored), this.#extraSecrets);
     renameSync(dir, destination);
     return { id, append: (event: AgentEvent) => this.append(id, event) };
   }
@@ -179,14 +175,14 @@ export class SessionStore {
       const { events, integrity } = this.#read(dir, id);
       requireIntact(integrity);
       events.push(this.#record(safePath(dir, 'events.jsonl'), event));
-      writeMeta(dir, metadata(events[0] as SessionStart, events.slice(1)), this.#secrets());
+      writeMeta(dir, metadata(events[0] as SessionStart, events.slice(1)), this.#extraSecrets);
     });
   }
 
   async load(id: string): Promise<Loaded> {
     return this.#locked(id, dir => {
       const loaded = this.#read(dir, id);
-      if (loaded.integrity.ok && loaded.meta) writeMeta(dir, loaded.meta, this.#secrets());
+      if (loaded.integrity.ok && loaded.meta) writeMeta(dir, loaded.meta, this.#extraSecrets);
       return loaded;
     });
   }

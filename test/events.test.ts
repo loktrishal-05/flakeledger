@@ -41,6 +41,7 @@ const cases = [
   [makeEvent('verify.status', base, { status: 'verified', candidateHash }), { candidateHash: undefined }, { status: 'pass' }],
   [makeEvent('turn.end', base, { reason: 'done', durationMs: 100 }), { reason: 'finished' }],
   [makeEvent('scope.warning', base, { message: 'Review scope' }), { message: 1 }],
+  [makeEvent('review.verdict', base, { verdict: 'clear', message: 'No findings' }), { verdict: 'unknown' }],
   [makeEvent('error', base, { message: 'Retry', code: 'TIMEOUT', retryable: true }), { message: undefined }],
   [makeEvent('session.end', base, { reason: 'Done' }), { reason: 1 }],
 ] as const;

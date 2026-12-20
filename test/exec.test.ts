@@ -274,3 +274,15 @@ for (const code of [1, 3, 124, 130]) {
     assert.equal(events.find(e => e.type === 'turn.end')?.reason, code >= 124 ? 'cancelled' : code === 3 ? 'max-turns' : 'error');
   });
 }
+test('exec --review emits a verdict after edits', async t => {
+  const { run } = setup(t);
+  const { code, out } = await run([question, '--review', '--yes', '--json'], '', [
+    call('write', { path: note, content: 'new' }), 'done',
+    JSON.stringify({ verdict: 'clear', findings: 'No blocking findings' }),
+    'No verification run',
+  ]);
+  assert.equal(code, 0);
+  const verdicts = decodeEvents(out).events.filter(e => e.type === 'review.verdict');
+  assert.equal(verdicts.length, 1);
+  assert.equal(verdicts[0]?.verdict, 'clear');
+});

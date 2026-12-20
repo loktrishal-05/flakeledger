@@ -1,0 +1,17 @@
+{
+  "mcp": {
+    "github": {
+      "type": "remote",
+      "enabled": false,
+      "url": "https://api.githubcopilot.com/mcp/",
+      "envAllow": [
+        "GITHUB_MCP_TOKEN"
+      ],
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}",
+        "X-MCP-Readonly": "true",
+        "X-MCP-Tools": "issue_read,pull_request_read"
+      }
+    }
+  }
+}

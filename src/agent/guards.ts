@@ -67,6 +67,18 @@ export class ScopeGuard {
     return changes;
   }
 
+  diff() {
+    const patches: string[] = [];
+    for (const [path, { before, after }] of this.#edits) {
+      if (before === after) continue;
+      let patch = unifiedDiff(path, before ?? '', after ?? '');
+      if (before === undefined) patch = patch.replace(`--- a/${path}`, '--- /dev/null');
+      if (after === undefined) patch = patch.replace(`+++ b/${path}`, '+++ /dev/null');
+      patches.push(patch || `${path}: empty file ${before === undefined ? 'added' : 'deleted'}`);
+    }
+    return patches.join('\n');
+  }
+
   assess(config: FlakeConfig['lean'] = {}, scope: string[] = []) {
     const stats = { created: 0, additions: 0, deletions: 0, newDependencies: 0, outside: 0, protectedFiles: 0, weakenedTests: 0 };
     for (const [path, { before, after }] of this.#edits) {

@@ -72,7 +72,8 @@ export function withRateLimits(provider: ModelProvider,
 type Request = Parameters<ModelProvider['generate']>[0];
 type Retry = (error: unknown, current: Request) => Promise<Request>;
 
-export function retryRequests(provider: ModelProvider, prepare: (request: Request) => Retry): ModelProvider {
+export function retryRequests(provider: ModelProvider, prepare: (request: Request) => Retry,
+  { allowStreamMetadata = false } = {}): ModelProvider {
   const wrapped: ModelProvider = Object.create(provider);
   wrapped.generate = async request => {
     const retry = prepare(request);
@@ -91,7 +92,7 @@ export function retryRequests(provider: ModelProvider, prepare: (request: Reques
     for (;;) {
       try {
         for await (const event of stream(request)) {
-          emitted = true;
+          if (!allowStreamMetadata || (event.kind !== 'model.stream.started' && event.kind !== 'model.stream.raw')) emitted = true;
           yield event;
         }
         return;

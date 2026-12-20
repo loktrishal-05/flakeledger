@@ -34,9 +34,8 @@ Set a model provider's API key in your shell (for example, `GEMINI_API_KEY` or `
 | `flakeledger exec "Explain the test suite" --mode plan` | Run a single headless prompt. Supports piped input, `--file` attachments and `--json` event output. |
 | `flakeledger --plain` | Use line-based chat. |
 | `flakeledger completion bash` | Print the shell completion script (also supports `zsh`, `fish` and `powershell`). |
+| `flakeledger watch runs/night` | Open the read-only live desk for a shift. |
 | `flakeledger report --run-dir runs/night` | Read the report for an unattended shift. |
-
-The planned `flakeledger watch <run-dir>` live desk has no CLI entry point yet. Use `report` and `verify-run --run-dir runs/night` to inspect shift evidence.
 
 See the [terminal UI guide](docs/tui.md) for model setup, slash commands and key bindings, and the [shell completion guide](docs/completion.md) for loading completion scripts.
 
@@ -52,11 +51,15 @@ Switch modes in chat with `/mode plan`, `/mode build` or `/mode auto`. Headless 
 
 The built-in agents are `build` and `plan` for primary sessions, and `explore` and `general` for delegated tasks. Select a primary agent with `flakeledger --agent plan`. List agents with `flakeledger agents`. Project-specific agents can be defined in `.flakeledger/agents/<name>.md` or in the `agent` section of `.flakeledger/config.json`. Markdown front matter supports a description, model, scope (`mode: primary`, `subagent` or `all`), permission mode and tool list. The body supplies the agent prompt.
 
+Enable [end-of-turn review](docs/review.md) with `flakeledger exec --review` or `/review-turn` in chat. The reviewer’s advice goes through the usual scope and verification checks before completion.
+
 ### Custom commands and MCP
 
 Place Markdown commands in `.flakeledger/commands/` and invoke them as slash commands in chat. Templates support `$ARGUMENTS` for the full argument string and `$1` for the first argument. Run `flakeledger commands` to list them. The [example commands](examples/commands/) include `/review`, `/test-flaky` and `/explain`, with instructions for copying them into your project.
 
 Configure Model Context Protocol (MCP) servers in the `mcp` section of `.flakeledger/config.json`. Local servers use `type: "local"` with a command array, and remote servers use `type: "remote"` with a URL. `flakeledger mcp list` connects to configured servers and displays their status and tools. In interactive sessions, `/mcp` shows server status and discovered tools are subject to the agent's permission rules.
+
+See the [MCP integration guide](docs/integrations.md) for opt-in Context7, GitHub and filesystem examples.
 
 ### Themes and sessions
 

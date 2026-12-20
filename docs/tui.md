@@ -57,6 +57,7 @@ Check the target and proposed operation in the approval panel. Press **y** to al
 | `/new` | Start a fresh session. |
 | `/compact` | Request a summary of older context. The standard launcher currently reports “Compaction unavailable”. |
 | `/verify` | Check the current session's event chain and display its event count. |
+| `/review-turn` | Toggle [end-of-turn review](review.md) for this chat. |
 | `/mcp` | Show MCP server status. |
 | `/exit` | Leave the app. |
 

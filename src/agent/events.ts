@@ -45,6 +45,7 @@ type Payloads = {
   'turn.end': { reason: 'done' | 'cancelled' | 'error' | 'max-turns' | 'approval-denied'; durationMs: number;
     verification?: VerificationStatus; candidateHash?: string };
   'scope.warning': { message: string };
+  'review.verdict': { verdict: 'clear' | 'blocking' | 'unavailable'; message: string };
   error: { message: string; code?: string; retryable?: boolean };
   'session.end': { reason: string };
 };
@@ -115,6 +116,7 @@ const validators: Record<EventType, (event: Fields) => boolean> = {
     && Number.isFinite(event.durationMs) && optional(event.verification, isVerificationStatus)
     && bindsCandidate(event.verification, event.candidateHash),
   'scope.warning': event => isString(event.message),
+  'review.verdict': event => oneOf(event.verdict, 'clear', 'blocking', 'unavailable') && isString(event.message),
   error: event => isString(event.message) && optional(event.code, isString) && optional(event.retryable, isBoolean),
   'session.end': event => isString(event.reason),
 };

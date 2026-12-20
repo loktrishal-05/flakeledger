@@ -13,6 +13,7 @@ export type ToolContext = {
   ask?: (q: Question) => Promise<Answer>;
   webfetch?: { allowPrivate?: boolean };
   allowRedirect?: (host: string) => boolean;
+  inspectionOnly?: boolean;
   cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string, subagent?: SubagentTag) => void;
   sensitiveValues?: Set<string>;
   readFiles: Map<string, string>; env?: NodeJS.ProcessEnv;

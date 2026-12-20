@@ -37,7 +37,7 @@ function filePath(cwd: string, file: string) {
 function parse(argv: string[], cwd: string) {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: {
     model: { type: 'string' }, mode: { type: 'string' }, agent: { type: 'string' },
-    'trust-project': { type: 'boolean' }, json: { type: 'boolean' }, yes: { type: 'boolean' }, 'output-last-message': { type: 'string' },
+    review: { type: 'boolean' }, 'trust-project': { type: 'boolean' }, json: { type: 'boolean' }, yes: { type: 'boolean' }, 'output-last-message': { type: 'string' },
     'max-turns': { type: 'string' }, timeout: { type: 'string' }, session: { type: 'string' },
     continue: { type: 'boolean', short: 'c' }, 'no-session': { type: 'boolean' },
     file: { type: 'string', short: 'f', multiple: true },
@@ -104,6 +104,7 @@ async function prepare(args: Args, cwd: string, env: NodeJS.ProcessEnv, injected
   // Headless runs never allow a project config to exempt a protected target.
   const configRules = [...BUILTIN_RULES(mode).filter(rule => rule.action === 'deny'), ...config.permissions ?? []];
   return { agent: agent.id, learningEnabled, options: { learningEnabled, cwd, env, model, modelRef, mode, registry, systemPrompt, configRules,
+    review: { enabled: args.review ?? config.review?.enabled ?? false },
     lean: config.lean, ceiling, inspectionOnly: !trusted, pricing: resolved.pricing, contextWindow: resolved.contextWindow, maxTurns: args.maxTurns,
     headless: true, interactive: !!args.yes, approve: async (request: { reason: string }) => request.reason.startsWith('config rule') ? 'deny' as const : 'allow-once' as const } };
 }
@@ -112,6 +113,7 @@ function progress(stderr: Writer) {
   const calls = new Map<string, string>();
   const log = (line: string) => stderr.write(`${diagnostic(line)}\n`);
   return (event: AgentEvent) => {
+    if (event.type === 'review.verdict') log(`Review (${event.verdict}): ${event.message}`);
     if (event.type === 'scope.warning') log(event.message);
     if (event.type === 'error') log(`✗ ${event.message}`);
     if (event.type === 'verify.status') log(`Verification: ${event.status}`);

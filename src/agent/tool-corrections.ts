@@ -19,9 +19,13 @@ function details(error: Record<string, unknown>, message: string) {
 }
 
 function rejection(error: unknown) {
-  if (!isRecord(error) || modelErrorHttpStatus(error) !== 400) return;
+  if (!isRecord(error)) return;
+  const status = modelErrorHttpStatus(error);
+  if (status !== 400 && status !== 500) return;
   const message = String(error.message ?? '');
   const fields = details(error, message);
+  // Omega assigns 500 when a streaming error payload has no numeric status.
+  if (status === 500 && fields.code !== 'tool_use_failed') return;
   const reason = String(fields.message ?? message);
   if (![fields.code, error.code].includes('tool_use_failed') &&
       !reason.toLowerCase().includes('tool call validation failed')) return;
@@ -44,5 +48,5 @@ export function withToolCorrections(model: ModelProvider, signal: AbortSignal, r
     report('tool call rejected by provider, asking the model to correct');
     signal.throwIfAborted();
     return { ...request, messages: [...request.messages, { role: 'user', content }] };
-  });
+  }, { allowStreamMetadata: true });
 }

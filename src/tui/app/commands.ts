@@ -16,6 +16,7 @@ const commands: [string, string, Command['group'], string?][] = [
   ['undo', 'Undo turn', 'Session', 'session.undo'],
   ['redo', 'Redo turn', 'Session', 'session.redo'],
   ['compact', 'Compact conversation', 'Session', 'session.compact'],
+  ['review-turn', 'Toggle end-of-turn review', 'Agent'],
   ['verify', 'Verify session ledger', 'Session'],
   ['clear', 'Clear transcript', 'Session'],
   ['agent', 'Switch agent', 'Agent'],

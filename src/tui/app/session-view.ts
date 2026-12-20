@@ -52,6 +52,7 @@ export type SessionOptions = {
   onNew?(): unknown;
   onSessions?(): unknown;
   onCompact?(): unknown;
+  onReview?(): unknown;
   onVerify?(): unknown;
   getMcpStatus?(): McpStatus[] | undefined;
 };
@@ -266,6 +267,7 @@ export class SessionView implements View {
       }
       case 'new': return hooks.onNew ? hooks.onNew() : this.reset();
       case 'sessions': if (hooks.onSessions) return hooks.onSessions(); break;
+      case 'review-turn': if (hooks.onReview) return hooks.onReview(); break;
       case 'compact': if (hooks.onCompact) return hooks.onCompact(); break;
       case 'verify': if (hooks.onVerify) return hooks.onVerify(); break;
       case 'mcp': {

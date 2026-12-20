@@ -45,6 +45,7 @@ export type FlakeConfig = {
   instructions?: string[];
   mcp?: Record<string, McpServer>;
   tui?: { sidebar?: 'auto' | 'show' | 'hide'; scrollSpeed?: number; plain?: boolean };
+  review?: { enabled?: boolean };
   lean?: { maxNewDependencies?: number; maxNewFiles?: number; maxAdditions?: number; maxAdditionRatio?: number; maxOutsideFiles?: number };
   compaction?: { auto?: boolean; threshold?: number; reserveTokens?: number };
   learning?: { enabled?: boolean };
@@ -156,6 +157,7 @@ const root = shape({
   })),
   keybinds: strings, instructions: list(text), mcp: dictionary(server, key => /^[a-z0-9_-]{1,32}$/.test(key)),
   tui: shape({ sidebar: choice('auto', 'show', 'hide'), scrollSpeed: numeric, plain: bool }),
+  review: shape({ enabled: bool }),
   lean: shape({ maxNewDependencies: nonnegative, maxNewFiles: nonnegative, maxAdditions: nonnegative, maxOutsideFiles: nonnegative,
     maxAdditionRatio: scalar('positive finite number', v => typeof v === 'number' && Number.isFinite(v) && v > 0) }),
   compaction: shape({ auto: bool, threshold: scalar('number in (0, 1]', v => typeof v === 'number' && v > 0 && v <= 1), reserveTokens: numeric }),

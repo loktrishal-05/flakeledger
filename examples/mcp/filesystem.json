@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "filesystem": {
+      "type": "local",
+      "enabled": false,
+      "cwd": "docs",
+      "command": [
+        "mcp-server-filesystem",
+        "--read-only",
+        "--confine-roots",
+        "."
+      ]
+    }
+  }
+}

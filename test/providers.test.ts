@@ -22,6 +22,7 @@ test('presets resolve to the expected adapters, URLs and environment variables',
     ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'],
     ['deepseek', 'https://api.deepseek.com/v1', 'DEEPSEEK_API_KEY'],
     ['mistral', 'https://api.mistral.ai/v1', 'MISTRAL_API_KEY'],
+    ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY'],
     ['ollama', 'http://localhost:11434/v1', ''],
     ['anthropic', 'https://api.anthropic.com', 'ANTHROPIC_API_KEY'],
     ['scripted', '', ''],
@@ -73,7 +74,7 @@ test('missing key diagnostics name the configured variable without revealing env
 });
 
 test('default selection honors config and the full preset priority order', () => {
-  const priority = ['gemini', 'groq', 'openrouter', 'openai', 'anthropic', 'deepseek', 'mistral'];
+  const priority = ['gemini', 'groq', 'openrouter', 'openai', 'anthropic', 'deepseek', 'mistral', 'nvidia'];
   const env = Object.fromEntries(priority.map(id => [PRESETS[id]!.apiKeyEnv!, 'example']));
   assert.equal(pickDefaultModel({ model: 'scripted/offline' }, env), 'scripted/offline');
   for (const id of priority) {

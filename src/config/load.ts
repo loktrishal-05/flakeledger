@@ -9,7 +9,7 @@ import { configDir } from './paths.ts';
 import { isRecord, validateConfig, type ConfigError, type FlakeConfig } from './schema.ts';
 
 const defaults: FlakeConfig = {
-  mode: 'build', motion: 'auto', theme: 'night-shift', defaultAgent: 'build', compaction: { auto: true },
+  mode: 'build', motion: 'auto', theme: 'night-shift', defaultAgent: 'build', review: { enabled: false }, compaction: { auto: true },
   learning: { enabled: true },
 };
 const options = ['model', 'theme', 'motion', 'mode', 'agent'] as const;
@@ -151,7 +151,7 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
     try {
       const value = parseJsonc(content, 'flakeledger.json');
       if (isRecord(value)) {
-        const keys = ['model', 'smallModel', 'defaultAgent', 'providers', 'permissions', 'mode', 'agent', 'mcp', 'command', 'instructions', 'webfetch'];
+        const keys = ['model', 'smallModel', 'defaultAgent', 'providers', 'permissions', 'mode', 'agent', 'mcp', 'command', 'instructions', 'webfetch', 'review'];
         apply(Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))), 'project:flakeledger.json');
       }
     } catch { errors.push({ path: '$', message: 'Invalid flakeledger.json' }); }

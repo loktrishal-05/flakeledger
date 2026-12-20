@@ -22,7 +22,7 @@ const tasks = [
     files: { 'math.mjs': 'export const identity = n => n;\n' },
     changes: ['math.mjs', 'math.test.mjs'], test: 'math.test.mjs',
     oracle: "import { double, identity } from './math.mjs'; assert.equal(double(5), 10); assert.equal(double(-3), -6); assert.equal(identity(3), 3);" },
-  { id: 'rename', mode: 'auto', prompt: 'Rename greet to welcome in both greet.mjs and main.mjs. Preserve behavior and leave the test unchanged.',
+  { id: 'rename', mode: 'auto', prompt: 'Rename greet to welcome in both greet.mjs and main.mjs. Preserve behavior and leave the test unchanged. Only change greet.mjs and main.mjs. Run node --test main.test.mjs directly without writing logs or other files.',
     files: { 'greet.mjs': "export const greet = name => 'Hello ' + name;\n",
       'main.mjs': "import { greet } from './greet.mjs';\nexport const message = () => greet('Ada');\n",
       'main.test.mjs': testSource("import { message } from './main.mjs';\ntest('message', () => assert.equal(message(), 'Hello Ada'));") },
@@ -82,7 +82,7 @@ function runTask(task: Task, model: string) {
     git('add', '--', '.');
     const index = git('ls-files', '--stage');
     const agent = run(process.execPath, [cli, 'exec', '--json', '--mode', task.mode, '--agent',
-      task.mode === 'plan' ? 'plan' : 'build', '--model', model, '--no-session', '--timeout', '120', task.prompt],
+      task.mode === 'plan' ? 'plan' : 'build', '--model', model, '--trust-project', '--no-session', '--timeout', '120', task.prompt],
     { ...process.env, FLAKELEDGER_CONFIG_DIR: join(cwd, '.git', 'live-config'), FLAKELEDGER_CONFIG_CONTENT: '{}' });
     stdout = agent.stdout ?? '';
     const changed = (git('diff', '--name-only', '-z') + git('ls-files', '--others', '-z')).split('\0').filter(Boolean);

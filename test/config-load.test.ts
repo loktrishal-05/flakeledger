@@ -35,7 +35,7 @@ test('missing files use defaults; without a git boundary discovery continues abo
   const { options, home, root, write } = workspace(t);
   write(home, { theme: 'outside' });
   const result = loadConfig(options);
-  assert.deepEqual(result.config, { mode: 'build', motion: 'auto', theme: 'night-shift', defaultAgent: 'build', compaction: { auto: true }, learning: { enabled: true } });
+  assert.deepEqual(result.config, { mode: 'build', motion: 'auto', theme: 'night-shift', defaultAgent: 'build', review: { enabled: false }, compaction: { auto: true }, learning: { enabled: true } });
   assert.deepEqual(result.files, []);
   assert.deepEqual(result.errors, []);
   assert.equal(result.sources.get('compaction.auto'), 'default');

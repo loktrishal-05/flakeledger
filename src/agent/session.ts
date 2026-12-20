@@ -404,8 +404,12 @@ export class AgentSession {
     const { sessionId, cwd, bus, store } = options;
     const turn = ++this.#turn;
     const start = performance.now();
-    const emit: Emit = (type, payload, subagent = this.#subagent) => bus.emit(makeEvent(type,
-      { sessionId, turn, at: 'at' in payload ? payload.at : new Date().toISOString(), ...(subagent && { subagent }) }, payload));
+    const secrets = [...new Set(environmentSecrets(options.env).concat(environmentSecrets()))];
+    const emit: Emit = (type, payload, subagent = this.#subagent) => {
+      const safe = redact(payload, { secrets, legacy: true });
+      bus.emit(makeEvent(type,
+        { sessionId, turn, at: 'at' in safe ? safe.at : new Date().toISOString(), ...(subagent && { subagent }) }, safe));
+    };
     const ledger = store && {
       verify: () => store.verify(sessionId),
       async recent(n: number) {

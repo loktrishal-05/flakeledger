@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +58,31 @@ test('round-trips events and derives metadata, usage and transcript', async t =>
   assert.equal(titleFromPrompt('@file /build'), '');
   assert.equal(titleFromPrompt('界'.repeat(31)), '界'.repeat(30));
   await assert.rejects(append(turnEnd('wrong', 1)), /Invalid session event/);
+});
+
+test('store redacts explicit secrets from ledger and metadata', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'flakeledger-session-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const secret = randomBytes(24).toString('hex');
+  const store = new SessionStore(root, [secret]);
+  const { id, append } = await store.create(start(root));
+  const turn = base(id, 1);
+  await append(makeEvent('turn.start', turn, { prompt: `password=${secret}` }));
+  await append(makeEvent('message.end', turn, { messageId: 'm', role: 'assistant', text: `answer ${secret}` }));
+  await append(turnEnd(id, 1));
+  const bytes = Buffer.from(secret);
+  for (const file of [ledger(root, id), join(root, 'sessions', id, 'meta.json')]) {
+    const text = readFileSync(file, 'utf8');
+    for (const variant of [secret, encodeURIComponent(secret), bytes.toString('base64'), bytes.toString('base64url')]) {
+      assert.equal(text.includes(variant), false, file);
+    }
+  }
+  const loaded = await store.load(id);
+  assert.ok(loaded.integrity.ok);
+  assert.deepEqual(verifyChain(loaded.events), { ok: true });
+  assert.equal(JSON.stringify(loaded.events).includes(secret), false);
+  const exported = JSON.stringify(await store.export(id));
+  assert.equal(exported.includes(secret), false);
 });
 
 for (const cwd of ['/home/runner/project', 'C:\\Users\\runner\\project', '/home/runner/work/_temp/flakeledger-session-Kd92Gb']) {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { appendLine, effectKey, loadLines, runKey, scrub, verifyChain } from '../src/ledger.ts';
+import { appendLine, canonicalJson, effectKey, loadLines, runKey, scrub, verifyChain } from '../src/ledger.ts';
 
 function ledger(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'flakeledger-'));
@@ -160,6 +160,28 @@ test('append scrubs nested strings before hashing without modifying the input', 
   assert.deepEqual(records[0]?.logs, [{ values: values.map(() => '[REDACTED]') }, '~']);
   assert.equal(values[0], 'sample.value.0');
   assert.equal(verifyChain(records).ok, true);
+});
+
+test('explicit secrets are redacted before hashing and only the redacted line is hashed', t => {
+  const secret = randomBytes(24).toString('hex');
+  const path = ledger(t);
+  const input = { note: `value:${secret}`, nested: { list: [secret] } };
+  const entry = appendLine(path, input, undefined, [secret]);
+  const raw = readFileSync(path, 'utf8');
+  assert.equal(raw.includes(secret), false);
+  const bytes = Buffer.from(secret);
+  for (const variant of [encodeURIComponent(secret), bytes.toString('base64'), bytes.toString('base64url')]) {
+    assert.equal(raw.includes(variant), false);
+  }
+  assert.equal(raw.includes('[REDACTED]'), true);
+  const { records } = loadLines(path);
+  assert.deepEqual(records, [entry]);
+  assert.deepEqual(verifyChain(records), { ok: true });
+  const { hash, ...line } = records[0]!;
+  assert.equal(hash, digest('0'.repeat(64) + canonicalJson(line)));
+  assert.equal(hash, entry.hash);
+  assert.equal(verifyChain([{ ...records[0], note: secret }]).ok, false);
+  assert.equal(input.note, `value:${secret}`);
 });
 
 test('1,000 durable appends preserve the count and chain', t => {

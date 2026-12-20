@@ -178,7 +178,7 @@ function usage(session: AgentSession, start: number) {
 async function execute(args: Args, io: ExecIO, cwd: string, signal: AbortSignal) {
   const { stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, env = process.env } = io;
   const prompt = await readPrompt(args.prompt, stdin, signal);
-  const store = args['no-session'] ? undefined : io.store ?? new SessionStore(resolve(cwd, dataDir(env)));
+  const store = args['no-session'] ? undefined : io.store ?? new SessionStore(resolve(cwd, dataDir(env)), environmentSecrets(env));
   const learningStore = store && new LearningStore(store.dataDir, cwd);
   const previous = await resume(store, args, cwd);
   const { agent, options, learningEnabled } = await prepare(args, cwd, env, io.model, previous?.model, learningStore);

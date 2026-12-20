@@ -133,13 +133,13 @@ export function diagnostic(error: unknown) {
   return scrub(text, environmentSecrets()).split(/[\r\n]/, 1)[0]!.slice(0, 300);
 }
 
-export function redactedJson(record: object, space?: number) {
-  return JSON.stringify(redact(JSON.parse(JSON.stringify(record)), { legacy: true }), null, space);
+export function redactedJson(record: object, space?: number, secrets?: string[]) {
+  return JSON.stringify(redact(JSON.parse(JSON.stringify(record)), { legacy: true, secrets }), null, space);
 }
 
-export function appendLine(path: string, record: object, afterSync?: () => void): LedgerRecord {
+export function appendLine(path: string, record: object, afterSync?: () => void, secrets?: string[]): LedgerRecord {
   const file = resolve(path);
-  const fields = JSON.parse(redactedJson(record));
+  const fields = JSON.parse(redactedJson(record, undefined, secrets));
   delete fields.hash;
 
   const tail = checkedTail(file);

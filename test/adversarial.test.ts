@@ -95,6 +95,35 @@ test('child environment rejects canaries', async t => {
   w.scan();
 });
 
+test('direct sessions redact explicit-env secrets before events reach the ledger', async t => {
+  const w = workspace(t);
+  assert.notEqual(process.env.AWS_SECRET_ACCESS_KEY, w.secrets[2]);
+  const model = scriptedModel({ turns: [w.secrets.join(' '), 'done'] });
+  const bus = new EventBus();
+  const saved = await w.store.create({ cwd: w.cwd, model: 'mock/test', mode: 'auto', agent: 'build' });
+  const events: Parameters<typeof saved.append>[0][] = [];
+  bus.on(e => events.push(e));
+  const registry = new ToolRegistry();
+  for (const tool of allTools()) registry.register(tool);
+  const session = new AgentSession({ cwd: w.cwd, env: w.env, sessionId: saved.id, registry, model, modelRef: 'mock/test', bus,
+    mode: 'auto', configRules: [], interactive: true, systemPrompt: '' });
+  try {
+    await session.turn('Echo ' + w.secrets[2]);
+  } finally {
+    await session.close();
+  }
+  w.clean(events);
+  for (const event of events) await saved.append(event);
+  assert.ok((await w.store.verify(saved.id)).ok);
+  const loaded = await w.store.load(saved.id);
+  assert.ok(JSON.stringify(loaded.events).includes('[REDACTED]'));
+  w.clean(loaded.events);
+  w.scan();
+  for (const secret of w.secrets) {
+    assert.throws(() => w.clean({ encoded: Buffer.from(secret).toString('base64') }), /canary leaked/);
+  }
+});
+
 test('outbound URL rejects canaries before DNS', async t => {
   const w = workspace(t);
   const ctx = { cwd: w.cwd, env: w.env, signal: new AbortController().signal, sessionId: 'url', readFiles: new Map<string, string>() };

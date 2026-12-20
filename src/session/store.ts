@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { encodeEvent, isAgentEvent, type AgentEvent, type EventPayload } from '../agent/events.ts';
 import { isRecord } from '../config/schema.ts';
-import { redactedJson, appendLine, InvalidLedgerJson, loadLines, recoverLedger, verifyChain, type LedgerRecord } from '../ledger.ts';
+import { redactedJson, appendLine, environmentSecrets, InvalidLedgerJson, loadLines, recoverLedger, verifyChain, type LedgerRecord } from '../ledger.ts';
 import { acquireLock, RunLockedError } from '../run-lock.ts';
 import { safePath } from '../safe-path.ts';
 import { metadata, type SessionMeta, type SessionStart } from './metadata.ts';
@@ -71,9 +71,9 @@ function readEvents(path: string, id: string) {
   return { events, integrity };
 }
 
-function writeMeta(dir: string, meta: SessionMeta) {
+function writeMeta(dir: string, meta: SessionMeta, secrets: string[] = environmentSecrets()) {
   const path = safePath(dir, 'meta.json');
-  const json = redactedJson(meta);
+  const json = redactedJson(meta, undefined, secrets);
   try {
     if (isDeepStrictEqual(JSON.parse(readFileSync(path, 'utf8')), JSON.parse(json))) return;
   } catch (error) {
@@ -89,19 +89,25 @@ function writeMeta(dir: string, meta: SessionMeta) {
   }
 }
 
-function record(path: string, event: AgentEvent) {
-  return appendLine(path, redactedEvent(event)) as StoredEvent;
-}
-
-function redactedEvent(event: AgentEvent): AgentEvent {
-  return JSON.parse(encodeEvent(withoutChain(event)));
+function redactedEvent(event: AgentEvent, extraSecrets: readonly string[] = []): AgentEvent {
+  return JSON.parse(encodeEvent(withoutChain(event), [...extraSecrets]));
 }
 
 export class SessionStore {
   readonly #root: string;
+  readonly #extraSecrets: readonly string[];
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, secrets: readonly string[] = []) {
     this.#root = resolve(dataDir);
+    this.#extraSecrets = secrets.filter(Boolean);
+  }
+
+  #secrets() {
+    return environmentSecrets().concat(this.#extraSecrets);
+  }
+
+  #record(path: string, event: AgentEvent) {
+    return appendLine(path, redactedEvent(event, this.#extraSecrets), undefined, this.#secrets()) as StoredEvent;
   }
 
   get dataDir() { return this.#root; }
@@ -145,9 +151,9 @@ export class SessionStore {
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, '.new-'));
     const path = join(dir, 'events.jsonl');
-    const first = record(path, { ...start, sessionId: id }) as SessionStart;
-    const stored = events.map(event => record(path, { ...event, sessionId: id }));
-    writeMeta(dir, metadata(first, stored));
+    const first = this.#record(path, { ...start, sessionId: id }) as SessionStart;
+    const stored = events.map(event => this.#record(path, { ...event, sessionId: id }));
+    writeMeta(dir, metadata(first, stored), this.#secrets());
     renameSync(dir, destination);
     return { id, append: (event: AgentEvent) => this.append(id, event) };
   }
@@ -172,15 +178,15 @@ export class SessionStore {
     await this.#locked(id, dir => {
       const { events, integrity } = this.#read(dir, id);
       requireIntact(integrity);
-      events.push(record(safePath(dir, 'events.jsonl'), event));
-      writeMeta(dir, metadata(events[0] as SessionStart, events.slice(1)));
+      events.push(this.#record(safePath(dir, 'events.jsonl'), event));
+      writeMeta(dir, metadata(events[0] as SessionStart, events.slice(1)), this.#secrets());
     });
   }
 
   async load(id: string): Promise<Loaded> {
     return this.#locked(id, dir => {
       const loaded = this.#read(dir, id);
-      if (loaded.integrity.ok && loaded.meta) writeMeta(dir, loaded.meta);
+      if (loaded.integrity.ok && loaded.meta) writeMeta(dir, loaded.meta, this.#secrets());
       return loaded;
     });
   }
@@ -228,8 +234,8 @@ export class SessionStore {
     const { events, integrity } = await this.load(id);
     requireIntact(integrity);
     const [start, ...rest] = events;
-    const first = redactedEvent({ ...(start as SessionStart), cwd: '.', cwdHash: undefined }) as SessionStart;
-    const portable = rest.map(redactedEvent);
+    const first = redactedEvent({ ...(start as SessionStart), cwd: '.', cwdHash: undefined }, this.#extraSecrets) as SessionStart;
+    const portable = rest.map(event => redactedEvent(event, this.#extraSecrets));
     return { format, meta: metadata(first, portable), events: [first, ...portable] };
   }
 

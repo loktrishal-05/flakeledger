@@ -25,7 +25,7 @@ const help = `Usage: flakeledger [--help | --version]
   doctor --scan
   redteam [--out runs/redteam.json]
   stats [--days N] [--project] [--json]
-  exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes] [--trust-project]
+  exec [prompt|-] [--model provider/model] [--agent build|plan|explore] [--mode plan|build|auto] [--yes] [--review] [--trust-project]
     [--file|-f path] [--json] [--output-last-message file] [--max-turns N] [--timeout seconds]
     [--continue|-c | --session id | --no-session]
   sessions list [--json]

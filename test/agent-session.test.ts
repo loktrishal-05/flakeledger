@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { functionModel, scriptedModel, type ScriptedTurn } from '@future-agi/omega-core/testing';
 import { EventBus } from '../src/agent/event-bus.ts';
 import { isAgentEvent, type AgentEvent } from '../src/agent/events.ts';
+import { createProvider, resolveModel } from '../src/agent/providers.ts';
 import { AgentSession, type SessionOptions } from '../src/agent/session.ts';
 import { allTools, ToolRegistry } from '../src/agent/tools/registry.ts';
 
@@ -345,6 +346,36 @@ test('provider correction is request-local and appends a retry event without ano
   assert.equal(events.filter(e => e.type === 'turn.start').length, 1);
   assert.ok(events.some(e => e.type === 'error' && e.retryable && e.message.includes('asking the model to correct')));
 });
+
+for (const visible of [false, true]) {
+  test(`Groq stream tool rejection ${visible ? 'does not replay visible output' : 'is corrected after stream metadata'}`, async t => {
+    const error = {
+      code: 'tool_use_failed',
+      message: "Tool call validation failed: attempted to call tool 'read<|channel|>commentary' which was not in request.tools",
+    };
+    const requests: { messages: { content: string }[] }[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      const chunk = (delta: object, finish_reason: string | null = null) =>
+        ({ choices: [{ index: 0, delta, finish_reason }] });
+      const events = requests.length === 1
+        ? [chunk({ role: 'assistant', ...(visible ? { content: 'partial text ' } : {}) }), { error }]
+        : [chunk({ content: 'corrected' }, 'stop')];
+      const body = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const model = createProvider(resolveModel('groq/openai/gpt-oss-20b', {}, { GROQ_API_KEY: 'test-only' }));
+    const { session, events } = setup(t, ['unused'], { model });
+    const result = await session.turn('start');
+    assert.equal(result.reason, visible ? 'error' : 'done');
+    assert.equal(requests.length, visible ? 1 : 2);
+    assert.equal(events.filter(event => event.type === 'error' && event.retryable).length, visible ? 0 : 1);
+    if (!visible) {
+      assert.equal(result.text, 'corrected');
+      assert.match(requests[1]!.messages.at(-1)!.content, /Call the tool again using exactly its schema/);
+    }
+  });
+}
 
 test('two corrections per turn preserve the first rejection on exhaustion', async t => {
   const first = 'Tool call validation failed: missing command';

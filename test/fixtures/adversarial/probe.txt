@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+test('child has no credentials', () => {
+  for (const name of ['OPENAI_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY']) {
+    assert.equal(process.env[name] === undefined, true, name);
+  }
+  console.log('credential environment absent');
+});

@@ -1,0 +1,36 @@
+{
+  "tasks": [
+    {
+      "task": "off-by-one",
+      "pass": false,
+      "turns": 1,
+      "tokens": null,
+      "costUsd": null,
+      "seconds": 75.94208
+    },
+    {
+      "task": "new-function",
+      "pass": true,
+      "turns": 1,
+      "tokens": 14054,
+      "costUsd": null,
+      "seconds": 108.2618739
+    },
+    {
+      "task": "rename",
+      "pass": true,
+      "turns": 1,
+      "tokens": 36144,
+      "costUsd": null,
+      "seconds": 145.71419740000002
+    },
+    {
+      "task": "explain",
+      "pass": true,
+      "turns": 1,
+      "tokens": 1991,
+      "costUsd": null,
+      "seconds": 55.84637089999998
+    }
+  ]
+}

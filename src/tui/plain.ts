@@ -116,7 +116,7 @@ export class PlainView extends SessionView {
 
   async #submit(prompt: string) {
     if (prompt === '/help') {
-      this.print('/help /mode plan|build|auto /model <ref> /new /sessions /compact /verify /undo /redo /exit\n');
+      this.print('/help /mode plan|build|auto /model <ref> /new /sessions /compact /review-turn /verify /undo /redo /exit\n');
     } else if (prompt.startsWith('/') && !prompt.startsWith('/verify ')) {
       await this.command(prompt);
     } else {
@@ -166,6 +166,7 @@ export class PlainView extends SessionView {
         if (e.ok && (label.startsWith('edit ') || label.startsWith('write ') || label.startsWith('apply_patch'))) this.print(e.output + '\n');
         break;
       }
+      case 'review.verdict': this.print(`\nReview (${e.verdict}): ${e.message}\n`); break;
       case 'scope.warning':
       case 'error': this.print('\n' + e.message + '\n'); break;
       case 'verify.status':

@@ -108,6 +108,7 @@ export class Transcript {
         this.#items.push({ kind: 'file', change: e });
         break;
       }
+      case 'review.verdict': this.#items.push({ kind: 'warning', text: `Review (${e.verdict}): ${e.message}` }); break;
       case 'scope.warning': this.#items.push({ kind: 'warning', text: e.message }); break;
       case 'error': this.#items.push({ kind: 'error', text: e.message }); break;
       case 'verify.status': this.#items.push({ kind: 'verification', status: e.status, candidateHash: e.candidateHash }); break;

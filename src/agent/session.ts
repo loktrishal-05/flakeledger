@@ -20,6 +20,7 @@ import { McpManager } from './mcp.ts';
 import { makeEvent, type EventPayload, type EventType, type SubagentTag, type VerificationRecord } from './events.ts';
 import { evaluate, failClosed, GrantStore, restrictMode, type Mode, type Rule } from './permissions.ts';
 import type { AgentDefinition } from './prompt/agents.ts';
+import { reviewVerdict, turnReviewer } from './review.ts';
 import { task } from './tools/task.ts';
 import { todoStore } from './tools/todo.ts';
 import { bash } from './tools/bash.ts';
@@ -41,6 +42,7 @@ export type SessionOptions = {
   headless?: boolean;
   maxTurns?: number; approve?: (req: ApprovalRequest) => Promise<Choice>; contextWindow?: number;
   lean?: FlakeConfig['lean'];
+  review?: { enabled: boolean };
   compaction?: { auto?: boolean; threshold?: number };
   onMasked?: () => void;
   onTitle?: (title: string) => void;
@@ -307,7 +309,8 @@ function messageStream(emit: Emit) {
 }
 
 function conversation(messages: readonly Message[]) {
-  return messages.slice(messages[0]?.role === 'system' ? 1 : 0);
+  return messages.slice(messages[0]?.role === 'system' ? 1 : 0).map(message =>
+    message.role === 'assistant' ? redact(message, { providersOnly: true }) : message);
 }
 
 function agentTools(registry: ToolRegistry, mode: Mode, allowed: AgentDefinition['tools']) {
@@ -360,6 +363,7 @@ export class AgentSession {
     await this.#mcp?.closeAll();
   }
   usageTotals() { return { ...this.#totals }; }
+  setReview(enabled: boolean) { this.#options.review = { enabled }; }
   setMode(mode: Mode, systemPrompt = this.#options.systemPrompt) {
     this.#options.mode = restrictMode(mode, this.#options.ceiling ?? mode);
     this.#options.systemPrompt = systemPrompt;
@@ -410,8 +414,8 @@ export class AgentSession {
       },
     };
     const scope = this.#subagent ? this.#scope : new ScopeGuard();
-    const ctx: ToolContext = {
-      sessionId, cwd, signal, readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
+    const ctx: ToolContext & Pick<SessionOptions, 'inspectionOnly'> = {
+      sessionId, cwd, signal, inspectionOnly: options.inspectionOnly, readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
       recordEdit: scope && ((path, before, after) => scope.record(path, before, after)),
       ask: options.ask, webfetch: options.webfetch,
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,
@@ -468,9 +472,13 @@ export class AgentSession {
       result = { reason: signal.aborted ? 'cancelled' : 'error', text: '' };
     }
     if (!this.#subagent) {
-      // Scope corrections may change the candidate, so verify only after scope review.
+      if (options.review?.enabled && result.reason === 'done' && !signal.aborted) {
+        result = await this.#reviewChanges(run, prompt, result);
+      }
+      // Review corrections are subject to the same scope and verification checks as initial edits.
       result = await this.#reviewScope(run, areas, result);
       result = await this.#complete(run, result);
+      if (result.verification) result.text += `\n\nVerification: ${result.verification}.`;
     }
     const { reason, verification, candidateHash } = result;
     emit('turn.end', { reason, durationMs: performance.now() - start, verification, candidateHash });
@@ -483,6 +491,31 @@ export class AgentSession {
         }
       }
       if (turn === 1 && options.onTitle && !isTirion(options.model)) void generateTitle(options.model, redact(prompt, { providersOnly: true })).then(options.onTitle);
+    }
+    return result;
+  }
+
+  async #reviewChanges(run: Run, prompt: string, result: TurnResult): Promise<TurnResult> {
+    const { scope, ctx, emit, options } = run;
+    try {
+      const diff = scope?.diff();
+      if (!diff) return result;
+      const input = scrub(`Task:\n${prompt}\nFinal turn diff:\n${diff}`, environmentSecrets(options.env));
+      const response = await this.#delegate(run, { agent: turnReviewer.id, prompt: input.slice(0, 100_000) }, ctx, turnReviewer);
+      const verdict = reviewVerdict(scrub(response.output, environmentSecrets(options.env)));
+      emit('review.verdict', { verdict: verdict.verdict, message: verdict.findings });
+      if (verdict.verdict === 'blocking' && !ctx.signal.aborted) {
+        try {
+          const correction = await this.#run(run, `Advisory reviewer findings. Evaluate and correct concrete issues within the original task:\n${verdict.findings}`);
+          if (correction.reason === 'done') result = { ...result, text: correction.text };
+        } catch {
+          if (!ctx.signal.aborted) emit('error', { message: 'Reviewer correction did not complete.' });
+        }
+        if (ctx.signal.aborted) return { ...result, reason: 'cancelled' };
+      }
+    } catch {
+      if (ctx.signal.aborted) return { ...result, reason: 'cancelled' };
+      emit('review.verdict', { verdict: 'unavailable', message: 'Review did not complete.' });
     }
     return result;
   }
@@ -531,8 +564,7 @@ export class AgentSession {
       if (current.status !== initial.status || current.candidateHash !== initial.candidateHash) emit('verify.status', current);
       state = current;
     }
-    return { ...result, verification: state.status, candidateHash: state.candidateHash,
-      text: `${result.text}\n\nVerification: ${state.status}.` };
+    return { ...result, verification: state.status, candidateHash: state.candidateHash };
   }
 
   #selectAgent(run: Run, explicitModel: boolean) {
@@ -549,9 +581,9 @@ export class AgentSession {
     options.registry = agentTools(registry, options.mode, tools);
   }
 
-  async #delegate(parent: Run, { agent: id, prompt }: { agent: string; prompt: string }, ctx: ToolContext) {
+  async #delegate(parent: Run, { agent: id, prompt }: { agent: string; prompt: string }, ctx: ToolContext, builtIn?: AgentDefinition) {
     const { options, grants } = parent;
-    const selected = options.agents?.find(entry => entry.id === id && entry.scope !== 'primary');
+    const selected = builtIn ?? options.agents?.find(entry => entry.id === id && entry.scope !== 'primary');
     if (!selected) throw new Error('Unknown subagent');
     if (this.#activeTasks >= 4) throw new Error('Maximum of 4 concurrent subagents reached');
     const signal = AbortSignal.any([parent.ctx.signal, ctx.signal]);
@@ -567,6 +599,7 @@ export class AgentSession {
         ...options, ...agentModel(options, selected.model),
         sessionId, bus, registry, mode, agents: undefined, onTitle: undefined, store: undefined,
         evidenceDataDir: options.evidenceDataDir ?? options.store?.dataDir,
+        mcp: undefined, review: undefined,
         compaction: { auto: false }, systemPrompt: selected.prompt ?? this.#options.systemPrompt,
         approve: options.approve && (request => options.approve!({
           ...request, callId: `${sessionId}:${request.callId}`, title: `${id}: ${request.title}`,

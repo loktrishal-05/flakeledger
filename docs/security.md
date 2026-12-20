@@ -129,3 +129,13 @@ changes between catalog inspection and execution. Transport responses are parsed
 Omega before the display cap. The secret scanner is heuristic and session memory
 does not cover arbitrary shell output, secrets reconstructed from fragments or
 previous sessions. Use independent network isolation for untrusted subprocesses.
+
+## Regression coverage
+
+Run `node --test test/adversarial.test.ts` to exercise the combined security
+policies with a scripted provider, temporary repositories, a local MCP fixture
+and randomly generated synthetic credentials. The suite checks blocked actions,
+model requests, session hash chains, JSON output, receipt files and publication
+scan findings. Workflow edits are tested with an explicit user-level deny rule.
+Link cases report when the operating system refuses their setup. Child-process
+checks require a runtime that permits spawning local executables.

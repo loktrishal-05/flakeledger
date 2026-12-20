@@ -40,6 +40,7 @@ test('missing usage and pricing remain unknown', () => {
 test('provider key follows the preset and change checks require exact paths', () => {
   assert.equal(providerKey('groq/openai/gpt-oss-120b'), 'GROQ_API_KEY');
   assert.equal(providerKey('gemini/model'), 'GEMINI_API_KEY');
+  assert.equal(providerKey('nvidia/nvidia/nemotron-3.5-lightning-30b-a3b'), 'NVIDIA_API_KEY');
   assert.equal(providerKey('ollama/model'), undefined);
   assert.throws(() => providerKey('unknown/model'));
   assert.throws(() => providerKey('groq'));

@@ -123,6 +123,7 @@ export async function startTui(options: Options) {
   }
   let undo: ReturnType<typeof sessionUndo>;
   let turnNumber: number;
+  let reviewEnabled = config.review?.enabled ?? false;
   let agent: AgentSession | undefined;
   let baseModel: ReturnType<typeof modelOptions> | undefined;
   let controller: AbortController | undefined;
@@ -168,6 +169,13 @@ export async function startTui(options: Options) {
       const text = `${events} events · chain ${ok ? 'verified' : 'invalid'}`;
       if (view instanceof PlainView) view.print(text.replace('·', '-') + '\n');
       else app!.ctx.toasts.push({ kind: ok ? 'success' : 'error', text }, app!.ctx.now());
+    },
+    onReview() {
+      reviewEnabled = !reviewEnabled;
+      agent?.setReview(reviewEnabled);
+      const text = `End-of-turn review ${reviewEnabled ? 'enabled' : 'disabled'}`;
+      if (view instanceof PlainView) view.print(text + '\n');
+      else app!.ctx.toasts.push({ kind: 'success', text }, app!.ctx.now());
     },
     onCompact() {
       if (!agent) throw new Error('Compaction unavailable');
@@ -219,7 +227,7 @@ export async function startTui(options: Options) {
     baseModel ??= modelOptions(ref);
     return new AgentSession({
       agents, resolveModel: modelOptions,
-      compaction: config.compaction, lean: config.lean,
+      review: { enabled: reviewEnabled }, compaction: config.compaction, lean: config.lean,
       onMasked() {
         const text = 'Secret masked before model transmission.';
         if (view instanceof PlainView) view.print(text + '\n');

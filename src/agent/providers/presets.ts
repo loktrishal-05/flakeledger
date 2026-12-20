@@ -21,6 +21,8 @@ export const PRESETS: Readonly<Record<string, Preset>> = {
     apiKeyEnv: 'DEEPSEEK_API_KEY', label: 'DeepSeek', model: 'deepseek-chat' },
   mistral: { type: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1',
     apiKeyEnv: 'MISTRAL_API_KEY', label: 'Mistral', model: 'mistral-small-latest' },
+  nvidia: { type: 'openai-compatible', baseUrl: 'https://integrate.api.nvidia.com/v1',
+    apiKeyEnv: 'NVIDIA_API_KEY', label: 'NVIDIA', model: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
   ollama: { type: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
     label: 'Ollama', model: 'llama3.2' },
   tirion: { type: 'tirion', label: 'Tirion', model: 'build' },

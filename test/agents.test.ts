@@ -294,3 +294,40 @@ test('delegated edits count toward the parent lean scope only', async t => {
   assert.equal(warnings[0]?.subagent, undefined);
   assert.deepEqual(events.filter(e => e.type === 'scope.warning' || e.type === 'verify.status').map(e => e.type), ['scope.warning', 'verify.status']);
 });
+
+for (const verdict of ['clear', 'blocking'] as const) {
+  test(`end-of-turn reviewer is isolated and bounded (${verdict})`, async t => {
+    // Reviewer uses the parent's model in an independent conversation.
+    const correction = verdict === 'blocking' ? [
+      call('write', { path: 'correction.txt', content: 'fixed' }), 'corrected',
+    ] : [];
+    const model = scriptedModel({ turns: [write, 'done', call('write', { path: 'forbidden.txt', content: 'bad' }),
+      JSON.stringify({ verdict, findings: 'Check new.txt behavior' }), ...correction, 'No verification run'] });
+    const { session, events, cwd } = await setup(t, model, model, {
+      review: { enabled: true }, configRules: [{ tool: '*', action: 'allow' }],
+    });
+    await session.turn('Create a note');
+    const reviews = events.filter(e => e.type === 'review.verdict');
+    assert.equal(reviews.length, 1);
+    assert.equal(reviews[0]?.verdict, verdict);
+    assert.deepEqual(model.requests[2]?.tools?.map(tool => tool.name), ['read', 'glob', 'grep']);
+    assert.match(JSON.stringify(model.requests[2]?.messages), /Create a note.*new.txt/);
+    assert.match(JSON.stringify(model.requests.at(-1)?.messages), /Verification for the current candidate/);
+    assert.throws(() => readFileSync(join(cwd, 'forbidden.txt')));
+    assert.equal(model.requests.length, verdict === 'blocking' ? 7 : 5);
+    if (verdict === 'blocking') {
+      assert.match(JSON.stringify(model.requests[4]?.messages), /Advisory reviewer findings/);
+      assert.match(JSON.stringify(model.requests.at(-1)?.messages), /correction.txt/);
+      assert.equal(readFileSync(join(cwd, 'correction.txt'), 'utf8'), 'fixed');
+    }
+  });
+}
+
+test('review skips unchanged turns and defaults off', async t => {
+  const model = scriptedModel({ turns: ['unchanged', write, 'done'] });
+  const { session, events } = await setup(t, model, model, { review: { enabled: true }, configRules: [{ tool: '*', action: 'allow' }] });
+  await session.turn('inspect');
+  session.setReview(false);
+  await session.turn('write');
+  assert.equal(events.filter(e => e.type === 'review.verdict').length, 0);
+});

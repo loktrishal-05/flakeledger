@@ -1,91 +1,367 @@
+<div align="center">
+
 # FlakeLedger
 
-FlakeLedger is a flaky-test fixer and a terminal coding agent. It finds intermittent tests overnight, asks Tirion for fixes and gives reviewers a receipt showing which failures the patch survived on replay. The interactive agent supports repository exploration, editing, test execution and recorded coding sessions using Omega's model runtime.
+**An overnight flaky-test fixer you can trust to admit what it fixed, what failed, and what still needs a human.**
+
+[![CI](https://github.com/loktrishal-05/flakeledger/actions/workflows/ci.yml/badge.svg)](https://github.com/loktrishal-05/flakeledger/actions/workflows/ci.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=alert_status)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=coverage)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
+[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=bugs)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
+[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=vulnerabilities)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522.18-339933)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Models propose; code and execution decide.**
 
-## Results
+**Demo video:** add the unlisted YouTube link here (under 3 minutes; shows Tirion, the Omega agents, and the real restart).
+
+</div>
+
+---
+
+FlakeLedger runs your test suite overnight, one seed at a time, and records every attempt in an append-only, hash-chained ledger. When a test both passes and fails on the same commit, a team of **Omega** agents takes over:
+
+- **Tirion** proposes a patch in an isolated Git worktree.
+- Deterministic **guards** reject patches that cheat.
+- A **replay** on the original failing seeds and on fresh seeds decides whether the fix holds.
+- **SonarQube Cloud** gates the draft pull request.
+
+In the morning a human reads a report counted from the ledger, opens a receipt for each patch, and decides what to merge. Nothing is merged automatically.
+
+## Contents
+
+1. [Why this exists](#why-this-exists)
+2. [Results at a glance](#results-at-a-glance)
+3. [What a night looks like](#what-a-night-looks-like)
+4. [System architecture](#system-architecture)
+5. [Agent roles and handoffs](#agent-roles-and-handoffs)
+6. [End-to-end workflow](#end-to-end-workflow)
+7. [Fix lifecycle state machine](#fix-lifecycle-state-machine)
+8. [Data model: the ledgers](#data-model-the-ledgers)
+9. [Verdicts and verification](#verdicts-and-verification)
+10. [Crash recovery design](#crash-recovery-design)
+11. [SonarQube integration](#sonarqube-integration)
+12. [Safety and anti-cheat](#safety-and-anti-cheat)
+13. [Quality engineering](#quality-engineering)
+14. [Repository layout](#repository-layout)
+15. [Install and run](#install-and-run)
+16. [Pull the plug](#pull-the-plug)
+17. [Sample morning report](#sample-morning-report)
+18. [Built-in agent](#built-in-agent)
+19. [Tools used](#tools-used)
+20. [Claims and non-claims](#claims-and-non-claims)
+21. [Known limits](#known-limits)
+
+## Why this exists
+
+Flaky tests are a tax every team pays and nobody owns. The usual responses all erode trust in the suite:
+
+| Common response | What it costs |
+| --- | --- |
+| `.skip` the test | Coverage silently disappears. |
+| Add retries | The bug stays; CI just stops reporting it. |
+| Raise the timeout | Slower suite; the race still exists. |
+| Let an AI agent "fix" it | The agent can claim success, weaken an assertion, or repeat work after a crash. |
+
+FlakeLedger is built around four design principles:
+
+1. **Evidence over assertion.** A model's text never sets a verdict or a ledger state. Verdicts come from rule-based classification of recorded attempts; fixes are accepted only after replay.
+2. **Append-only, tamper-evident history.** Every attempt, event, side effect and receipt is a SHA-256 hash-chained JSONL record. Failures are preserved, never rewritten.
+3. **Crash-safe by construction.** Every unit of work has a deterministic key. A restart skips what is durable and reconciles side effects against remote state before repeating them.
+4. **A human merges.** Draft PRs start `UNVERIFIED`. Missing gate evidence is never a pass.
+
+## Results at a glance
 
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Official unattended run (R06) | 17 Dec 2026, 08:40:37 → 15:05:39 IST (6 h 25 min). 71,098 attempts; verdicts matched the fixture manifest. | [Run log](runs/official-6h-2026-12-17/README.md) · [PR #20](https://github.com/loktrishal-05/flakeledger/pull/20) |
 | `verify-run --official` | PASS. Largest work gap: 5 min; 1 clock regression of 3 ms. | [Audit](runs/official-6h-2026-12-17/README.md) |
-| Recovery | Memory pressure killed the process tree at 11:37:43 IST. The build orchestrator (no human) ran `resume` at 11:40:19 IST, which recovered the stale lock and kept 30,352 completed `runKeys`; 0 duplicates. | [Restart timeline](runs/official-6h-2026-12-17/README.md) |
-| Tirion on the official run | 3/4 flakes `PATCHED` and `REPLAY_OK`. The order flake ended in `ERROR`: attempt 2 diagnosed it but made no edit. Publishing was off. | [Fixer outcomes](runs/official-6h-2026-12-17/README.md) |
+| Recovery | Memory pressure killed the process tree at 11:37:43 IST. The build orchestrator (no human) ran `resume` at 11:40:19 IST, recovered the stale lock and kept 30,352 completed `runKeys`; 0 duplicates. | [Restart timeline](runs/official-6h-2026-12-17/README.md) |
+| Tirion on the official run | 3/4 flakes `PATCHED` and `REPLAY_OK`. The order flake ended in `ERROR`: attempt 2 diagnosed it but made no edit (fixed later in PR #14). Publishing was off. | [Fixer outcomes](runs/official-6h-2026-12-17/README.md) |
 | Live publishing | Tirion patched 3/3 flakes; 3/3 `REPLAY_OK`. SonarQube gate OK, receipts `READY_FOR_REVIEW`, PR bodies `VERIFIED`. | [Demo run](runs/demo-publish-2026-12-17/README.md) · [PR #17](https://github.com/loktrishal-05/flakeledger/pull/17) |
-| Duplicate publishing effects | 0 in the live demo. Nothing merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
-| `npm run acceptance` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-2026-12-17.md) · [PR #20](https://github.com/loktrishal-05/flakeledger/pull/20) |
+| Duplicate publishing effects | 0 in the live demo. Nothing was merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
+| `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-9c58438.md) |
 | Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
 
 The [live demo](runs/demo-publish-2026-12-17/README.md) opened draft PRs [#1](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1), [#2](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2) and [#3](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3) on `loktrishal-05/flakeledger-demo-shop` and exposed a [Sonar gate recognition bug fixed in #16](https://github.com/loktrishal-05/flakeledger/pull/16).
 The [official run](runs/official-6h-2026-12-17/README.md) led to fixes for [no-change retries (#14)](https://github.com/loktrishal-05/flakeledger/pull/14) and [clock-step tolerance (#19)](https://github.com/loktrishal-05/flakeledger/pull/19). A flaky test in our own suite exposed a [run-lock bug under PID reuse (#21)](https://github.com/loktrishal-05/flakeledger/pull/21).
 
-## Terminal coding agent (v2)
+## What a night looks like
 
-### Install and start
-
-Install Node.js 22.18 or newer and Git. From the FlakeLedger checkout, run `npm ci`. TypeScript runs directly without a build step. The package declares a `flakeledger` executable. From the source checkout, substitute `npm run fl --` for `flakeledger` in the commands below.
-
-Set a model provider's API key in your shell (for example, `GEMINI_API_KEY` or `OPENAI_API_KEY`), or start a local Ollama model. Run `flakeledger models` to see available model references and credential status. Use `--model provider/model` to select one, and `flakeledger config` to inspect resolved settings.
-
-| Command | Purpose |
+| Time | What happens |
 | --- | --- |
-| `flakeledger` | Open the full-screen terminal UI. |
-| `flakeledger exec "Explain the test suite" --mode plan` | Run a single headless prompt. Supports piped input, `--file` attachments and `--json` event output. |
-| `flakeledger --plain` | Use line-based chat. |
-| `flakeledger completion bash` | Print the shell completion script (also supports `zsh`, `fish` and `powershell`). |
-| `flakeledger watch runs/night` | Open the read-only live desk for a shift. |
-| `flakeledger report --run-dir runs/night` | Read the report for an unattended shift. |
+| 23:00 | Hunter runs seeds and test orders, recording every attempt in the ledger. |
+| 01:00 | A flake reproduces. Fixer hands the test to Tirion in a Git worktree. |
+| 01:20 | Guards pass, Verifier replays failing and fresh seeds, a receipt is written, and the Publisher opens a draft PR and waits on the SonarQube gate. |
+| 03:12 | The process tree dies. In the official run this was memory pressure at 11:37:43 IST. |
+| 03:13 | `resume` recovers the stale lock. 30,352 completed `runKeys` are kept and no work is repeated. |
+| 07:00 | The morning report lists verdicts, what failed, what awaits a human, and links to receipts. |
 
-See the [terminal UI guide](docs/tui.md) for model setup, slash commands and key bindings, and the [shell completion guide](docs/completion.md) for loading completion scripts.
+## System architecture
 
-For HTTP 429 responses before streaming starts, the agent uses the provider’s retry delay or exponential backoff. It adds 0–500 ms of random jitter to spread out retries. Each wait is capped at 60 seconds, with a total wait budget of 180 seconds per request. A provider delay above either limit fails immediately.
+FlakeLedger is a single Node.js process per shift. It needs no build step, no database and no server: durable state lives in hash-chained JSONL files inside the run directory. A supervisor script restarts the process with `resume` if it dies.
 
-### Modes and agents
+```mermaid
+flowchart LR
+    subgraph Operator
+        CLI["flakeledger CLI<br/>run · resume · report · verify-run"]
+        SUP["Supervisor<br/>overnight.ps1 / overnight.sh"]
+    end
 
-- **Plan** (`--mode plan`) allows exploration and planning while restricting edits and command execution.
-- **Build** (`--mode build`) asks for approval on edits and shell commands by default.
-- **Auto** (`--mode auto`) allows operations permitted by the rules. Denials still apply.
+    subgraph Shift["Shift process (src/shift.ts)"]
+        LOCK["Run lock<br/>pid + host + token"]
+        WF["Omega workflow<br/>hunter-shift"]
+        subgraph Crew["Omega crew"]
+            H["Hunter<br/>seeded attempts"]
+            C["Classify<br/>rule-based verdicts"]
+            F["Fixer<br/>bounded patch"]
+            V["Verifier<br/>guards + replay"]
+            P["Publisher<br/>intent ledger"]
+            R["Reporter<br/>ledger-counted report"]
+        end
+    end
 
-Switch modes in chat with `/mode plan`, `/mode build` or `/mode auto`. Headless `exec` rejects operations requiring approval unless `--yes` is supplied. Explicit denials still apply.
+    subgraph Evidence["Run directory (append-only)"]
+        A[("attempts.jsonl")]
+        E[("events.jsonl")]
+        FX[("effects.jsonl")]
+        RC[("receipts.jsonl<br/>receipts/")]
+        CK[("omega-checkpoint.json")]
+        MR["morning-report.md"]
+    end
 
-The built-in agents are `build` and `plan` for primary sessions, and `explore` and `general` for delegated tasks. Select a primary agent with `flakeledger --agent plan`. List agents with `flakeledger agents`. Project-specific agents can be defined in `.flakeledger/agents/<name>.md` or in the `agent` section of `.flakeledger/config.json`. Markdown front matter supports a description, model, scope (`mode: primary`, `subagent` or `all`), permission mode and tool list. The body supplies the agent prompt.
+    subgraph External
+        T["Tirion<br/>headless, in a Git worktree"]
+        G["Git + GitHub<br/>draft PRs"]
+        S["SonarQube Cloud<br/>quality gate"]
+    end
 
-Enable [end-of-turn review](docs/review.md) with `flakeledger exec --review` or `/review-turn` in chat. The reviewer’s advice goes through the usual scope and verification checks before completion.
-
-### Custom commands and MCP
-
-Place Markdown commands in `.flakeledger/commands/` and invoke them as slash commands in chat. Templates support `$ARGUMENTS` for the full argument string and `$1` for the first argument. Run `flakeledger commands` to list them. The [example commands](examples/commands/) include `/review`, `/test-flaky` and `/explain`, with instructions for copying them into your project.
-
-Configure Model Context Protocol (MCP) servers in the `mcp` section of `.flakeledger/config.json`. Local servers use `type: "local"` with a command array, and remote servers use `type: "remote"` with a URL. `flakeledger mcp list` connects to configured servers and displays their status and tools. In interactive sessions, `/mcp` shows server status and discovered tools are subject to the agent's permission rules.
-
-See the [MCP integration guide](docs/integrations.md) for opt-in Context7, GitHub and filesystem examples.
-
-### Themes and sessions
-
-Choose a theme with `flakeledger --theme daybook` or `/theme night-shift`. Extra themes are bundled, and custom JSON themes can live in `.flakeledger/themes/`. Control animation with `--motion auto`, `full`, `reduced` or `off`.
-
-Use `flakeledger sessions list` to find saved sessions, `flakeledger -c` to continue the latest one in the project, or `flakeledger --session <id>` to resume a particular session. The `sessions` command also supports `show`, `verify`, `export`, `import` and `delete`. Session events are hash-chained. `flakeledger stats` reports recorded token usage and cost.
-
-In interactive sessions, `/undo` and `/redo` restore file changes by turn using Git-backed snapshots when Git and a writable project directory are available. Review the resulting changes before proceeding. Use `/verify` to check the session event chain, or ask the agent to use the `hunt`, `replay` and `verify` tools to test a proposed flaky-test fix.
-
-## How it works
-
-```text
-Hunter       record seed, test order and outcome; classify from the ledger
-  -> Fixer       Omega CommandSubagentRunner -> headless Tirion in a Git worktree
-  -> Verifier    guards -> base re-check -> replay failing and fresh seeds in a clean worktree
-  -> Publisher   intent ledger -> push -> draft PR -> SonarQube gate (opt-in)
-  -> Reporter    morning-report.md with verdicts, failures and links to receipts
+    SUP --> CLI --> LOCK --> WF
+    WF --> H --> C --> F --> V --> P
+    V --> R
+    H --> A
+    WF --> E
+    WF --> CK
+    F <-->|"prompt / diff"| T
+    V --> RC
+    P --> FX
+    P --> G
+    G --> S
+    P <-->|"poll gate"| S
+    R --> MR
 ```
 
-State machine (successful publication): `DETECTED → QUEUED → PATCHING → PATCHED → GUARD_OK → REPLAY_OK → PUSH_INTENT → PUSHED → PR_INTENT → PR_OPEN → SONAR_PENDING → READY_FOR_REVIEW`.
+| Layer | Responsibility | Key modules |
+| --- | --- | --- |
+| Entry points | CLI, argument validation, health checks, supervisors | [`cli.ts`](src/cli.ts), [`doctor.ts`](src/doctor.ts), [`scripts/overnight.*`](scripts/) |
+| Orchestration | Shift loop, time budget, STOP file, heartbeats, Tirion call budget | [`shift.ts`](src/shift.ts), [`budget.ts`](src/budget.ts), [`run-lock.ts`](src/run-lock.ts) |
+| Agent runtime | Omega workflow, crew definition, checkpoints, declared handoffs | [`omega/shift-workflow.ts`](src/omega/shift-workflow.ts), [`omega/crew.ts`](src/omega/crew.ts) |
+| Hunting | Seeded, isolated test execution and classification | [`runner.ts`](src/runner.ts), [`classify.ts`](src/classify.ts), [`target.ts`](src/target.ts) |
+| Repair | Worktree scratch space, headless Tirion, retry budget | [`fixer.ts`](src/fixer.ts), [`omega/fix-batch.ts`](src/omega/fix-batch.ts), [`omega/tirion.ts`](src/omega/tirion.ts) |
+| Verification | Guards, base re-check, replay, receipts | [`guards.ts`](src/guards.ts), [`verifier.ts`](src/verifier.ts), [`receipt.ts`](src/receipt.ts), [`omega/verify-batch.ts`](src/omega/verify-batch.ts) |
+| Publication | Exactly-once push and PR, SonarQube gate polling | [`publisher.ts`](src/publisher.ts), [`effects.ts`](src/effects.ts), [`sonar.ts`](src/sonar.ts) |
+| Evidence | Hash-chained ledgers, redaction, reports, offline audit | [`ledger.ts`](src/ledger.ts), [`security/redact.ts`](src/security/redact.ts), [`report.ts`](src/report.ts), [`verify-run.ts`](src/verify-run.ts) |
 
-Hunter looks for both a pass and a failure on the same test. A runner error alone is not a flake. The Verifier checks that the original failure reproduces on the base commit before crediting the patch. The Reporter computes counts from the ledger; model-written prose is labeled separately.
+## Agent roles and handoffs
 
-## Quick start
+The crew is defined with `@future-agi/omega-core` in [`src/omega/crew.ts`](src/omega/crew.ts). Each handoff is declared up front; an undeclared handoff throws, and every handoff is recorded once per workflow slice in `events.jsonl`.
 
-From a Git checkout, use [the Node.js version required by `package.json`](package.json) or newer. Node runs TypeScript directly. No build step is needed.
+| Role | Does | May hand off to | Never does |
+| --- | --- | --- | --- |
+| **Hunter** | Runs unfinished `(test, seed)` attempts and records each outcome | Fixer | Decide verdicts from model output |
+| **Fixer** | Hands one intermittent test to headless Tirion in a scratch worktree; bounded to the test file and its direct local imports | Verifier | Publish changes |
+| **Verifier** | Guards, base re-check, replay; issues receipts | Reporter, or back to Fixer for attempts 1 and 2 of 3 | Accept a patch without execution evidence |
+| **Publisher** | Pushes the verified candidate SHA and opens a draft PR under the intent ledger; polls the SonarQube gate | — | Merge |
+| **Reporter** | Writes one model-written recommendation, which the report labels as not evidence | — | State counts or outcomes |
+
+The Omega workflow runs six steps: `attempts → classify → fixer → verifier → reporter → report`. Omega checkpoints after each step, and FlakeLedger mirrors every checkpoint into the hash-chained event ledger before writing the checkpoint file, so a resume always starts from a verified state.
+
+## End-to-end workflow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Sup as Supervisor
+    participant Hun as Hunter
+    participant Led as Ledgers
+    participant Fix as Fixer
+    participant Tir as Tirion
+    participant Ver as Verifier
+    participant Pub as Publisher
+    participant GH as GitHub
+    participant Son as SonarQube
+
+    Sup->>Hun: run / resume (time budget, max seed)
+    loop each unfinished (commit, test, seed, order)
+        Hun->>Hun: node --test with FLAKE_SEED, timeout
+        Hun->>Led: append attempt (runKey, outcome) + fsync
+    end
+    Hun->>Fix: handoff: intermittent tests (pass AND fail seen)
+    Fix->>Tir: prompt in scratch worktree (restricted env)
+    Tir-->>Fix: diff
+    Fix->>Led: fix_finished (diffHash, attempt)
+    Fix->>Ver: handoff: candidate
+    Ver->>Ver: guards on diff (reject cheating)
+    Ver->>Ver: base commit still fails on failing seeds?
+    Ver->>Ver: candidate passes failing + 20 fresh seeds?
+    alt replay OK
+        Ver->>Led: receipt (REPLAY_OK, missProbability)
+        Ver->>Pub: publish (only with --publish)
+        Pub->>Led: effect INTENT (push)
+        Pub->>GH: push candidate SHA to fix/<task>
+        Pub->>Led: effect DONE
+        Pub->>GH: gh pr create --draft
+        Pub->>Son: poll gate for candidate (SONAR_PENDING)
+        Son-->>Pub: pass → READY_FOR_REVIEW / fail → NEEDS_REVIEW
+    else guard or replay fails
+        Ver->>Fix: retry (up to 3 attempts) or NEEDS_REVIEW
+    end
+    Ver->>Led: verification_finished
+    Note over Led: Reporter counts everything from the ledgers → morning-report.md
+```
+
+## Fix lifecycle state machine
+
+These are the states recorded in `events.jsonl`. Publication side effects are tracked separately in `effects.jsonl` (`INTENT → DONE | RECONCILED`).
+
+```mermaid
+stateDiagram-v2
+    [*] --> PATCHING: Hunter finds an intermittent test
+    PATCHING --> PATCHED: Tirion returns a diff
+    PATCHING --> RETRY: no edit / timeout (attempt < 3)
+    PATCHING --> ERROR: no usable result
+    PATCHED --> REJECTED_BY_GUARD: guard rule hit
+    PATCHED --> GUARD_OK
+    GUARD_OK --> STALE: HEAD moved or base no longer fails
+    GUARD_OK --> REPLAY_FAILED: a replay seed fails
+    GUARD_OK --> REPLAY_OK: failing + fresh seeds all pass
+    REJECTED_BY_GUARD --> RETRY
+    REPLAY_FAILED --> RETRY
+    RETRY --> PATCHING
+    RETRY --> NEEDS_REVIEW: third attempt used
+    REPLAY_OK --> NEEDS_REVIEW: publishing off
+    REPLAY_OK --> SONAR_PENDING: draft PR open
+    REPLAY_OK --> WAITING_EXTERNAL: push / PR failed, retried on resume
+    SONAR_PENDING --> READY_FOR_REVIEW: gate passes for candidate
+    SONAR_PENDING --> NEEDS_REVIEW: gate fails or unknown
+    READY_FOR_REVIEW --> [*]: a human reviews and merges
+    NEEDS_REVIEW --> [*]
+```
+
+Interrupted work is recorded as `INTERRUPTED` or `VERIFY_INTERRUPTED` and picked up on resume from the last durable state.
+
+## Data model: the ledgers
+
+Every file below is JSONL. Each record carries `seq`, `prevHash` and `hash = sha256(prevHash + canonicalJson(record))`, starting from a 64-zero genesis hash. Writes are appended and `fsync`ed. On recovery, a torn last line (half-written JSON) is truncated and reported, never silently parsed.
+
+| File | One record per | Idempotency key |
+| --- | --- | --- |
+| `attempts.jsonl` | Test execution: `testId, commit, seed, order, startedAt, endedAt, outcome, outputTail` | `runKey = sha256([commit, testId, seed, order])` |
+| `events.jsonl` | Workflow event: handoffs, fixes, verification, publication, heartbeats, Omega checkpoints, recovery | Event `seq` + workflow slice id |
+| `effects.jsonl` | External side effect phase: `INTENT`, `DONE`, `RECONCILED` | `effectKey = sha256([taskId, kind, candidateSha])` |
+| `receipts.jsonl` + `receipts/*.md` | Verified candidate: seeds, guards, replay, diff hash, Tirion metadata, `notVerified`, revert command | `receiptId = sha256([runId, taskId, candidateSha, failingSeeds, freshSeeds])` |
+| `omega-checkpoint.json` | Latest Omega workflow checkpoint (a cache; the authoritative copy is in `events.jsonl`) | Checkpoint id |
+| `manifest.json` | Run identity: commit, configuration, limits | — |
+| `morning-report.md` | Human summary, recomputed from the ledgers and checked by `verify-run` | — |
+
+`verify-run` re-reads every chain, matches each durable attempt to its completion event, recounts the report byte for byte, checks timing (maximum work gap, the six-hour span for `--official`) and scans for unredacted secrets and home paths. With `--online` it also checks PR heads on GitHub.
+
+## Verdicts and verification
+
+**Classification** ([`classify.ts`](src/classify.ts)) is a pure function over attempts on one commit. Errors (timeouts, crashes, missing results) are counted but never count as failures.
+
+| Seen on the same commit | Verdict |
+| --- | --- |
+| At least one pass **and** at least one fail | `intermittent`: eligible for repair |
+| Only fails | `consistently_failing`: a real bug, not a flake |
+| Only passes | `not_reproduced` |
+| Only errors | `error` |
+
+**Verification** ([`verifier.ts`](src/verifier.ts)) of a candidate runs in this order:
+
+1. **Freshness.** The repository `HEAD` must still equal the task's base commit, or the result is `STALE`.
+2. **Guards.** The diff is checked against the pristine base files in a detached worktree (see [Safety](#safety-and-anti-cheat)).
+3. **Base re-check.** Every originally failing seed must still fail on the base commit. This proves the failure is reproducible and not a ghost.
+4. **Replay.** The candidate commit is checked out in a clean worktree and must pass every originally failing seed plus `freshCount` (default 20) seeds the Hunter never used.
+5. **Receipt.** With observed failure rate `p = fail / (pass + fail)`, the receipt records `missProbability = (1 − p)^freshCount`: the chance that the fresh seeds would all have passed even if the flake were still present.
+
+The receipt also lists what was **not** verified (the SonarQube gate until it reports, and tests outside the replay set) and a one-line `git revert` command.
+
+## Crash recovery design
+
+Recovery is a first-class path, tested by chaos hooks (`--chaos-kill-at attempt-appended | attempt-done | omega-checkpoint | fix-started | push-intent | pr-intent`) and by a real crash in the official run.
+
+| Failure | How FlakeLedger recovers |
+| --- | --- |
+| Process killed mid-attempt | The attempt has no durable record, so it runs again with the same `runKey` inputs. Completed `runKeys` are skipped. |
+| Killed after append, before the completion event | `resume` repairs the missing completion event from the durable attempt. |
+| Half-written last JSONL line | The tail is truncated to the last valid record, and the drop is reported in the ledger. |
+| Killed between Omega checkpoint and file write | The checkpoint is restored from `events.jsonl`, the authoritative copy, and candidates not backed by a valid fix record are dropped. |
+| Killed after a push or PR intent | On resume the Publisher checks the remote branch or PR head for the exact candidate SHA and records `RECONCILED` rather than repeating the action. A mismatched head is an error, not an overwrite. |
+| Stale run lock | The lock stores pid, host, token and a refresh time. A dead owner or an expired refresh is recovered; a live owner is never overridden. |
+| Budget on restart | Tirion call reservations survive crashes. `resume` can lower the cap but never raise it. |
+
+The [pull-the-plug scripts](#pull-the-plug) reproduce this on demand, and [`scripts/check-recovery.ts`](scripts/check-recovery.ts) asserts both hash chains are intact with zero duplicate `runKeys`.
+
+## SonarQube integration
+
+Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
+
+- Gate **`OK`** on `main` with the Sonar way quality gate.
+- 96.2% line coverage on `src/`, 15,268 lines analysed, 0 bugs, 0 vulnerabilities, 0.0% duplication.
+- [CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`. The gate cannot be weakened by an agent: protected-path guards reject changes to Sonar configuration.
+- **Agents act on the gate.** The Publisher reads the gate result for the candidate's head SHA ([`src/sonar.ts`](src/sonar.ts)), keeps the state `SONAR_PENDING` while waiting, and only a passing gate for that candidate can produce `READY_FOR_REVIEW`. A failed or unknown gate means `NEEDS_REVIEW`. Missing gate evidence is never a pass.
+- The last 13 open SonarQube code smells (a top-level test assertion, an always-true dialog return value, async work started in constructors, and loop-variable reassignments) were fixed without changing behaviour.
+
+## Safety and anti-cheat
+
+- [Guards](src/guards.ts) reject disabled, exclusive or commented-out tests, drops in test or assertion counts, swallowed assertions, retries, timeout increases beyond policy, analysis suppressions and Node preload hooks.
+- The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
+- Draft PRs start **UNVERIFIED**. Only a passing SonarQube gate for the candidate can make it `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; missing evidence is never a pass. **No auto-merge. A human reviews and merges.**
+- Run artifacts scrub recognized secrets and home paths. The [Tirion environment allowlist](src/omega/tirion.ts) passes executable lookup, system, temporary, home, app-data, locale and timezone variables plus `TIRION_*`, excluding names ending in `_TOKEN`, `_KEY`, `_PAT` or `_SECRET`. GitHub publishing credentials are not forwarded to Tirion through that environment.
+- Before any push, the publication body and run directory are scanned for secrets; a hit blocks publication.
+- Unknown workspaces start in inspection-only mode. Review project configuration before using `flakeledger trust add` or the headless `--trust-project` opt-in. See [workspace security](docs/security.md) and [CI security](docs/ci-security.md).
+
+## Quality engineering
+
+| Practice | Detail |
+| --- | --- |
+| Language and runtime | TypeScript run natively by Node.js 22.18+ type stripping: no build step, no transpiler, erasable syntax only |
+| Dependencies | One runtime dependency (`@future-agi/omega-core`), two dev dependencies, all pinned to exact versions |
+| Tests | 79 test files and 846 tests with `node:test` and `node:assert/strict`; no test framework |
+| Coverage | 96.8% lines and 92.6% branches locally (`npm run coverage`); 96.2% reported by SonarQube |
+| CI | Typecheck, tests and coverage on Ubuntu and Windows ([`ci.yml`](.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
+| Supply chain | Every workflow declares permissions and pins every action to a commit SHA, enforced by a [test](test/workflow-security.test.ts) |
+| Acceptance | [`npm run acceptance`](scripts/acceptance.ts) checks fixture verdicts, determinism, field completeness, kill/restart, torn tails and the gate end to end against [ACCEPTANCE.md](ACCEPTANCE.md) |
+| Red team | `flakeledger redteam` replays deliberately cheating diffs against the guards ([results](runs/redteam.json)) |
+
+## Repository layout
+
+```text
+bin/flakeledger.ts        CLI entry point
+src/
+  shift.ts, budget.ts, run-lock.ts      shift orchestration, budgets, locking
+  omega/                                Omega crew, workflow, fix and verify batches, Tirion worker
+  runner.ts, classify.ts, target.ts     seeded test execution and verdicts
+  fixer.ts, guards.ts, verifier.ts      repair, anti-cheat, replay
+  receipt.ts, publisher.ts, effects.ts  receipts and exactly-once publication
+  sonar.ts                              quality gate polling
+  ledger.ts, report.ts, verify-run.ts   hash-chained evidence, report, offline audit
+  security/                             redaction, secret scanning, command and env policy
+  agent/, tui/, session/, config/       built-in interactive coding agent and terminal UI
+  learning/                             local failure memory for the agent
+fixture/                  bundled flaky and stable tests with an expected-verdict manifest
+examples/                 demo shop, custom agents, commands and MCP examples
+scripts/                  overnight supervisors, recovery demo, acceptance, scheduling
+runs/                     recorded evidence: the official 6-hour run, live publishing demo, acceptance
+docs/                     user guides, security notes, research
+test/                     node:test suites
+```
+
+## Install and run
+
+Install Node.js 22.18 or newer and Git. TypeScript runs directly without a build step. From the FlakeLedger checkout:
 
 ```sh
 npm ci
@@ -95,7 +371,9 @@ node bin/flakeledger.ts doctor
 
 Run `npm run acceptance` to check the [acceptance checklist](ACCEPTANCE.md). Review any `MANUAL` items separately.
 
-**Try Hunter first.** If `doctor` reports a missing Tirion executable, you can still run this block. It needs neither a model account nor GitHub publishing access. Use a fresh run directory each time. The seed and time limits below follow the [recorded pipeline command](dev-log/e2e-pipeline-2026-12-17.md).
+### Try Hunter first
+
+If `doctor` reports a missing Tirion executable, you can still run this block. It needs neither a model account nor GitHub publishing access. Use a fresh run directory each time. The seed and time limits below follow the [recorded pipeline command](dev-log/e2e-pipeline-2026-12-17.md).
 
 ```sh
 node bin/flakeledger.ts run --run-dir runs/hunt --minutes 50 --max-seed 20 --no-fix
@@ -106,7 +384,9 @@ node bin/flakeledger.ts redteam --out runs/hunt/redteam.json
 
 Open `runs/hunt/morning-report.md` and compare the verdicts with [the fixture manifest](fixture/MANIFEST.json). `verify-run` audits local evidence, including hash chains, completion events, report counts, timing and redaction. `redteam` tries deliberately bad diffs against the guards; inspect `runs/hunt/redteam.json` for the rule behind each rejection.
 
-**Run the Fixer and Verifier.** Sign in to Tirion, put `tirion` on `PATH` or set `FLAKELEDGER_TIRION` to its executable, configure your Git identity and resolve any `doctor` failures. This step uses your Tirion account and can take longer than the Hunter demo.
+### Run the Fixer and Verifier
+
+Sign in to Tirion, put `tirion` on `PATH` or set `FLAKELEDGER_TIRION` to its executable, configure your Git identity and resolve any `doctor` failures. This step uses your Tirion account and can take longer than the Hunter demo.
 
 ```sh
 node bin/flakeledger.ts run --run-dir runs/repair --minutes 50 --max-seed 20 --no-publish
@@ -116,7 +396,7 @@ node bin/flakeledger.ts verify-run --run-dir runs/repair
 
 Inspect `runs/repair/receipts/` for successful replays. To publish instead, use a writable `origin`, authenticated Git and GitHub CLI, and explicitly select `--publish` on each `run` or `resume` that should publish. `verify-run --online` additionally checks PR heads against GitHub.
 
-## Use it on your project
+### Use it on your project
 
 In a trusted Git checkout, commit `flakeledger.json` alongside your Node project. Install its dependencies first. Each test ID is a repo-relative file (`.test.ts`, `.test.js` or `.test.mjs`); one failed test fails that file's attempt. For example:
 
@@ -138,27 +418,7 @@ npm run fl -- verify-run --repo ../shop --run-dir runs/shop
 
 Hunter supplies `FLAKE_SEED`; tests that ignore it simply repeat. Optionally add `expected` mapping every file to `intermittent`, `consistently_failing` or `not_reproduced`, and `sonarProjectKey` for gate checks. Without a key the gate stays unknown. Fixes use HEAD and may edit only the test and its direct local static imports, subject to guards. Ignore `.flakeledger/` in the target. Only `--publish` enables draft PRs against its origin. Try the [demo shop](examples/demo-shop/) as a separate checkout.
 
-## Recovery test
-
-Run either command from the checkout, separately from the overnight shift. The scripts use a fresh directory and resume with fixing enabled, so set up Tirion first.
-
-**PowerShell**
-
-```powershell
-.\scripts\recovery-demo.ps1
-```
-
-**POSIX shell**
-
-```sh
-sh scripts/recovery-demo.sh
-```
-
-The forced kill is intentional. The script checks that exit handlers did not run, then resumes using the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys`. The [checker](scripts/check-recovery.ts) also matches durable attempts to completion events and reports restart latency.
-
-For a real interruption, use `node bin/flakeledger.ts resume --run-dir runs/repair` on the same commit. Omega restores checkpoints; the append-only ledgers let Hunter skip durable attempts and repair missing completion events. For an unfinished publish intent, the [Publisher](src/publisher.ts) checks the remote branch or PR head before repeating an action. The demo tests attempt recovery, not GitHub recovery.
-
-## Running overnight
+### Running overnight
 
 Keep the machine plugged in and awake. Run `doctor`, then start **one** supervisor with a fresh ID. Choose the command for your shell:
 
@@ -177,25 +437,91 @@ sh scripts/overnight.sh night
 - **Schedule:** initialize `runs/nightly` with `run` first. [Windows](scripts/schedule-windows.ps1) prints a Task Scheduler command for review; on Unix adapt the [cron example](scripts/schedule-cron.txt) to your checkout and `PATH`. Both schedule `resume`, not a fresh budget. Avoid concurrent writers.
 - **Audit:** after shutdown, run `node bin/flakeledger.ts verify-run --run-dir runs/night --official` to enforce the unattended duration and gap checks. Keep the original artifacts intact.
 
-## Safety and anti-cheat
+### Command reference
 
-- [Guards](src/guards.ts) reject disabled, exclusive or commented-out tests, drops in test or assertion counts, swallowed assertions, retries, timeout increases beyond policy, analysis suppressions and Node preload hooks.
-- The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
-- Draft PRs start **UNVERIFIED**. Only a passing SonarQube gate for the candidate can make it `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; missing evidence is never a pass. **No auto-merge. A human reviews and merges.**
-- Run artifacts scrub recognized secrets and home paths. The [Tirion environment allowlist](src/omega/tirion.ts) passes executable lookup, system, temporary, home, app-data, locale and timezone variables plus `TIRION_*`, excluding names ending in `_TOKEN`, `_KEY`, `_PAT` or `_SECRET`. GitHub publishing credentials are not forwarded to Tirion through that environment.
+| Command | Purpose |
+| --- | --- |
+| `run --run-dir <dir> --minutes N` | Start a shift: hunt, fix, verify, optionally publish |
+| `resume --run-dir <dir>` | Continue a shift after a stop or crash without repeating durable work |
+| `report --run-dir <dir>` | Rebuild `morning-report.md` from the ledgers |
+| `verify-run --run-dir <dir> [--official] [--online]` | Audit chains, completions, report, timing, redaction and PR heads |
+| `doctor [--scan]` | Check Node, Git, Tirion, Omega, disk, memory, redaction and SonarQube reachability |
+| `redteam [--out file]` | Run cheating patches against the guards |
+| `watch <run-dir>` | Read-only live view of a running shift |
 
-## Sponsor tools
+Run `node bin/flakeledger.ts --help` for every option.
 
-- **Tirion** was the primary coding agent. It wrote the v1 code and tests ([build session IDs](dev-log/), [example session](dev-log/T08.json)) and built the v2 TUI integration. At runtime it proposes patches as the Fixer. See [actual candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches).
-- **Future AGI Omega** runs the [workflow](src/omega/shift-workflow.ts), checkpoints and role handoffs. Its `CommandSubagentRunner` launches headless Tirion.
-- **SonarQube Cloud** is the quality gate. [Secretless CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`.
+## Pull the plug
 
-## Other AI tools used
+Run this from the checkout, separately from an overnight shift. The forced kill is intentional: the script checks that exit handlers did not run, then resumes on the same seeds. The scripts use a fresh directory and resume with fixing enabled, so set up Tirion first.
 
-- **Claude Code** — planning documents and build orchestration.
-- **OpenAI Codex CLI** — code review and implementation of most v2 modules through two accounts, under orchestrator review.
-- **OpenCode** with a free non-OpenAI, non-Anthropic model — code review. OpenCode also informed the v2 terminal-agent design through [source-level research](docs/research/).
-- **Antigravity (`agy`)** — API research.
+**PowerShell**
+
+```powershell
+.\scripts\recovery-demo.ps1
+```
+
+**POSIX shell**
+
+```sh
+sh scripts/recovery-demo.sh
+```
+
+Look for `OK` on both hash chains and no duplicate `runKeys`. The [checker](scripts/check-recovery.ts) matches durable attempts to completion events and reports restart latency.
+
+For a real interruption, use `node bin/flakeledger.ts resume --run-dir runs/repair` on the same commit. Omega restores checkpoints; the append-only ledgers let Hunter skip durable attempts and repair missing completion events. For an unfinished publish intent, the [Publisher](src/publisher.ts) checks the remote branch or PR head before repeating an action.
+
+## Sample morning report
+
+The first lines are the honest lead; everything after is counted from the ledger. In the official run:
+
+```text
+# Morning report
+
+- Fixed: 3 test(s) verified by replay; 0 draft PR(s) opened.
+- Failed: 28037 failed attempt(s) and 4 error(s); 5 test(s) still intermittent or consistently failing; 1 fixer run(s) without a verified patch.
+- Needs a human: 3 test(s) awaiting review; 0 draft PR(s) to review and merge (nothing is auto-merged).
+
+Attempts run: 71098 (pass: 43057, fail: 28037, error: 4)
+Verdicts: not_reproduced: 2, intermittent: 4, consistently_failing: 1
+Recovery: resumed at 2026-12-17T06:10:26.790Z (gap since previous event: 163599 ms)
+Duplicate effects: 0
+Counts reconcile with a fresh recount of the ledger.
+```
+
+Model-written Reporter notes, when accepted, appear under `Reporter note (model-written, not evidence)`.
+
+## Built-in agent
+
+- The daytime console works over the same repository and ledger, and ships `/test-flaky`.
+- It supports repository exploration, editing, test execution, MCP servers and recorded sessions using Omega's model runtime.
+- Run `flakeledger` for the full-screen UI or `flakeledger exec "…"` for one prompt; `flakeledger models` lists model references and `flakeledger watch runs/night` opens a read-only live desk.
+- See the [terminal UI guide](docs/tui.md), [MCP integrations](docs/integrations.md), [end-of-turn review](docs/review.md), [shell completion](docs/completion.md) and [themes and sessions](docs/tui.md).
+
+## Tools used
+
+Tirion was the main tool this project was built with. The event FAQ asks for any other AI coding tools to be listed here.
+
+- **Tirion**: primary build agent. The handoff prompt is [TIRION_HANDOFF.md](TIRION_HANDOFF.md); the [dev-log](dev-log/) records the tasks it built and [session IDs](dev-log/T08.json). At runtime the Fixer calls `tirion --prompt` headlessly as an Omega worker. See [actual candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches).
+- **Future AGI Omega** (`@future-agi/omega-core`): runtime for the Hunter, Fixer, Verifier and Publisher: roles, handoffs and checkpoints.
+- **SonarQube Cloud**: quality gate and coverage, described above.
+- **Other AI coding tools used alongside Tirion** (not part of the product): **Claude Code** for planning documents and build orchestration; **OpenAI Codex CLI** for code review and implementation of most v2 modules through two accounts, under orchestrator review; **OpenCode** (with a free non-OpenAI, non-Anthropic model) for code review and [source-level design research](docs/research/); **Antigravity (`agy`)** for API research.
+- Live model runs used one small hosted model. The recorded runs are in `runs/`.
+
+## Claims and non-claims
+
+| Claim | Basis |
+| --- | --- |
+| Fixes are verified, not asserted | Replay on the failing seeds and fresh seeds in a clean worktree; the receipt records passes, misses and miss probability. |
+| Cheating patches are rejected | Red team blocked 14/14 cheat patches; the legitimate fix passed (`runs/redteam.json`). |
+| A crash does not repeat finished work | Real kill at event 30,352 in the official run; resume kept every completed `runKey` and recorded 0 duplicates. |
+| The six-hour run is auditable | `verify-run --official` PASS: hash chains, completion events, report recount, timing and file safety. |
+
+| Non-claim | Why |
+| --- | --- |
+| Not benchmarked against other coding agents | No controlled comparison was run. |
+| One small hosted model was used for live runs | This is not a claim about model quality. |
+| Tirion was run live on the Fixer path only | The interactive agent's Tirion provider is untested live. |
 
 ## Known limits
 
@@ -207,7 +533,3 @@ sh scripts/overnight.sh night
 ## License
 
 [MIT](LICENSE)
-
-## Workspace security
-
-Unknown workspaces start in inspection-only mode. Review project configuration before using `flakeledger trust add` or the headless `--trust-project` opt-in. See [workspace security](docs/security.md) for trust storage, credential binding and MCP variable grants.

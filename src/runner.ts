@@ -1,3 +1,4 @@
+import { canonicalDir } from './cleanup.ts';
 import { safeChildEnv } from './security/env.ts';
 import { spawn } from 'node:child_process';
 import { addAbortListener } from 'node:events';
@@ -114,7 +115,7 @@ export async function runFile({
   }
 
   const launch = () => spawn(resolveExecutable(execPath), ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, target ? `./${file}` : path], {
-    cwd: worktree,
+    cwd: canonicalDir(worktree),
     detached: process.platform !== 'win32',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],

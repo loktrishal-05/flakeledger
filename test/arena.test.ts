@@ -118,12 +118,15 @@ test('npm shims resolve installed JS, extensionless and native entries without e
   }
 });
 
-test('cleanup requests retries and warns once without exposing the home path on failure', t => {
+test('cleanup requests retries and warns once without exposing the home path on failure', async t => {
   const warn = t.mock.method(console, 'warn', () => {});
   const root = join(homedir(), 'arena-temp');
   const rm = t.mock.fn<typeof rmSync>(() => { throw new Error(`EPERM: ${root}\r\nstill locked`); });
-  cleanupTemp(root, rm);
-  assert.deepEqual(rm.mock.calls[0]?.arguments, [root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }]);
+  const delays: number[] = [];
+  await cleanupTemp(root, rm, async ms => { delays.push(ms); });
+  assert.equal(rm.mock.calls.length, 10);
+  assert.deepEqual(delays, [200, 400, 600, 800, 1000, 1000, 1000, 1000, 1000]);
+  assert.deepEqual(rm.mock.calls[0]?.arguments, [root, { recursive: true, force: true }]);
   assert.equal(warn.mock.calls.length, 1);
   const message = String(warn.mock.calls[0]!.arguments[0]);
   assert.match(message, /~.*EPERM/);
@@ -131,17 +134,29 @@ test('cleanup requests retries and warns once without exposing the home path on 
   assert.doesNotMatch(message, /[\r\n]/);
 });
 
+test('transient directory locks recover without warning', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const codes = ['EBUSY', 'ENOTEMPTY', 'EPERM'];
+  let tries = 0;
+  await cleanupTemp('scratch', () => {
+    const code = codes[tries++];
+    if (code) throw Object.assign(new Error('busy'), { code });
+  }, async () => {});
+  assert.equal(tries, 4);
+  assert.equal(warn.mock.calls.length, 0);
+});
+
 test('exhausted cleanup records one scrubbed warning and permits the next cleanup', async t => {
   const { repoDir, baseCommit } = repository(t);
   t.mock.method(console, 'warn', () => {});
   let calls = 0;
   const clean = arenaCleanup(repoDir, baseCommit, async () => {
-    if (++calls <= 11) throw new Error('locked');
+    if (++calls <= 10) throw new Error('locked');
   }, async () => undefined);
   const tree = { worktree: join(homedir(), 'locked-tree'), path: '', branch: '' };
   await clean(repoDir, tree);
   await clean(repoDir, tree);
-  assert.equal(calls, 12);
+  assert.equal(calls, 11);
   const { records } = loadLines(join(repoDir, 'results.jsonl'));
   assert.equal(records.length, 1);
   assert.equal(records[0]?.action, 'cleanup_warning');

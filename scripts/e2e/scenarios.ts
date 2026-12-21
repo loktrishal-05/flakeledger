@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { canonicalDir, cleanupTemp } from '../../src/cleanup.ts';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { resolveExecutable } from '../../src/exec-path.ts';
@@ -9,7 +10,7 @@ import { webfetch } from '../../src/agent/tools/webfetch.ts';
 import pkg from '../../package.json' with { type: 'json' };
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'flake-e2e-')));
-const cwd = join(root, 'project');
+let cwd = join(root, 'project');
 const node = resolveExecutable(process.execPath);
 const repo = resolve(import.meta.dirname, '../..');
 const env = {
@@ -135,6 +136,7 @@ const checks: [string, () => void | Promise<void>][] = [
 
 try {
   mkdirSync(cwd);
+  cwd = canonicalDir(cwd);
   run('git', ['init', '-q']);
   writeFileSync(note, 'before');
   configure();
@@ -150,5 +152,5 @@ try {
     }
   }
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  await cleanupTemp(root);
 }

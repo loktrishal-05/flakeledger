@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { cleanupTemp } from '../src/cleanup.ts';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { classify } from '../src/classify.ts';
 import { resolveExecutable } from '../src/exec-path.ts';
@@ -221,7 +222,7 @@ async function main() {
     renameSync(draft, out);
     console.log(out);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await cleanupTemp(root);
   }
 }
 

@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { cleanupTemp } from './arena-cleanup.ts';
 import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
@@ -7,10 +7,8 @@ import { git, metadata } from '../src/fixer.ts';
 import { scrub } from '../src/ledger.ts';
 import { runAgent } from '../src/omega/tirion.ts';
 
-// Windows temp paths can use 8.3 aliases that agent sandboxes treat as a different workspace.
-export function canonicalDir(path: string) {
-  return realpathSync.native(path);
-}
+import { canonicalDir } from '../src/cleanup.ts';
+export { canonicalDir };
 
 async function inspectEdit(tree: string, initial: string, info: Record<string, unknown>) {
   const numstat = await git(tree, 'diff', '--numstat', '--ignore-cr-at-eol', initial, '--');
@@ -61,7 +59,7 @@ export async function preflight(selected: Agent[], out: string, configure = prep
     } catch (error) { info.failure = text(String(error)); }
     try { if (initial) await inspectEdit(tree, initial, info); }
     catch (error) { info.failure ??= text(String(error)); }
-    finally { cleanupTemp(root); }
+    finally { await cleanupTemp(root); }
     results.push(info);
     console.log(JSON.stringify(info));
   }

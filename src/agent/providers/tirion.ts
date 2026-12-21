@@ -1,5 +1,6 @@
 import { isSensitivePath } from '../sensitive.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { canonicalDir, cleanup, cleanupTemp } from '../../cleanup.ts';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ModelProvider, ModelRequest } from '@future-agi/omega-core';
@@ -23,7 +24,7 @@ async function build(cwd: string, { messages, signal }: ModelRequest) {
       + redactedJson(messages), { mode: 0o600 });
     await git(cwd, 'worktree', 'add', '--detach', tree, base);
     try {
-      const result = await invokeTirion({ timeoutSec: 600, signal }, prompt, tree);
+      const result = await invokeTirion({ timeoutSec: 600, signal }, prompt, canonicalDir(tree));
       signal?.throwIfAborted();
       if (result.exitCode !== 0) throw new Error('Tirion exited with code ' + result.exitCode);
       if (result.outcome !== 'completed') throw new Error('Tirion did not complete the build');
@@ -36,10 +37,10 @@ async function build(cwd: string, { messages, signal }: ModelRequest) {
       const usage = inputTokens === undefined && outputTokens === undefined ? undefined : { inputTokens, outputTokens };
       return { usage, content: scrub(diff) || 'Tirion produced no changes.' };
     } finally {
-      await git(cwd, 'worktree', 'remove', '--force', tree);
+      await cleanup(tree, async () => { await git(cwd, 'worktree', 'remove', '--force', tree); });
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await cleanupTemp(root);
   }
 }
 

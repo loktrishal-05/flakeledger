@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
+if (args[0] === 'secrets' && args[1] === 'scan') {
+  assert.ok(args.includes('--json'));
+  const findings = existsSync(join(args[2]!, 'finding.txt')) ? [{ location: 'private' }] : [];
+  console.log(JSON.stringify({ data: { complete: true, findings, omitted_findings: 0 } }));
+  process.exit(findings.length ? 1 : 0);
+}
 const path = args[1]!;
 assert.ok(path.startsWith('@'));
 assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',

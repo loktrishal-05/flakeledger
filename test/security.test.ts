@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import childProcess, { execFileSync } from 'node:child_process';
 import { acquireLock } from '../src/run-lock.ts';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { redact } from '../src/security/redact.ts';
 import { publicationIssues, scanForPublication, scanStagedDiff } from '../src/security/scan.ts';
 import { draftTitle } from '../src/publisher.ts';
@@ -109,6 +110,77 @@ test('receipt, PR and publication diagnostics omit the canary and fail closed', 
   assert.deepEqual(scanForPublication(text), ['PR:2:token']);
   assert.deepEqual(scanForPublication([dir]), [join(basename(dir), 'example.md') + ':2:token']);
   assert.deepEqual(scanForPublication([join(dir, 'missing')]), ['publication:1:scanner-error']);
+});
+
+function publicationFixture(t: TestContext) {
+  const cwd = mkdtempSync(join(tmpdir(), 'scan-'));
+  const run = join(cwd, 'run');
+  const previous = process.env.FLAKELEDGER_TIRION;
+  t.after(() => {
+    rmSync(cwd, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.FLAKELEDGER_TIRION;
+    else process.env.FLAKELEDGER_TIRION = previous;
+  });
+  mkdirSync(run);
+  execFileSync('git', ['init', '-q'], { cwd });
+  process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+  return { cwd, run };
+}
+
+test('Tirion findings block publication from either tree; missing scanner leaves native checks active', t => {
+  const { cwd, run } = publicationFixture(t);
+  assert.deepEqual(publicationIssues(cwd, '', run), []);
+  writeFileSync(join(run, 'finding.txt'), 'example');
+  assert.deepEqual(publicationIssues(cwd, '', run), ['tirion-secrets:1']);
+  writeFileSync(join(cwd, 'finding.txt'), 'example');
+  // A clean index must not suppress the candidate scan.
+  assert.deepEqual(publicationIssues(cwd, '', run), ['tirion-secrets:2']);
+  execFileSync('git', ['add', 'finding.txt'], { cwd });
+  assert.deepEqual(publicationIssues(cwd, '', run), ['tirion-secrets:2']);
+  process.env.FLAKELEDGER_TIRION = join(cwd, 'missing');
+  const warnings = t.mock.method(console, 'warn', () => {});
+  assert.deepEqual(publicationIssues(cwd, '', run), []);
+  assert.match(String(warnings.mock.calls[0]?.arguments[0]), /tirion-secrets:skipped/);
+  assert.deepEqual(publicationIssues(cwd, canary, run), ['PR:1:token']);
+});
+
+test('Tirion startup failure is skipped, but timeout, incomplete or malformed output and omitted findings block', t => {
+  const { cwd, run } = publicationFixture(t);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const clean = { complete: true, findings: [] };
+  const result = { pid: 0, status: null as number | null, stdout: '', error: undefined as NodeJS.ErrnoException | undefined };
+  t.mock.method(childProcess, 'spawnSync', () => result);
+  const scan = () => publicationIssues(cwd, '', run);
+  result.error = Object.assign(new Error(), { code: 'ENOENT' });
+  assert.deepEqual(scan(), []);
+  assert.match(String(warnings.mock.calls[0]?.arguments[0]), /skipped/);
+  result.pid = 1;
+  result.error.code = 'ETIMEDOUT';
+  assert.deepEqual(scan(), Array(2).fill('tirion-secrets:scanner-error'));
+  result.error = undefined;
+  result.status = 1;
+  result.stdout = JSON.stringify({ data: { ...clean, complete: false } });
+  assert.deepEqual(scan(), Array(2).fill('tirion-secrets:incomplete'));
+  result.stdout = '{broken';
+  assert.deepEqual(scan(), Array(2).fill('tirion-secrets:scanner-error'));
+  result.stdout = JSON.stringify({ data: { ...clean, omitted_findings: 2 } });
+  assert.deepEqual(scan(), ['tirion-secrets:4']);
+});
+
+test('oversized ledgers are excluded only from Tirion and native findings still block', t => {
+  const { cwd, run } = publicationFixture(t);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const file = join(run, 'events.jsonl');
+  const large = ' '.repeat(8 << 20) + '\n';
+  writeFileSync(file, large);
+  const scan = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0,
+    stdout: JSON.stringify({ data: { complete: true, findings: [] } }) }));
+  assert.deepEqual(publicationIssues(cwd, '', run), []);
+  assert.deepEqual(scan.mock.calls[0]?.arguments[1]?.slice(-2), ['--exclude', 'events.jsonl']);
+  assert.deepEqual(scan.mock.calls[1]?.arguments[1]?.slice(-2), ['--exclude', 'run/events.jsonl']);
+  assert.equal(warnings.mock.calls[0]?.arguments[0], "tirion-secrets: 1 oversized files left to FlakeLedger's scanner");
+  writeFileSync(file, large + canary);
+  assert.deepEqual(publicationIssues(cwd, '', run), [join('run', 'events.jsonl') + ':2:token']);
 });
 
 test('staged diff uses added line numbers, ignores removals and fails on scanner errors', () => {

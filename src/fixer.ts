@@ -40,7 +40,9 @@ interface Options {
   signal?: AbortSignal;
   remainingMs?: () => number;
   onReady?: () => void;
+  cleanup?: typeof cleanupWorktree;
   runId?: string;
+  invoke?: (options: Options, prompt: string, worktree: string) => Promise<Invocation>;
   onInvocation?: (info: Invocation) => void;
 }
 
@@ -170,7 +172,8 @@ export function metadata(stdout: string) {
 
 export { nodeScript };
 
-export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeoutSec" | "remainingMs" | "signal">, prompt: string, worktree: string) {
+export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeoutSec" | "remainingMs" | "signal">, prompt: string, worktree: string,
+  observe?: (result: Awaited<ReturnType<typeof runTirion>>) => void, onOutput?: (chunk: string) => void) {
   const command = (options.tirionCmd ?? process.env.FLAKELEDGER_TIRION ?? 'tirion').trim();
   // Support a Node script override without shell parsing or breaking executable paths containing spaces.
   const script = nodeScript(command);
@@ -179,12 +182,13 @@ export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeout
   if (ms < 1000 || options.signal?.aborted) throw new Error('Shift stopped or expired');
   args.push('--prompt', `@${prompt}`, '--format', 'result-json', '--access', 'auto',
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', String(Math.floor(ms / 1000)), '--cd', worktree);
-  const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal);
+  const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput);
+  observe?.(result);
   return { exitCode: result.exitCode, subagentSessionId: result.id, ...metadata(result.stdout) };
 }
 
 export async function proposeFix(options: Options): Promise<FixAttempt> {
-  const { repoDir, task, attempt, timeoutSec, startCommit = task.baseCommit } = options;
+  const { repoDir, task, attempt, timeoutSec, startCommit = task.baseCommit, cleanup = cleanupWorktree } = options;
   if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 2_147_482 ||
       ![task.baseCommit, startCommit].every(sha => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha))) {
     throw new RangeError('Expected positive timeout seconds and full base commit SHA');
@@ -192,13 +196,13 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
   const target = scratch(repoDir, task.testId, attempt, options.runId);
   const { worktree, path, branch } = target;
   mkdirSync(resolve(repoDir, '.flakeledger', 'worktrees'), { recursive: true });
-  await cleanupWorktree(repoDir, target);
+  await cleanup(repoDir, target);
   try {
     await git(repoDir, 'worktree', 'add', '-b', branch, worktree, startCommit);
     const allowedFiles = allowedEdits(worktree, task);
     writeFileSync(path, promptFor(options, allowedFiles), { flag: 'wx', mode: 0o600 });
     options.onReady?.();
-    const info = await invokeTirion(options, path, worktree);
+    const info = await (options.invoke ?? invokeTirion)(options, path, worktree);
     options.onInvocation?.(info);
     const { exitCode, outcome } = info;
     // Transient failures discard the checkout, including partial or oversized edits.
@@ -222,6 +226,6 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
         (diff ? 'ok' : 'no_change') : 'failed';
     return { attempt, branch, ...info, diff, diffHash: sha(diff), allowedFiles, changedFiles, baseFiles, candidateFiles, status };
   } finally {
-    await cleanupWorktree(repoDir, target);
+    await cleanup(repoDir, target);
   }
 }

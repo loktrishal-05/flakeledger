@@ -12,6 +12,7 @@ import { callBudget } from './budget.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
 import { awaitingFix, fixerBudgetSec, minimumFixSec } from './omega/fix-batch.ts';
+import { reconcilePatterns } from './omega/verify-batch.ts';
 import { runWorkflowSlice } from './omega/shift-workflow.ts';
 import { buildReport } from './report.ts';
 import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
@@ -21,6 +22,7 @@ import { runFile } from './runner.ts';
 export { readManifest };
 
 interface ShiftOptions extends PublicationOptions {
+  memoryDir?: string;
   runDir: string;
   resume?: boolean;
   noFix?: boolean;
@@ -154,6 +156,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   if (recovered) event('stale_lock_recovered', {}, startUtc);
   event(previous ? 'resumed' : 'shift_started', { config, dirty }, startUtc);
+  if (events) await reconcilePatterns(options, events.records);
   let recoveryPending = resume;
   function recordRecovery(hasWork: boolean) {
     if (!recoveryPending || !attempts || !events) return;
@@ -227,7 +230,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, inventory, fixTimeoutSec, noFix: options.noFix,
+      fixer: { repoDir, inventory, memoryDir: options.memoryDir, fixTimeoutSec, noFix: options.noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

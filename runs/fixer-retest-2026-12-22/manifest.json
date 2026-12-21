@@ -1,0 +1,54 @@
+{
+  "runId": "fixer-retest-2026-12-22",
+  "startUtc": "2026-12-21T20:48:37.247Z",
+  "startIst": "2026-12-22T02:18:37.247+05:30",
+  "commit": "edd69ce0d25c01ddd51dfc00abfa65a1dff031bf",
+  "dirty": false,
+  "origin": "https://github.com/loktrishal-05/flakeledger.git",
+  "originFingerprint": "86dc29cf2d90c83774b64bf4346077392fc9642f5d2b5d4d39298e29bfeefcf2",
+  "expectedVerdicts": [
+    {
+      "testId": "fixture/flaky/order.test.ts#adding a product updates the cart",
+      "expectedVerdict": "not_reproduced"
+    },
+    {
+      "testId": "fixture/flaky/order.test.ts#checkout includes the product price",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/timing.test.ts#uploads finish in submission order",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/random.test.ts#search returns both matching titles",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/flaky/clock.test.ts#receipt uses the customer calendar day",
+      "expectedVerdict": "intermittent"
+    },
+    {
+      "testId": "fixture/stable/broken.test.ts#free shipping includes the threshold",
+      "expectedVerdict": "consistently_failing"
+    },
+    {
+      "testId": "fixture/stable/control.test.ts#shipping is charged below the threshold",
+      "expectedVerdict": "not_reproduced"
+    }
+  ],
+  "target": false,
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 50,
+    "maxSeed": 20,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 10000
+  },
+  "configHash": "50373eef0195776bb4b4efe20f4bbc53afdc6b1e2dea76176beb54f3dc3f8b22",
+  "endedAtUtc": "2026-12-21T21:12:23.292Z",
+  "endedAtIst": "2026-12-22T02:42:23.292+05:30"
+}

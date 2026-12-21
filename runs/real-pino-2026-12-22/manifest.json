@@ -1,0 +1,47 @@
+{
+  "runId": "real-pino-2026-12-22",
+  "startUtc": "2026-12-21T18:59:52.290Z",
+  "startIst": "2026-12-22T00:29:52.290+05:30",
+  "commit": "dd8ad369029aa2964fa593c0665810fc72fe6053",
+  "dirty": false,
+  "origin": "https://github.com/loktrishal-05/pino.git",
+  "originFingerprint": "9af27ffc00187eb9b311e0a79696cd89b249317b800b0d7b207633825dcd3dd7",
+  "expectedVerdicts": [
+    {
+      "testId": "test/transport/uses-pino-config.test.js"
+    },
+    {
+      "testId": "test/transport/pipeline.test.js"
+    },
+    {
+      "testId": "test/transport/sync-false.test.js"
+    },
+    {
+      "testId": "test/transport/preload.test.js"
+    },
+    {
+      "testId": "test/syncfalse.test.js"
+    },
+    {
+      "testId": "test/formatters.test.js"
+    },
+    {
+      "testId": "test/basic.test.js"
+    }
+  ],
+  "target": true,
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 110,
+    "maxSeed": 500,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 10000
+  },
+  "configHash": "85a8b67fbcf04da14ef32305f02968d20ea40f1294df7b61a765ac0139a16cec",
+  "endedAtUtc": "2026-12-21T19:57:08.865Z",
+  "endedAtIst": "2026-12-22T01:27:08.865+05:30"
+}

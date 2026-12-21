@@ -29,7 +29,7 @@ function setup(t: TestContext) {
   return { options, dir: repoDir, git, runDir: join(repoDir, 'run') };
 }
 
-test('stderr is confined to opted-in Arena diagnostics', async () => {
+test('stderr capture remains opt-in for other commands', async () => {
   const args = ['-e', 'console.error("diagnostic"); process.exitCode = 1'];
   const normal = await runTirion(process.execPath, args, process.cwd(), 5000);
   assert.equal(normal.exitCode, 1);
@@ -58,6 +58,7 @@ test('real result-json takes the last nonempty line, session tokens and at most 
   assert.deepEqual(metadata(`log\n{}\n${JSON.stringify(sample)}\r\n \n`), { sessionId: 's-123', outcome: 'completed',
     effectiveModel: 'model', finalText: '€'.repeat(341), usage: sample.usage.session });
   assert.equal(metadata(`${JSON.stringify(sample)}\nnot JSON`), undefined);
+  assert.equal(metadata(JSON.stringify({ ...sample, final_text: '€'.repeat(500) + ' No instructions' }))?.noInstructions, true);
   const prefix = 'x'.repeat(1012) + ' ';
   const final_text = prefix + 'sk-' + 'y'.repeat(30);
   assert.equal(metadata(JSON.stringify({ ...sample, final_text }))?.finalText, prefix + '[REDACTED]');
@@ -88,7 +89,14 @@ test('fresh branch, confined argv, filtered environment, bounded prompt and real
     });
   }
   options.evidence.failingSeeds[0]!.outputTail += ' dummy sample-GH_SAMPLE_TOKEN_X sample-githubTESTtokenX sample-SONAR_CLOUD_TOKEN_EXTRA';
-  const result = await proposeFix(options);
+  options.task.hypothesis = 'random — π';
+  let saved: Buffer | undefined;
+  const result = await proposeFix({ ...options, onReady() { saved = readFileSync(stale.path); } });
+  assert.ok(saved);
+  assert.deepEqual(readFileSync(join(dir, 'prompt.md')), saved);
+  assert.equal(result.promptHash, createHash('sha256').update(saved).digest('hex'));
+  assert.equal(result.promptBytes, saved.length);
+  assert.equal(existsSync(stale.path), false);
   assert.equal(result.status, 'ok');
   assert.equal(result.sessionId, 'fake-session');
   assert.equal(result.outcome, 'completed');
@@ -269,6 +277,25 @@ test('an empty first attempt supplies scrubbed evidence and a fresh 600-second a
   assert.ok(prompt.includes(`the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`));
 });
 
+test('missing instructions flag a suspect delivery without changing retries', async t => {
+  const config = shift(t, 'missing');
+  await runShift(config);
+  const rows = loadLines(join(config.runDir, 'events.jsonl')).records.filter(e => e.action === 'fix_finished');
+  assert.deepEqual(rows.map(e => e.state), ['RETRY', 'RETRY', 'NEEDS_REVIEW']);
+  for (const row of rows) {
+    assert.equal(row.status, 'no_change');
+    assert.equal(row.promptDelivery, 'suspect');
+    assert.equal(typeof row.stderrTail, 'string');
+    const tail = String(row.stderrTail);
+    assert.match(tail, /^€+ \[REDACTED\]\s*$/);
+    assert.ok(Buffer.byteLength(tail) <= 2048 && Buffer.byteLength(tail) >= 2046);
+    assert.doesNotMatch(JSON.stringify(row), /You are running unattended/);
+  }
+  const input = readFileSync(join(config.repoDir, 'prompt.md'));
+  assert.equal(rows.at(-1)?.promptHash, createHash('sha256').update(input).digest('hex'));
+  assert.equal(rows.at(-1)?.promptBytes, input.length);
+});
+
 test('three empty attempts exhaust the cap, retaining the configured minimum timeout on resume', async t => {
   const config = shift(t, 'empty');
   await runShift({ ...config, noFix: true, fixTimeoutSec: 60 });
@@ -276,6 +303,7 @@ test('three empty attempts exhaust the cap, retaining the configured minimum tim
   await runShift({ ...config, resume: true });
   const events = loadLines(join(config.runDir, 'events.jsonl')).records;
   assert.deepEqual(events.filter(e => e.action === 'fix_started').map(e => e.timeoutSec), [60, 60, 60]);
+  assert.ok(events.every(e => e.promptDelivery === undefined));
   assert.deepEqual(events.filter(e => e.action === 'fix_finished').map(e => [e.attempt, e.status, e.state]),
     [[1, 'no_change', 'RETRY'], [2, 'no_change', 'RETRY'], [3, 'no_change', 'NEEDS_REVIEW']]);
 });

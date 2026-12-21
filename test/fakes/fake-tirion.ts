@@ -15,7 +15,7 @@ if (args.includes('--mode')) {
   assert.deepEqual(args, ['--prompt', '-', '--format', 'result-json', '--access', 'workspace', '--mode', 'build',
     '--prompt-permission-mode', 'auto-approve-ask', '--no-subagents', '--timeout', '2', '-C', process.cwd()]);
 } else {
-  assert.ok(path.startsWith('@'));
+  assert.ok(path === '-' || path.startsWith('@'));
   assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd()]);
   assert.ok(Number(args[10]) > 0);
@@ -27,7 +27,8 @@ for (const key of Object.keys(process.env)) {
 for (const key of ['GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_VARIABLE']) {
   assert.equal(process.env[key], undefined);
 }
-const prompt = readFileSync(path === '-' ? 0 : path.slice(1), 'utf8');
+const input = readFileSync(path === '-' ? 0 : path.slice(1));
+const prompt = input.toString('utf8');
 if (prompt.startsWith('Implement the latest user request')) {
   const request = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1)).at(-1).content;
   if (request === 'build') writeFileSync('proposal.txt', 'new file\n');
@@ -36,13 +37,16 @@ if (prompt.startsWith('Implement the latest user request')) {
   process.exit();
 }
 const data = JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
-if (process.env.TIRION_FAKE_PROMPT) writeFileSync(process.env.TIRION_FAKE_PROMPT, prompt);
+assert.equal(path, '-');
+if (process.env.TIRION_FAKE_PROMPT) writeFileSync(process.env.TIRION_FAKE_PROMPT, input);
 const requested = process.env.TIRION_FAKE_EXIT;
 const mode = requested === 'empty-once' ? (prompt.includes('(attempt 1)') ? 'empty' : undefined) : requested;
 if (requested === 'empty-once') assert.equal(args[10], '600');
-const finalText = mode === 'empty' ? 'Awaiting confirmation. sk-' + 'y'.repeat(30) + ' ' + 'x'.repeat(600) : 'Fixed!';
+const finalText = mode === 'missing' ? 'No changes made. No active task instructions were provided.' : mode === 'empty' ? 'Awaiting confirmation. sk-' + 'y'.repeat(30) + ' ' + 'x'.repeat(600) : 'Fixed!';
 const marker = `${process.env.TIRION_FAKE_PROMPT}.retry`;
-if (mode === 'hang') {
+if (mode === 'missing') {
+  console.error('discard' + '€'.repeat(1200) + ' sk-' + 'y'.repeat(30));
+} else if (mode === 'hang') {
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
   writeFileSync(`${marker}.pid`, String(child.pid));
   setTimeout(() => {}, 30000);

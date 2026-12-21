@@ -20,8 +20,8 @@ interface AgentProfile {
   name: string;
   command: string;
   args: string[];
-  stdin?: string;
-  captureStderr?: boolean;
+  stdin?: string | Buffer;
+  captureStderr?: boolean | 'fixer';
   terminateDescendants?: boolean;
   onSpawn?: () => void;
   onOutput?: (chunk: string) => void;
@@ -66,6 +66,14 @@ function spawnIsolated(command: string, args: readonly string[], cwd: string | u
   } finally {
     Object.assign(process.env, saved);
   }
+}
+
+function diagnosticTail(stderr: string) {
+  const bytes = Buffer.from(scrub(stderr));
+  let start = Math.max(0, bytes.length - 2048);
+  // Skip any continuation bytes at the cut so the tail stays valid UTF-8.
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
+  return bytes.toString('utf8', start);
 }
 
 async function unavailable(): Promise<never> {
@@ -115,7 +123,8 @@ const sandboxFor = ({ id, onOutput, stdin, captureStderr, terminateDescendants }
         const timedOut = stopped === 'timeout';
         const cancelled = stopped === 'cancel';
         resolve({ exitCode: cancelled ? 130 : timedOut || termination === 'SIGTERM' ? 143 : code ?? 1,
-          stdout, stderr: captureStderr && code !== 0 ? scrub(stderr).slice(-512) : '', timedOut, cancelled });
+          stdout, timedOut, cancelled, stderr: captureStderr === 'fixer' ? diagnosticTail(stderr)
+            : captureStderr && code !== 0 ? scrub(stderr).slice(-512) : '' });
       });
     });
   },
@@ -133,6 +142,8 @@ export async function runAgent(profile: AgentProfile, cwd: string, timeoutMs: nu
   return { ...result, spawned };
 }
 
-export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal, onOutput?: AgentProfile['onOutput']) {
-  return runAgent({ id: 'fixer', name: 'Tirion', command, args, onOutput }, cwd, timeoutMs, signal);
+export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal,
+  onOutput?: AgentProfile['onOutput'], stdin?: Buffer) {
+  return runAgent({ id: 'fixer', name: 'Tirion', command, args, onOutput, stdin,
+    captureStderr: stdin === undefined ? false : 'fixer' }, cwd, timeoutMs, signal);
 }

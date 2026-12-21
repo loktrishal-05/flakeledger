@@ -181,7 +181,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
             if (controls.stopRequested?.()) throw new Error('Shift stopped');
             onReady();
           },
-          onInvocation: info => { invocation = info; }, evidence: { passingSeeds, failingSeeds,
+          onInvocation: ({ noInstructions, ...info }) => { invocation = info; }, evidence: { passingSeeds, failingSeeds,
             previous: sonarIssues ? { sonarIssues, guardRule, replayTail: guardRule ? undefined : failure }
               : guardRule ? { guardRule } : attempt > 1 && failure ? { replayTail: failure } : undefined } });
       } catch {
@@ -192,7 +192,9 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         debit?.();
       }
       const { exitCode, status, diffHash } = result;
-      const details = { ...fields, ...unknownSession, ...invocation, status, diffHash, durationMs: Math.round(performance.now() - started) };
+      const suspect = exitCode === 0 && !result.diff && result.noInstructions;
+      const details = { ...fields, ...unknownSession, ...invocation, status, diffHash,
+        ...(suspect && { promptDelivery: 'suspect' }), durationMs: Math.round(performance.now() - started) };
       if (signal.aborted) {
         event('fix_finished', { ...details, ...interrupted(attempt) });
         break;

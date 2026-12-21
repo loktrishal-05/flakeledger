@@ -78,7 +78,8 @@ function timeline(runDir: string) {
   const summary = events.findLast(row => row.action === 'report_summary' ||
     row.action === 'reporter_failed' || row.action === 'reporter_rejected')?.summary;
   const repairs = events.filter(e => ['fix_started', 'fix_finished', 'candidate_missing', 'verification_finished', 'publication_finished', 'publication_failed', 'publish_failed'].includes(String(e.action)));
-  const fixes = [...Map.groupBy(repairs, e => e.testId)].map(([id, records]) => {
+  const fixGroups = [...Map.groupBy(repairs, e => e.testId)];
+  const fixes = fixGroups.map(([id, records]) => {
     const last = records.at(-1)!;
     const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
       `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
@@ -89,13 +90,23 @@ function timeline(runDir: string) {
       ...(last.receiptId ? [`  - Receipt: ${last.receiptId}${last.url ? `; draft: ${last.url}` : ''}`] : []),
       ...(last.action === 'candidate_missing' ? ['  - candidate_missing'] : [])].join('\n');
   });
+  const fixSummary = {
+    fixed: fixGroups.filter(([, records]) =>
+      records.findLast(e => e.action === 'verification_finished')?.verdict === 'REPLAY_OK').length,
+    unverified: fixGroups.filter(([, records]) =>
+      records.findLast(e => e.action === 'verification_finished')?.verdict !== 'REPLAY_OK').length,
+    needsReview: fixGroups.filter(([, records]) => {
+      const last = records.at(-1)!;
+      return (last.finalState ?? last.state) === 'NEEDS_REVIEW';
+    }).length,
+  };
   const drafts = events.filter(e => e.action === 'publication_finished' && e.url);
   const approvals = [...new Map(drafts.map(e => [e.url, e])).values()].map(e =>
     `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
-  return { window, activity, work, fixes, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  return { window, activity, work, fixes, fixSummary, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
-export function renderReport(runDir: string, secrets?: string[]): string {
+export function renderReport(runDir: string, secrets?: string[], options: { lead?: boolean } = {}): string {
   const rows = readAttempts(runDir);
   const unique = new Map(rows.map(row => [row.runKey, row]));
   const results = classify([...unique.values()]);
@@ -121,7 +132,7 @@ export function renderReport(runDir: string, secrets?: string[]): string {
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, activity, work, fixes, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
+  const { window, activity, work, fixes, fixSummary, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -145,8 +156,16 @@ export function renderReport(runDir: string, secrets?: string[]): string {
   }
   const reconciliation = mismatch.length ? `Ledger mismatch: ${mismatch.join('; ')}`
     : 'Counts reconcile with a fresh recount of the ledger.';
+  // The three-line lead admits what did not work before showing counts and tables.
+  const unresolved = results.filter(result => result.verdict === 'intermittent' || result.verdict === 'consistently_failing').length;
+  const lead = options.lead === false ? [] : [
+    `- Fixed: ${fixSummary.fixed} test(s) verified by replay; ${approvals.length} draft PR(s) opened.`,
+    `- Failed: ${totals.fail} failed attempt(s) and ${totals.error} error(s); ${unresolved} test(s) still intermittent or consistently failing; ${fixSummary.unverified} fixer run(s) without a verified patch.`,
+    `- Needs a human: ${fixSummary.needsReview} test(s) awaiting review; ${approvals.length} draft PR(s) to review and merge (nothing is auto-merged).`,
+    '',
+  ];
   const report = [
-    '# Morning report', '', window, '',
+    '# Morning report', '', ...lead, window, '',
     `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
     `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, activity, '',
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',

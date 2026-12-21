@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { main } from '../src/cli.ts';
 import { doctor, probe } from '../src/doctor.ts';
 import { appendLine, effectKey, runKey } from '../src/ledger.ts';
-import { buildReport } from '../src/report.ts';
+import { buildReport, renderReport } from '../src/report.ts';
 import { ist, writeRunJson } from '../src/run-data.ts';
 import { verifyHeads, verifyRun } from '../src/verify-run.ts';
 
@@ -88,6 +88,16 @@ test('verify-run CLI is read-only, including when the report has been edited', a
   assert.equal(await audit(), 1);
   assert.equal(readFileSync(path, 'utf8'), edited);
   assert.match(String(log.mock.calls.at(-1)?.arguments[0]), /FAIL.*recount/);
+});
+
+test('verify-run accepts a report written before the three-line lead and still rejects edits', t => {
+  const { dir, file, finish } = fixture(t);
+  finish();
+  const path = file('morning-report.md');
+  writeFileSync(path, renderReport(dir, undefined, { lead: false }));
+  assert.equal(verifyRun(dir).ok, true);
+  writeFileSync(path, readFileSync(path, 'utf8').replace('pass: 1', 'pass: 9'));
+  assert.equal(verifyRun(dir).ok, false);
 });
 
 test('six hours requires continuous activity, with exact gap threshold allowed', t => {

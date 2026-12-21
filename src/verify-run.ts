@@ -175,8 +175,13 @@ export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}
     const heads = auditPublication(dir, events, effects, receipts);
     stage = 'report recount';
     const report = readFileSync(safePath(dir, 'morning-report.md'), 'utf8');
-    if (!report.split('\n').includes(line) ||
-        (report !== renderReport(dir, secrets) && report !== renderReport(dir))) throw new Error('Report mismatch');
+    // Reports written before the three-line lead remain valid evidence, so accept both layouts.
+    const withoutLead = { lead: false };
+    const expected = [
+      renderReport(dir, secrets), renderReport(dir),
+      renderReport(dir, secrets, withoutLead), renderReport(dir, undefined, withoutLead),
+    ];
+    if (!report.split('\n').includes(line) || !expected.includes(report)) throw new Error('Report mismatch');
     return { ok: true, heads, summary: `PASS verified ${count} attempts, ${events.length} events, effects, receipts, manifest, report and file safety${timing}` };
   } catch (error) {
     const detail = error instanceof WorkTimingError ? `: ${error.message}` : '';

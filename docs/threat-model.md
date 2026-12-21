@@ -31,7 +31,8 @@ This illustrative recipe runs the bundled fixture only. It creates a disposable 
 
    ```dockerfile
    FROM node:22.18.0-bookworm
-   WORKDIR /home/node
+   RUN install -d -o node -g node /work
+   WORKDIR /work
    COPY --chown=node:node package.json package-lock.json .gitignore ./
    USER node
    RUN npm ci --ignore-scripts --omit=dev
@@ -58,7 +59,7 @@ This illustrative recipe runs the bundled fixture only. It creates a disposable 
 
    ```sh
    docker logs flake-hunt
-   docker cp flake-hunt:/home/node/runs/hunt ./hunt-evidence
+   docker cp flake-hunt:/work/runs/hunt ./hunt-evidence
    docker rm flake-hunt
    ```
 

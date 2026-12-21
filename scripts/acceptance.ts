@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { cleanupTemp } from '../src/cleanup.ts';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { classify } from '../src/classify.ts';
@@ -41,6 +41,13 @@ class CheckFailure extends Error {}
 
 function check(ok: boolean, message: string): asserts ok {
   if (!ok) throw new CheckFailure(message);
+}
+
+export function checkDemoVideo(readme: string) {
+  const demo = readme.split(/\r?\n/).find(line => line.startsWith('**Demo video:**')) ?? '';
+  check(!readme.includes('add the unlisted YouTube link here') &&
+    /(?:^|[\s(<])https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/[^\s)>]+/i.test(demo),
+    'demo video link not yet added to README');
 }
 
 type Log = (line: string) => void;
@@ -216,6 +223,10 @@ async function main() {
       log('Review history via .github/workflows/ci.yml (secrets job, gitleaks).');
       grep(log, 'ghp_|github_pat_|AKIA|xox|-----BEGIN', '.');
     }, 'MANUAL');
+    item('Demo video link', log => {
+      checkDemoVideo(readFileSync('README.md', 'utf8'));
+      log('README.md links to YouTube.');
+    });
     item('Demo video', log => log('ACCEPTANCE.md: verify ≤3 minutes, Tirion, agents and restart.'), 'MANUAL');
     const draft = `${root}/report.md`;
     writeFileSync(draft, scrub(report.join('\n\n')) + '\n', { flag: 'wx' });

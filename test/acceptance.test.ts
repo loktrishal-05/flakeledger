@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { determinism, invalidFields } from '../scripts/acceptance.ts';
+import { checkDemoVideo, determinism, invalidFields } from '../scripts/acceptance.ts';
+
+test('demo video rejects the placeholder, missing link and lookalike hosts', () => {
+  for (const text of ['add the unlisted YouTube link here https://youtu.be/demo', '',
+    'https://youtube.com.example.org/watch?v=demo', 'See below\nhttps://youtu.be/demo']) {
+    assert.throws(() => checkDemoVideo(`**Demo video:** ${text}`),
+      { message: 'demo video link not yet added to README' });
+  }
+});
+
+test('demo video accepts a YouTube link in place of the placeholder', () => {
+  for (const text of ['https://youtu.be/demo', '[Watch](https://www.youtube.com/watch?v=demo)']) {
+    assert.doesNotThrow(() => checkDemoVideo(`**Demo video:** ${text} (under 3 minutes)`));
+  }
+});
 
 const attempt = {
   testId: 'cart', commit: 'abc', seed: 1, order: 0, outcome: 'pass',

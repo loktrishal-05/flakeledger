@@ -255,6 +255,8 @@ stateDiagram-v2
     REPLAY_OK --> SONAR_PENDING: draft PR open with gate configured
     REPLAY_OK --> WAITING_EXTERNAL: push / PR failed, retried on resume
     SONAR_PENDING --> READY_FOR_REVIEW: gate passes for candidate
+    SONAR_PENDING --> SONAR_REPAIR: gate fails, new issues in patched files
+    SONAR_REPAIR --> PATCHING: issues handed back to Tirion
     SONAR_PENDING --> NEEDS_REVIEW: gate fails or PR head mismatch
     SONAR_PENDING --> WAITING_EXTERNAL: publication error
     SONAR_PENDING --> SONAR_PENDING: gate unknown on resume
@@ -325,6 +327,7 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 - 96.2% line coverage on `src/`, 15,316 lines analysed, 0 bugs, 0 vulnerabilities, 0 code smells, 0.0% duplication.
 - [CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`. The gate cannot be weakened by an agent: protected-path guards reject changes to Sonar configuration.
 - **Agents act on the gate.** The Publisher reads the gate result for the candidate's head SHA ([`src/sonar.ts`](src/sonar.ts)), keeps the state `SONAR_PENDING` while waiting, and only a passing gate for that candidate can produce `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; an unknown polled gate leaves `SONAR_PENDING`, while a missing target project key means `NEEDS_REVIEW`. Missing gate evidence is never a pass.
+- **One repair round.** If the gate fails and all reported issues are in patched files, Tirion can repair the verified candidate within the three-attempt limit. The Verifier checks the cumulative patch before the Publisher fast-forwards the same draft PR and checks the new head’s gate again.
 - The last 13 open SonarQube code smells (a top-level test assertion, an always-true dialog return value, async work started in constructors, and loop-variable reassignments) were fixed without changing behaviour.
 
 ## Safety and anti-cheat

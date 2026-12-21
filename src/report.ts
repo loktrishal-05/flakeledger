@@ -12,7 +12,7 @@ export function isReporterNote(text: unknown): text is string {
     /^(?:Echo: )?(?:Please )?(?:review|inspect|check|consult|see|compare) (?:the )?(?:ledger|verdicts|attempts|report|recovery events|errors|failing seeds|test results)(?: for (?:details|context|evidence))?\.?$/i.test(text);
 }
 
-function verificationSummary(records: LedgerRecord[]) {
+function verificationSummary(records: LedgerRecord[], events: LedgerRecord[]) {
   const summaries: string[] = [];
   for (const [testId, history] of Map.groupBy(records, e => e.testId)) {
     const check = history.findLast(e => e.action === 'verification_finished');
@@ -24,6 +24,10 @@ function verificationSummary(records: LedgerRecord[]) {
     summaries.push(`- ${testId}: replay seeds: ${samples.map(s => s.seed).join(', ') || 'none'}; ` +
       `passes: ${passed}/${samples.length}; missProbability: ${evidence?.missProbability ?? 'N/A'}; ` +
       `${check.verdict}; final: ${last.finalState ?? last.state}`);
+    const repair = events.find(e => e.testId === testId && e.action === 'sonar_repair_requested');
+    if (Array.isArray(repair?.sonarIssues)) {
+      summaries.push(`  - SonarQube issues sent back to Tirion: ${repair.sonarIssues.length}; round result: ${last.finalState ?? last.state}`);
+    }
   }
   return summaries;
 }
@@ -103,7 +107,7 @@ function timeline(runDir: string) {
   const drafts = events.filter(e => e.action === 'publication_finished' && e.url);
   const approvals = [...new Map(drafts.map(e => [e.url, e])).values()].map(e =>
     `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
-  return { window, activity, work, fixes, fixSummary, approvals, verification: verificationSummary(repairs), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  return { window, activity, work, fixes, fixSummary, approvals, verification: verificationSummary(repairs, events), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
 export function renderReport(runDir: string, secrets?: string[], options: { lead?: boolean } = {}): string {

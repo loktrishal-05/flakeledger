@@ -8,6 +8,7 @@ import { checkPatch } from '../guards.ts';
 import { redactedJson, scrub, type LedgerRecord } from '../ledger.ts';
 import { safePath } from '../safe-path.ts';
 import type { loadTarget } from '../target.ts';
+import type { SonarIssue } from '../sonar.ts';
 import { loadManifest } from '../manifest.ts';
 import { readAttempts, readLedger } from '../run-data.ts';
 import { verifierTarget } from './crew.ts';
@@ -39,7 +40,7 @@ function rejection(result: FixAttempt) {
 
 export function latest(history: LedgerRecord[], includeVerification = true) {
   return new Map(history.filter(e => ['fix_started', 'fix_finished', 'candidate_missing'].includes(String(e.action)) ||
-    (includeVerification && e.action === 'verification_finished'))
+    (includeVerification && (e.action === 'verification_finished' || e.action === 'sonar_repair_requested')))
     .map(e => [String(e.testId), e]));
 }
 
@@ -53,7 +54,7 @@ export const fixerBudgetSec = 600;
 export const minimumFixSec = 60;
 
 function eligible(last?: LedgerRecord) {
-  return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'REPLAY_FAILED', 'INTERRUPTED', 'RETRY'].includes(String(last.state)));
+  return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'REPLAY_FAILED', 'INTERRUPTED', 'RETRY', 'SONAR_REPAIR'].includes(String(last.state)));
 }
 
 export function awaitingFix(runDir: string) {
@@ -123,7 +124,8 @@ export function repairTask(testId: string, baseCommit: string, inventory?: FixCo
 export async function fixBatch(runDir: string, event: Event, controls: FixControls, only?: string) {
   const { repoDir, signal, remainingMs, onReady } = controls;
   const rows = [...new Map(readAttempts(runDir).map(row => [row.runKey, row])).values()];
-  const history = latest(readLedger(runDir, 'events'));
+  const events = readLedger(runDir, 'events');
+  const history = latest(events);
   const candidates: string[] = [];
   for (const { testId, verdict, passingSeeds } of classify(rows)) {
     if (verdict !== 'intermittent' || (only && only !== testId)) continue;
@@ -131,10 +133,15 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     if (last?.state === 'PATCHED') candidates.push(String(last.diffHash));
     if (!eligible(last)) continue;
     const task = repairTask(testId, rows[0]!.commit, controls.inventory);
+    // Guard and replay retries must still descend from the published head.
+    const repair = events.findLast(e => e.testId === testId && e.action === 'sonar_repair_requested');
+    const startCommit = repair && String(repair.candidateSha);
+    const sonarIssues = (repair?.sonarIssues as SonarIssue[] | undefined)?.map(issue =>
+      `${issue.file}:${issue.line ?? '?'} ${issue.rule} ${issue.severity} ${issue.message}`.replaceAll(/[\r\n]+/g, ' ')).join('\n');
     const failingSeeds = rows.filter(row => row.testId === testId && row.outcome === 'fail')
       .map(({ seed, outputTail }) => ({ seed, outputTail }));
     let guardRule = typeof last?.guardRule === 'string' ? last.guardRule : undefined;
-    let failure = last?.state === 'RETRY' ? retryEvidence(last) : String(last?.replayTail ?? last?.state);
+    let failure = last?.state === 'SONAR_REPAIR' ? undefined : last?.state === 'RETRY' ? retryEvidence(last) : String(last?.replayTail ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
       if (controls.stopRequested?.() || controls.budget?.available() === false) break;
       if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
@@ -158,13 +165,14 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
       let invocation: Invocation | undefined;
       let result: FixAttempt;
       try {
-        result = await proposeFix({ repoDir, runId, task, attempt, timeoutSec, remainingMs, signal,
+        result = await proposeFix({ repoDir, runId, task, startCommit, attempt, timeoutSec, remainingMs, signal,
           onReady() {
             if (controls.stopRequested?.()) throw new Error('Shift stopped');
             onReady();
           },
           onInvocation: info => { invocation = info; }, evidence: { passingSeeds, failingSeeds,
-            previous: guardRule ? { guardRule } : attempt > 1 ? { replayTail: failure } : undefined } });
+            previous: sonarIssues ? { sonarIssues, guardRule, replayTail: guardRule ? undefined : failure }
+              : guardRule ? { guardRule } : attempt > 1 && failure ? { replayTail: failure } : undefined } });
       } catch {
         const terminal = signal.aborted || controls.stopRequested?.() ? interrupted(attempt) : { state: 'ERROR', error: 'Fixer execution failed' };
         event('fix_finished', { ...fields, ...unknownSession, ...invocation, ...terminal });
@@ -194,7 +202,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         const dir = safePath(repoDir, '.flakeledger/candidates');
         saveCandidate(dir, diffHash, result.diff);
         candidates.push(diffHash);
-        event('fix_finished', { ...details, state: 'PATCHED' });
+        event('fix_finished', { ...details, state: 'PATCHED', parentSha: startCommit });
         break;
       }
       event('handoff', { ...fields, from: 'fixer', to: 'verifier', diffHash });

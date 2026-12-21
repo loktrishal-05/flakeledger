@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gateStatus, pollGate, prCheckConclusion } from '../src/sonar.ts';
+import { gateStatus, pollGate, prCheckConclusion, prIssues } from '../src/sonar.ts';
+
+test('PR issues use unresolved PR scope, preserve path colons and bound scrubbed evidence', async () => {
+  const issue = { component: 'project:src/a:b.ts', line: 9, rule: 'ts:S1', severity: 'MAJOR', type: 'BUG',
+    message: 'sk-' + 'y'.repeat(30) + ' ' + 'x'.repeat(400) };
+  let endpoint = '';
+  const issues = await prIssues({ projectKey: 'a&b', pullRequest: 7, fetch: async url => {
+    endpoint = String(url);
+    return Response.json({ issues: Array(51).fill(issue) });
+  } });
+  assert.equal(endpoint, 'https://sonarcloud.io/api/issues/search?componentKeys=a%26b&pullRequest=7&resolved=false&ps=50');
+  assert.equal(issues.length, 20);
+  assert.deepEqual(issues[0], { file: 'src/a:b.ts', line: 9, rule: 'ts:S1', severity: 'MAJOR', type: 'BUG',
+    message: '[REDACTED] ' + 'x'.repeat(289) });
+});
+
+test('unavailable or malformed PR issues cannot initiate a repair', async () => {
+  for (const body of [{}, { issues: {} }, { issues: [null] }, { issues: [{ component: 'broken' }] }]) {
+    assert.deepEqual(await prIssues({ pullRequest: 1, fetch: async () => Response.json(body) }), []);
+  }
+  assert.deepEqual(await prIssues({ pullRequest: 1, fetch: async () => new Response('', { status: 503 }) }), []);
+});
 
 const headSha = 'a'.repeat(40);
 const check = { name: 'SonarCloud Code Analysis', status: 'completed', head_sha: headSha,

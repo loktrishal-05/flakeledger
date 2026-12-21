@@ -111,6 +111,7 @@ FlakeLedger is built around four design principles:
 | Duplicate publishing effects | 0 in the live demo. Nothing was merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
 | `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-0ff7200.md) |
 | Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
+| Real open-source repo (pino, Hunter only) | 0 flakes reproduced in 3,500 attempts (7 test files x 500 runs); `verify-run` PASS. Tests ignore the seed, so these were plain repetitions. | [Pino run](runs/real-pino-2026-12-22/README.md) |
 | Agent Arena (4 agents, bare vs FlakeLedger) | Bare agents falsely claimed "fixed" 2 times; replay caught both. Paired cells verified: 12/15 bare, 13/15 with FlakeLedger. | [Arena run](runs/arena-2026-12-21-r2/README.md) |
 
 The [live demo](runs/demo-publish-2026-12-17/README.md) opened draft PRs [#1](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1), [#2](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2) and [#3](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3) on `loktrishal-05/flakeledger-demo-shop` and exposed a [Sonar gate recognition bug fixed in #16](https://github.com/loktrishal-05/flakeledger/pull/16).
@@ -620,6 +621,7 @@ Flake memory learns only from replay-verified fixes; the Arena results predate i
 
 | Non-claim | Why |
 | --- | --- |
+| No real-world flake has been fixed yet | All fixes so far are on the bundled synthetic fixture. The [pino Hunter run](runs/real-pino-2026-12-22/README.md) reproduced 0 flakes, so the Fixer had nothing to fix there. |
 | Not a general benchmark of coding agents | The [Agent Arena](#agent-arena) is 4 synthetic flaky tests x 4 agents x 2 arms, one run each. It measured base commit `21270bb`; later features are not measured. |
 | One small hosted model was used for live runs | This is not a claim about model quality. |
 | Tirion was run live on the Fixer path only | The interactive agent's Tirion provider is untested live. |

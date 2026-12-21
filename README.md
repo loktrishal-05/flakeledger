@@ -2,8 +2,6 @@
 
 # FlakeLedger
 
-**An overnight flaky-test fixer you can trust to admit what it fixed, what failed, and what still needs a human.**
-
 [![CI](https://github.com/loktrishal-05/flakeledger/actions/workflows/ci.yml/badge.svg)](https://github.com/loktrishal-05/flakeledger/actions/workflows/ci.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=alert_status)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=coverage)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
@@ -12,13 +10,39 @@
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.18-339933)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Models propose; code and execution decide.**
+</div>
+
+FlakeLedger hunts intermittent tests overnight, asks Tirion for fixes, and records each step in an append-only ledger, marking a draft PR ready for review only after guards, seeded replay and the SonarQube gate pass.
+
+- [**Official run: 6 h 25 min, 71,098 attempts.**](runs/official-6h-2026-12-17/README.md) `verify-run --official` passed.
+- [**Real crash and resume: 0 duplicate attempts.**](runs/official-6h-2026-12-17/README.md#what-happened-during-the-run-nothing-hidden) Recovery kept 30,352 completed `runKeys`.
+- [**Red team: 14 of 14 cheating patches blocked.**](runs/redteam.json) The legitimate fix passed.
+
+[![Morning dashboard from the official 6-hour run](docs/img/morning-dashboard.png)](runs/official-6h-2026-12-17/morning-report.html)
 
 **Demo video:** add the unlisted YouTube link here (under 3 minutes; shows Tirion, the Omega agents, and the real restart).
 
-</div>
+## 60-second tour
 
----
+**Models propose; code and execution decide.** This is a walkthrough, not a one-minute run. See [Install and run](#install-and-run) for prerequisites. Replay and gating are automatic stages, not separate commands.
+
+1. **Hunt** for tests that both pass and fail on the same commit, without a model.<br>
+   `node bin/flakeledger.ts run --run-dir runs/hunt --minutes 50 --max-seed 20 --no-fix`
+2. **Fix with Tirion** in a fresh shift. This local example leaves publishing off.<br>
+   `node bin/flakeledger.ts run --run-dir runs/repair --minutes 50 --max-seed 20 --no-publish`
+3. **Challenge the guards** separately with patches that try to hide failures.<br>
+   `node bin/flakeledger.ts redteam --out runs/hunt/redteam.json`
+4. **Watch replay** in a second terminal during step 2. The Verifier tries the failing seeds and fresh ones.<br>
+   `node bin/flakeledger.ts watch runs/repair`
+5. **Check the SonarQube gate evidence** in the [published demo](runs/demo-publish-2026-12-17/README.md), not the local shift. The audit reads recorded evidence; it does not trigger a scan.<br>
+   `node bin/flakeledger.ts verify-run --run-dir runs/demo-publish-2026-12-17 --max-gap-min 40`
+6. **Rebuild the morning report** from the local ledgers after the shift ends.<br>
+   `node bin/flakeledger.ts report --run-dir runs/repair`
+7. **[Pull the plug](#pull-the-plug).** If step 2 was interrupted, resume on the same commit without repeating durable attempts.<br>
+   `node bin/flakeledger.ts resume --run-dir runs/repair`
+
+<details>
+<summary>What the Omega agents do overnight</summary>
 
 FlakeLedger runs your test suite overnight, one seed at a time, and records every attempt in an append-only, hash-chained ledger. When a test both passes and fails on the same commit, a team of **Omega** agents takes over:
 
@@ -28,6 +52,8 @@ FlakeLedger runs your test suite overnight, one seed at a time, and records ever
 - **SonarQube Cloud** gates the draft pull request.
 
 In the morning a human reads a report counted from the ledger, opens a receipt for each patch, and decides what to merge. Nothing is merged automatically.
+
+</details>
 
 ## Contents
 
@@ -48,10 +74,11 @@ In the morning a human reads a report counted from the ledger, opens a receipt f
 15. [Install and run](#install-and-run)
 16. [Pull the plug](#pull-the-plug)
 17. [Sample morning report](#sample-morning-report)
-18. [Built-in agent](#built-in-agent)
-19. [Tools used](#tools-used)
-20. [Claims and non-claims](#claims-and-non-claims)
-21. [Known limits](#known-limits)
+18. [Tools used](#tools-used)
+19. [Claims and non-claims](#claims-and-non-claims)
+20. [Known limits](#known-limits)
+21. [License](#license)
+22. [Built-in agent](#built-in-agent)
 
 ## Why this exists
 
@@ -99,6 +126,8 @@ The [official run](runs/official-6h-2026-12-17/README.md) led to fixes for [no-c
 | 07:00 | The morning report lists verdicts, what failed, what awaits a human, and links to receipts. |
 
 ## System architecture
+
+See the [design decisions](docs/design-decisions.md) behind the workflow.
 
 FlakeLedger is a single Node.js process per shift. It needs no build step, no database and no server: durable state lives in hash-chained JSONL files inside the run directory. A supervisor script restarts the process with `resume` if it dies.
 
@@ -223,6 +252,9 @@ sequenceDiagram
 
 ## Fix lifecycle state machine
 
+<details>
+<summary>Full state diagram, retries and interruptions</summary>
+
 These are the states recorded in `events.jsonl`. Publication side effects are tracked separately in `effects.jsonl` (`INTENT → DONE | RECONCILED`).
 
 ```mermaid
@@ -266,7 +298,12 @@ stateDiagram-v2
 
 Interrupted work is recorded as `INTERRUPTED` or `VERIFY_INTERRUPTED` and picked up on resume from the last durable state.
 
+</details>
+
 ## Data model: the ledgers
+
+<details>
+<summary>Ledger files, records and identifiers</summary>
 
 The four ledger files below are JSONL. Each record carries `seq`, `prevHash` and `hash = sha256(prevHash + canonicalJson(record without hash))`, starting from a 64-zero genesis hash. Writes are appended and `fsync`ed. On recovery, a torn last line (half-written JSON) is truncated, never silently parsed.
 
@@ -281,6 +318,8 @@ The four ledger files below are JSONL. Each record carries `seq`, `prevHash` and
 | `morning-report.md` | Human summary, recomputed from the ledgers and checked by `verify-run` | — |
 
 `verify-run` re-reads every chain, matches each durable attempt to its completion event, recounts the report byte for byte, checks timing (maximum work gap, the six-hour span for `--official`) and scans for unredacted secrets and home paths. With `--online` it also checks PR heads on GitHub.
+
+</details>
 
 ## Verdicts and verification
 
@@ -332,6 +371,8 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 
 ## Safety and anti-cheat
 
+See the [threat model](docs/threat-model.md) for trust boundaries and precautions.
+
 - Before publication, `tirion secrets scan` checks the run directory (including untracked files) and tracked files in the candidate worktree, even with a clean index. Files over 8 MiB are logged by count and checked by FlakeLedger alone. Findings, incomplete scans and scanner errors block publication. If Tirion is missing or cannot start, the skip is logged and FlakeLedger’s own scanner still runs.
 - [Guards](src/guards.ts) reject disabled, exclusive or commented-out tests, drops in test or assertion counts, swallowed assertions, retries, timeout increases beyond policy, analysis suppressions and Node preload hooks.
 - The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
@@ -341,6 +382,9 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 - Unknown workspaces start in inspection-only mode. Review project configuration before using `flakeledger trust add` or the headless `--trust-project` opt-in. See [workspace security](docs/security.md) and [CI security](docs/ci-security.md).
 
 ## Quality engineering
+
+<details>
+<summary>Engineering practices and checks</summary>
 
 | Practice | Detail |
 | --- | --- |
@@ -353,7 +397,12 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 | Acceptance | [`npm run acceptance`](scripts/acceptance.ts) checks fixture verdicts, determinism, field completeness, kill/restart, torn tails and the gate end to end against [ACCEPTANCE.md](ACCEPTANCE.md) |
 | Red team | `flakeledger redteam` replays deliberately cheating diffs against the guards ([results](runs/redteam.json)) |
 
+</details>
+
 ## Repository layout
+
+<details>
+<summary>Directory guide</summary>
 
 ```text
 bin/flakeledger.ts        CLI entry point
@@ -375,6 +424,8 @@ runs/                     recorded evidence: the official 6-hour run, live publi
 docs/                     user guides, security notes, research
 test/                     node:test suites
 ```
+
+</details>
 
 ## Install and run
 
@@ -456,6 +507,9 @@ sh scripts/overnight.sh night
 
 ### Command reference
 
+<details>
+<summary>Shift, recovery and audit commands</summary>
+
 | Command | Purpose |
 | --- | --- |
 | `run --run-dir <dir> --minutes N` | Start a shift: hunt, fix, verify, optionally publish |
@@ -467,6 +521,8 @@ sh scripts/overnight.sh night
 | `watch <run-dir>` | Read-only live view of a running shift |
 
 Run `node bin/flakeledger.ts --help` for every option.
+
+</details>
 
 ## Pull the plug
 
@@ -490,6 +546,9 @@ For a real interruption, use `node bin/flakeledger.ts resume --run-dir runs/repa
 
 ## Sample morning report
 
+<details>
+<summary>Official run: fixes, failures and work for a human</summary>
+
 Download the [official six-hour dashboard](runs/official-6h-2026-12-17/morning-report.html) and open it offline to review the timeline, per-test results and Tirion usage.
 
 The first lines are the honest lead; everything after is counted from the ledger. In the official run:
@@ -510,12 +569,7 @@ Counts reconcile with a fresh recount of the ledger.
 
 Model-written Reporter notes, when accepted, appear under `Reporter note (model-written, not evidence)`.
 
-## Built-in agent
-
-- The daytime console works over the same repository and ledger, and ships `/test-flaky`.
-- It supports repository exploration, editing, test execution, MCP servers and recorded sessions using Omega's model runtime.
-- Run `flakeledger` for the full-screen UI or `flakeledger exec "…"` for one prompt; `flakeledger models` lists model references and `flakeledger watch runs/night` opens a read-only live desk.
-- See the [terminal UI guide](docs/tui.md), [MCP integrations](docs/integrations.md), [end-of-turn review](docs/review.md), [shell completion](docs/completion.md) and [themes and sessions](docs/tui.md).
+</details>
 
 ## Tools used
 
@@ -546,6 +600,8 @@ Tirion was the main tool this project was built with. The event FAQ asks for any
 
 ## Known limits
 
+- Tested on Windows 11 and Ubuntu (CI); macOS is untested.
+- SonarQube repair loop: implemented and tested with fakes; not yet triggered by a live PR.
 - The [sample receipt's `notVerified`](dev-log/e2e-pipeline-2026-12-17.md#example-receipt-order-flake) lists “SonarQube Cloud gate” and “Tests outside the replay set”. Replay samples the bundled fixture; it cannot prove correctness or rule out another failure.
 - A Git worktree is **not an OS sandbox**. Tirion and replayed code run with local user permissions. Environment filtering does not prevent filesystem access. Use a trusted checkout and review artifacts before sharing.
 - The worker's lifetime is not tied to the parent's. A hard kill can leave a worker running; check for surviving processes before restarting. Omega's upstream Windows support is partial. A crash before manifest creation requires a fresh run.
@@ -554,3 +610,19 @@ Tirion was the main tool this project was built with. The event FAQ asks for any
 ## License
 
 [MIT](LICENSE)
+
+## Also included (not required for the night shift)
+
+### Built-in agent
+
+See [why the repo is bigger than the night shift](docs/scope.md).
+
+<details>
+<summary>Daytime console, commands and guides</summary>
+
+- The daytime console works over the same repository and ledger, and ships `/test-flaky`.
+- It supports repository exploration, editing, test execution, MCP servers and recorded sessions using Omega's model runtime.
+- Run `flakeledger` for the full-screen UI or `flakeledger exec "…"` for one prompt; `flakeledger models` lists model references and `flakeledger watch runs/night` opens a read-only live desk.
+- See the [terminal UI guide](docs/tui.md), [MCP integrations](docs/integrations.md), [end-of-turn review](docs/review.md), [shell completion](docs/completion.md) and [themes and sessions](docs/tui.md).
+
+</details>

@@ -345,14 +345,18 @@ export class AgentSession {
       const { cwd, registry } = options;
       this.#mcp = new McpManager({ config: options.mcp, cwd, env: options.env ?? process.env,
         reserved: registry.list().map(t => t.name) });
-      void this.#mcp.connectAll(this.#mcpSignal.signal, tools => {
-        for (const entry of tools) registry.register(entry);
-      });
+      this.#connectMcp(registry);
     }
     if (resume) {
       this.#turn = resume.turn;
       this.#history = structuredClone(resume.history);
     }
+  }
+
+  #connectMcp(registry: SessionOptions['registry']) {
+    void this.#mcp!.connectAll(this.#mcpSignal.signal, tools => {
+      for (const entry of tools) registry.register(entry);
+    });
   }
 
   history() { return structuredClone(this.#history); }

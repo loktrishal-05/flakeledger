@@ -7,7 +7,8 @@ function escape(value: string) {
 
 function tokenize(pattern: string) {
   const tokens: Token[] = [];
-  for (let i = 0; i < pattern.length; i++) {
+  let i = 0;
+  while (i < pattern.length) {
     const c = pattern[i]!;
     if (pattern.startsWith('**/', i)) {
       tokens.push('directories');
@@ -31,6 +32,7 @@ function tokenize(pattern: string) {
     } else {
       tokens.push([new RegExp(escape(c), flags)]);
     }
+    i++;
   }
   return tokens;
 }

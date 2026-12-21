@@ -9,7 +9,9 @@ export type Command = {
 
 export class CommandPalette extends SelectDialog<string> {
   readonly recent: string[];
-  readonly completion: Promise<void>;
+  readonly #commands: Map<string, Command>;
+  readonly #recentIds: string[];
+  #completion?: Promise<void>;
 
   constructor(commands: readonly Command[], keymap = new Keymap(), recent: string[] = [], unicode = true) {
     const byId = new Map(commands.map(command => [command.id, command]));
@@ -22,10 +24,15 @@ export class CommandPalette extends SelectDialog<string> {
         keybind: keymap.describe(c.keybind ?? c.id).toLowerCase(),
       })) });
     this.recent = recent;
-    this.completion = this.result.then(async id => {
+    this.#commands = byId;
+    this.#recentIds = ids;
+  }
+
+  get completion(): Promise<void> {
+    return this.#completion ??= this.result.then(async id => {
       if (id === undefined) return;
-      recent.splice(0, recent.length, id, ...ids.filter(other => other !== id).slice(0, 4));
-      await byId.get(id)!.run();
+      this.recent.splice(0, this.recent.length, id, ...this.#recentIds.filter(other => other !== id).slice(0, 4));
+      await this.#commands.get(id)!.run();
     });
   }
 }

@@ -34,6 +34,7 @@ export function openPalette(ctx: AppContext, run: (prompt: string) => void) {
   const palette = new CommandPalette(commands.map(([id, title, group, keybind]) => ({
     id, title, group, keybind, run: () => run('/' + id),
   })), ctx.keymap, ctx.recent, ctx.caps.unicode);
+  void palette.completion;
   void ctx.dialogs.push(palette);
 }
 

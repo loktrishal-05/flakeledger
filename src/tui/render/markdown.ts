@@ -27,27 +27,28 @@ function inline(s: string, p: Palette, style = p.style("textPrimary"), depth = 0
   function flush(i: number) {
     if (i > start) out.push({ text: s.slice(start, i), style });
   }
-  for (let i = 0; i < s.length; i++) {
+  let i = 0;
+  while (i < s.length) {
     const url = "[<".includes(s[i]!) && linkAt(s, i);
     if (url) {
       flush(i);
       if (s[i - 1] === "!") out.push({ text: s.slice(i, url.end), style });
       else out.push(...inline(url.label, p, merge(style, { underline: true, link: url.link }), depth + 1));
       start = url.end;
-      i = start - 1;
+      i = start;
       continue;
     }
     const mark = marks.has(s.slice(i, i + 2)) ? s.slice(i, i + 2) : s[i]!;
     const extra = marks.get(mark);
-    if (!extra) continue;
+    if (!extra) { i++; continue; }
     const end = s.indexOf(mark, i + mark.length);
-    if (end <= i + mark.length) continue;
+    if (end <= i + mark.length) { i++; continue; }
     flush(i);
     const text = s.slice(i + mark.length, end);
     if (mark === "`") out.push({ text, style: merge(style, p.style("receipt")) });
     else out.push(...inline(text, p, merge(style, extra), depth + 1));
     start = end + mark.length;
-    i = start - 1;
+    i = start;
   }
   flush(s.length);
   return out;

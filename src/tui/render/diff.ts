@@ -74,25 +74,33 @@ export function parseUnifiedDiff(text: string) {
   const rows = text.split(/\r?\n/);
   let file: DiffFile | undefined;
   let pending = false;
-  for (let i = 0; i < rows.length; i++) {
+  let i = 0;
+  while (i < rows.length) {
     const row = rows[i]!;
     if (row.startsWith("diff --git ")) {
       const pair = row.slice(11).split(/ (?="?b\/)/, 2);
       file = startFile(pathOf(pair[0]!, "a/"), pathOf(pair[1] ?? pair[0]!, "b/"));
       files.push(file);
       pending = true;
+      i++;
     } else if (row.startsWith("--- ") && rows[i + 1]?.startsWith("+++ ")) {
-      const old = pathOf(row.slice(4), "a/"), next = pathOf(rows[++i]!.slice(4), "b/");
+      const old = pathOf(row.slice(4), "a/"), next = pathOf(rows[i + 1]!.slice(4), "b/");
       if (pending && file) Object.assign(file, paths(old, next));
       else {
         file = startFile(old, next);
         files.push(file);
       }
       pending = false;
+      i += 2;
     } else if (file) {
       const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row);
-      if (match) i = readHunk(rows, i, file, match);
-      else metadata(file, row);
+      if (match) i = readHunk(rows, i, file, match) + 1;
+      else {
+        metadata(file, row);
+        i++;
+      }
+    } else {
+      i++;
     }
   }
   return { files };

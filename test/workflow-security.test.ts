@@ -33,7 +33,9 @@ function checkWorkflow(source: string): void {
 }
 
 const workflows = readdirSync(directory).filter(name => /\.ya?ml$/i.test(name));
-assert.ok(workflows.length > 0);
+test("workflow directory declares at least one workflow", () => {
+  assert.ok(workflows.length > 0);
+});
 for (const name of workflows) {
   test(`${name} declares permissions and pins every action`, () => {
     checkWorkflow(readFileSync(new URL(name, directory), "utf8"));

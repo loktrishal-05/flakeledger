@@ -1,0 +1,119 @@
+{
+  "change": {
+    "additions": 1,
+    "baseSha": "1e4c8a411810eefc8d8091ddd6b6e9e9338878aa",
+    "branch": "fix/random-41d46e074635",
+    "candidateSha": "b5d50fe80515f4923f4c3097a856e448928c48d3",
+    "deletions": 1,
+    "diffHash": "677fc0f11b192ae84b3c7cc3c172512c9254fa1c86033458cf76e66898b3c040",
+    "files": [
+      "fixture/flaky/random.test.ts"
+    ]
+  },
+  "guards": {
+    "assertionsAfter": 1,
+    "assertionsBefore": 1,
+    "result": "GUARD_OK",
+    "rulesHit": [],
+    "testsAfter": 1,
+    "testsBefore": 1
+  },
+  "hash": "c25d9f05187a3fed5f0b66e834f4dfd7dc185944277b0fa9a39a5562b3e32974",
+  "notVerified": [
+    "SonarQube Cloud gate",
+    "Tests outside the replay set"
+  ],
+  "prevHash": "139dc82940d132d814529ce1f78510de9b6fe3274bf6c801279e100d2b11ed61",
+  "receiptId": "0eeb479c503ccd9c3a3db877b66368bb07d1a03a6ae1224bc283b13283a8cfd5",
+  "replay": {
+    "failingSeedsNowPass": 10,
+    "freshPassed": 20,
+    "freshSeeds": [
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "missProbability": 9.5367431640625e-7,
+    "p": 0.5
+  },
+  "revert": "git revert b5d50fe80515f4923f4c3097a856e448928c48d3",
+  "roles": [
+    "hunter",
+    "fixer",
+    "verifier",
+    "reporter"
+  ],
+  "runId": "order-retest-2026-12-22",
+  "seq": 3,
+  "sonar": {
+    "analysisId": null,
+    "gate": null,
+    "issues": [],
+    "link": null,
+    "newIssues": null,
+    "repairRounds": 0
+  },
+  "status": "NEEDS_REVIEW",
+  "taskId": "random-41d46e074635",
+  "test": {
+    "causeHypothesis": "random",
+    "failedSeeds": [
+      4,
+      5,
+      6,
+      7,
+      11,
+      12,
+      13,
+      15,
+      16,
+      19
+    ],
+    "file": "fixture/flaky/random.test.ts",
+    "id": "fixture/flaky/random.test.ts#search returns both matching titles",
+    "passedSeeds": [
+      1,
+      2,
+      3,
+      8,
+      9,
+      10,
+      14,
+      17,
+      18,
+      20
+    ],
+    "verdict": "intermittent"
+  },
+  "tirion": {
+    "attempts": 1,
+    "durationMs": 51733,
+    "exit": 0,
+    "model": "gpt-6.3-astra",
+    "usage": {
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 55066,
+      "input_tokens": 62979,
+      "output_tokens": 478,
+      "reasoning_output_tokens": 51
+    },
+    "version": null
+  }
+}

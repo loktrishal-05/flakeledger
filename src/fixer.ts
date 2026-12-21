@@ -57,6 +57,10 @@ export interface Invocation {
   outcome?: string;
   effectiveModel?: string;
   finalText?: string;
+  promptHash?: string;
+  promptBytes?: number;
+  stderrTail?: string;
+  noInstructions?: boolean;
   usage?: Record<string, number>;
 }
 
@@ -138,7 +142,7 @@ export async function gitWithDate(cwd: string, date: string | undefined, ...args
   return stdout;
 }
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
 export function scratch(repoDir: string, testId: string, attempt: number, runId = repoDir) {
   const slug = testId.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 36);
@@ -171,6 +175,8 @@ export function metadata(stdout: string) {
     return { sessionId: session_id, outcome: outcome.status as string,
       effectiveModel: typeof effective_model === 'string' ? effective_model : undefined,
       finalText: bytes.toString('utf8', 0, length),
+      // Check the whole reply, even when the retained excerpt ends earlier.
+      ...(typeof final_text === 'string' && /no (active )?(task )?instructions/i.test(final_text) && { noInstructions: true }),
       usage: Object.fromEntries(Object.entries(usage?.session ?? {}).filter((pair): pair is [string, number] =>
         pair[0].endsWith('_tokens') && typeof pair[1] === 'number' && Number.isFinite(pair[1]))) };
   } catch {
@@ -180,7 +186,7 @@ export function metadata(stdout: string) {
 
 export { nodeScript };
 
-export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeoutSec" | "remainingMs" | "signal">, prompt: string, worktree: string,
+export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeoutSec" | "remainingMs" | "signal"> & { stdin?: Buffer }, prompt: string, worktree: string,
   observe?: (result: Awaited<ReturnType<typeof runTirion>>) => void, onOutput?: (chunk: string) => void) {
   const command = (options.tirionCmd ?? process.env.FLAKELEDGER_TIRION ?? 'tirion').trim();
   // Support a Node script override without shell parsing or breaking executable paths containing spaces.
@@ -188,11 +194,13 @@ export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeout
   const args = script ? [resolve(script)] : [];
   const ms = Math.floor(Math.min(options.timeoutSec * 1000, options.remainingMs?.() ?? Infinity));
   if (ms < 1000 || options.signal?.aborted) throw new Error('Shift stopped or expired');
-  args.push('--prompt', `@${prompt}`, '--format', 'result-json', '--access', 'auto',
+  const { stdin } = options;
+  args.push('--prompt', stdin ? '-' : `@${prompt}`, '--format', 'result-json', '--access', 'auto',
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', String(Math.floor(ms / 1000)), '--cd', worktree);
-  const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput);
+  const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput, stdin);
   observe?.(result);
-  return { exitCode: result.exitCode, subagentSessionId: result.id, ...metadata(result.stdout) };
+  const diagnostics = stdin && { promptHash: sha(stdin), promptBytes: stdin.length, stderrTail: result.stderr };
+  return { exitCode: result.exitCode, subagentSessionId: result.id, ...diagnostics, ...metadata(result.stdout) };
 }
 
 function patchStatus(exitCode: number, outcome: string | undefined, diff: string): FixAttempt['status'] {
@@ -222,7 +230,9 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
     writeFileSync(path, promptFor(options, allowedFiles, patterns), { flag: 'wx', mode: 0o600 });
     options.onReady?.();
     if (matches.length) options.onPatterns?.(matches.map(match => match.id));
-    const info = await (options.invoke ?? invokeTirion)(options, path, canonicalDir(worktree));
+    const tree = canonicalDir(worktree);
+    const info = options.invoke ? await options.invoke(options, path, tree)
+      : await invokeTirion({ ...options, stdin: readFileSync(path) }, path, tree);
     options.onInvocation?.(info);
     const { exitCode, outcome } = info;
     // Only Arena independently judges edits left by timed-out or disconnected agents.

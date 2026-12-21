@@ -52,7 +52,7 @@ export type Receipt = ReturnType<typeof buildReceipt>;
 
 type Result = Awaited<ReturnType<typeof pollGate>> & { issues?: SonarIssue[] };
 
-function latestReceipt(runDir: string, receipt: Receipt) {
+export function latestReceipt(runDir: string, receipt: Receipt) {
   return recoverLedger(safePath(runDir, 'receipts.jsonl')).records.findLast(r => r.receiptId === receipt.receiptId);
 }
 

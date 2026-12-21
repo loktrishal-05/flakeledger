@@ -3,7 +3,7 @@ import { safePath } from '../safe-path.ts';
 import type { chaosHook } from '../chaos.ts';
 import { classify } from '../classify.ts';
 import { git } from '../fixer.ts';
-import { effectKey, scrub, type LedgerRecord } from '../ledger.ts';
+import { effectKey, recoverLedger, scrub, type LedgerRecord } from '../ledger.ts';
 import { RemoteChanged } from '../remote.ts';
 import { HeadMismatch, publish, publicationCommands, type PublicationOptions } from '../publisher.ts';
 import { buildReceipt, savedGate, writeReceipt, type Receipt } from '../receipt.ts';
@@ -90,6 +90,7 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
     fetch: publisher.sonarFetch, signal: AbortSignal.any([fixer.signal, AbortSignal.timeout(10_000)]) }) : undefined;
   const current = await view();
   const body = writeReceipt(runDir, receipt, sonarIssues ? { ...result, issues: sonarIssues } : result);
+  await savePattern(fixer, runDir, receipt);
   if (current.body !== body) {
     if (stopped()) return;
     await gh('pr', 'edit', String(current.number), '--body', body);
@@ -107,11 +108,38 @@ function requestRepair(event: Batch['event'], fix: LedgerRecord, candidateSha: s
   return true;
 }
 
+async function savePattern(fixer: Pick<FixControls, 'memoryDir' | 'repoDir'>, runDir: string, receipt: Receipt) {
+  if (!fixer.memoryDir) return;
+  try {
+    const { rememberReceipt } = await import('../flake-memory.ts');
+    await rememberReceipt(fixer.memoryDir, runDir, fixer.repoDir, receipt, 'REPLAY_OK');
+  } catch {
+    console.warn('Could not save verified flake pattern; continuing without memory.');
+  }
+}
+
+// A resumed workflow may skip the verifier entirely, including after publication_finished.
+export async function reconcilePatterns(options: { runDir: string; repoDir: string; memoryDir?: string }, events: LedgerRecord[]) {
+  if (!options.memoryDir) return;
+  const verified = events.filter(e => e.action === 'verification_finished' && e.verdict === 'REPLAY_OK');
+  const rows = recoverLedger(safePath(options.runDir, 'receipts.jsonl')).records;
+  for (const row of new Map(rows.map(r => [r.receiptId, r])).values()) {
+    const receipt = row as unknown as Receipt;
+    if (verified.some(e => e.testId === receipt.test.id && e.diffHash === receipt.change.diffHash &&
+        (e.result as Verified).candidateSha === receipt.change.candidateSha)) {
+      await savePattern(options, options.runDir, receipt);
+    }
+  }
+}
+
 async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const { runDir, fixer: { repoDir }, event } = batch;
   const { runId, commit } = readManifest(runDir);
   const task = repairTask(String(fix.testId), commit, batch.fixer.inventory);
   const receipt = buildReceipt(runId, task, fix, result, batch.fixer.inventory?.sonarProjectKey, runDir);
+  writeReceipt(runDir, receipt);
+  await savePattern(batch.fixer, runDir, receipt);
+  if (batch.fixer.stopRequested?.()) return;
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
     candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
   const prior = readLedger(runDir, 'events').findLast(e => e.action === 'publication_finished' &&
@@ -192,7 +220,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
           if (result.verdict === 'REPLAY_OK') verified = result;
           else if (!retry) break;
         }
-        if (verified && (fixer.stopRequested?.() || !await deliver(batch, fix, verified))) break;
+        if (verified && !await deliver(batch, fix, verified)) break;
       } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY', 'SONAR_REPAIR'].includes(String(last.state))) break;
       const next = await fixBatch(runDir, event, fixer, id);
       if (!next.candidates.length) break;

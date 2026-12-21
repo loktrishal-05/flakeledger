@@ -51,6 +51,7 @@ Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lo
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
 --allow-dirty permits a dirty target checkout and records it in the report.
 --no-fix runs a Hunter-only shift without launching Tirion.
+--memory-dir <dir> opts into local replay-verified patterns for this invocation.
 Recovery testing only: --chaos-kill-at selects ${chaosPoints.join(' or ')} (default ${chaosPoints[0]}).
 --chaos-kill-after N selects the Nth occurrence of the selected point (default 1). Omit both to run normally.
 
@@ -190,6 +191,7 @@ async function execute(command: string, args: string[]) {
       minutes: { type: 'string' }, 'max-seed': { type: 'string' },
       publish: { type: 'boolean' }, 'no-publish': { type: 'boolean' },
       'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' }, 'fix-timeout-sec': { type: 'string' },
+      'memory-dir': { type: 'string' },
       'allow-dirty': { type: 'boolean' }, 'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
@@ -240,7 +242,8 @@ async function execute(command: string, args: string[]) {
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
       const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
-      await runShift({ runDir, repoDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      const memoryDir = values['memory-dir'] === undefined ? undefined : safePath(cwd, values['memory-dir']);
+      await runShift({ runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

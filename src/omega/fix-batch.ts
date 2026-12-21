@@ -14,6 +14,7 @@ import { readAttempts, readLedger } from '../run-data.ts';
 import { verifierTarget } from './crew.ts';
 
 export interface FixControls {
+  memoryDir?: string;
   repoDir: string;
   inventory?: ReturnType<typeof loadTarget>;
   remainingMs(): number;
@@ -174,6 +175,8 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
       let result: FixAttempt;
       try {
         result = await proposeFix({ repoDir, runId, task, startCommit, attempt, timeoutSec, remainingMs, signal,
+          memoryDir: controls.memoryDir,
+          onPatterns: ids => event('memory_offered', { role: 'fixer', testId, attempt, ids }),
           onReady() {
             if (controls.stopRequested?.()) throw new Error('Shift stopped');
             onReady();

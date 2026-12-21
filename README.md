@@ -391,7 +391,7 @@ See the [threat model](docs/threat-model.md) for trust boundaries and precaution
 | Practice | Detail |
 | --- | --- |
 | Language and runtime | TypeScript run natively by Node.js 22.18+ type stripping: no build step, no transpiler, erasable syntax only |
-| Dependencies | One runtime dependency (`@future-agi/omega-core`), two dev dependencies, all pinned to exact versions |
+| Dependencies | Two runtime dependencies (`@future-agi/omega-core` and `@future-agi/omega-memory`), two dev dependencies, all pinned to exact versions |
 | Tests | 79 test files and 846 tests with `node:test` and `node:assert/strict`; no test framework |
 | Coverage | 96.8% lines and 92.6% branches locally (`npm run coverage`); 96.2% reported by SonarQube |
 | CI | Typecheck and tests on Ubuntu and Windows, coverage on Ubuntu ([`ci.yml`](.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
@@ -579,6 +579,7 @@ Tirion was the main tool this project was built with. The event FAQ asks for any
 
 - **Tirion**: primary build agent. The handoff prompt is [TIRION_HANDOFF.md](TIRION_HANDOFF.md); the [dev-log](dev-log/) records the tasks it built and [session IDs](dev-log/T08.json). At runtime the Fixer calls `tirion --prompt` headlessly as an Omega worker. See [actual candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches).
 - **Future AGI Omega** (`@future-agi/omega-core`): runtime for the Hunter, Fixer, Verifier and Reporter: roles, handoffs and checkpoints.
+- **`@future-agi/omega-memory`**: `run` and `resume` with `--memory-dir .flakeledger/flake-memory` store scrubbed change patterns from replay-verified receipts and the SonarQube gate when known. The Fixer gets up to three same-class patterns with receipt IDs; the ledger records the offered memory IDs. Off by default; reuse the directory to share patterns across shifts.
 - **[Omega nightly scheduler](scripts/omega-nightly.ts)**: [tested](test/omega-nightly.test.ts) with Omega's real due-state API, an injected clock and a simulated shift launcher. Run `node scripts/omega-nightly.ts --print-timer` for 15-minute Task Scheduler and cron templates; replace the checkout path and put Node on the timer's `PATH`. Defaults: 22:00 local, `runs/nightly`, 360 minutes for a new run. Polling can delay launch by up to 15 minutes. After missed polls, the latest local slot remains eligible for six hours, including across midnight. Each slot is claimed exclusively in `<run-dir>.claims/` before launch; retry failed shifts manually. Decisions append to `omega-schedule.jsonl` in the selected directory. Only a manifest permits resume, and it requires the original commit. If HEAD changes, the scheduler selects `<run-dir>-<first eight SHA characters>`, records the rollover there and leaves the old ledger untouched. Subsequent nights resume that revision's manifest. Use one timer per directory.
 - **SonarQube Cloud**: quality gate and coverage, described above.
 - **[SonarQube MCP for Tirion](docs/sonarqube-mcp.md)**: documented, not configured by default. Docker and Java registration examples have not been run.
@@ -607,6 +608,8 @@ Full details: [run README](runs/arena-2026-12-21-r2/README.md) · [summary](runs
 
 ## Claims and non-claims
 
+Flake memory learns only from replay-verified fixes; the Arena results predate it.
+
 | Claim | Basis |
 | --- | --- |
 | Fixes are verified, not asserted | Replay on the failing seeds and fresh seeds in a clean worktree; the receipt records passes, misses and miss probability. |
@@ -623,7 +626,7 @@ Full details: [run README](runs/arena-2026-12-21-r2/README.md) · [summary](runs
 
 ## Known limits
 
-- Tested on Windows 11 and Ubuntu (CI); macOS is untested.
+- Tested on Windows 11 and Ubuntu (CI); macOS untested. See [Windows setup and troubleshooting](docs/windows.md) for memory, cleanup and short paths.
 - SonarQube repair loop: implemented and tested with fakes; not yet triggered by a live PR.
 - The [sample receipt's `notVerified`](dev-log/e2e-pipeline-2026-12-17.md#example-receipt-order-flake) lists “SonarQube Cloud gate” and “Tests outside the replay set”. Replay samples the bundled fixture; it cannot prove correctness or rule out another failure.
 - A Git worktree is **not an OS sandbox**. Tirion and replayed code run with local user permissions. Environment filtering does not prevent filesystem access. Use a trusted checkout and review artifacts before sharing.

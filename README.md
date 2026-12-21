@@ -81,7 +81,7 @@ FlakeLedger is built around four design principles:
 | Tirion on the official run | 3/4 flakes `PATCHED` and `REPLAY_OK`. The order flake ended in `ERROR`: attempt 2 diagnosed it but made no edit (fixed later in PR #14). Publishing was off. | [Fixer outcomes](runs/official-6h-2026-12-17/README.md) |
 | Live publishing | Tirion patched 3/3 flakes; 3/3 `REPLAY_OK`. SonarQube gate OK, receipts `READY_FOR_REVIEW`, PR bodies `VERIFIED`. | [Demo run](runs/demo-publish-2026-12-17/README.md) · [PR #17](https://github.com/loktrishal-05/flakeledger/pull/17) |
 | Duplicate publishing effects | 0 in the live demo. Nothing was merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
-| `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-9c58438.md) |
+| `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-0ff7200.md) |
 | Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
 
 The [live demo](runs/demo-publish-2026-12-17/README.md) opened draft PRs [#1](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1), [#2](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2) and [#3](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3) on `loktrishal-05/flakeledger-demo-shop` and exposed a [Sonar gate recognition bug fixed in #16](https://github.com/loktrishal-05/flakeledger/pull/16).
@@ -322,7 +322,7 @@ The [pull-the-plug scripts](#pull-the-plug) reproduce this on demand, and [`scri
 Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 
 - Gate **`OK`** on `main` with the Sonar way quality gate.
-- 96.2% line coverage on `src/`, 15,268 lines analysed, 0 bugs, 0 vulnerabilities, 0.0% duplication.
+- 96.2% line coverage on `src/`, 15,316 lines analysed, 0 bugs, 0 vulnerabilities, 0 code smells, 0.0% duplication.
 - [CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`. The gate cannot be weakened by an agent: protected-path guards reject changes to Sonar configuration.
 - **Agents act on the gate.** The Publisher reads the gate result for the candidate's head SHA ([`src/sonar.ts`](src/sonar.ts)), keeps the state `SONAR_PENDING` while waiting, and only a passing gate for that candidate can produce `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; an unknown polled gate leaves `SONAR_PENDING`, while a missing target project key means `NEEDS_REVIEW`. Missing gate evidence is never a pass.
 - The last 13 open SonarQube code smells (a top-level test assertion, an always-true dialog return value, async work started in constructors, and loop-variable reassignments) were fixed without changing behaviour.

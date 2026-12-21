@@ -118,6 +118,73 @@ test('morning report opens with an honest lead on fixes, failures and human revi
   assert.match(report, /\n- Needs a human: 1 test\(s\) awaiting review; 1 draft PR\(s\) to review and merge \(nothing is auto-merged\)\.\n/);
 });
 
+test('offline dashboard shares the lead, timelines, evidence and recorded usage without unsafe markup', t => {
+  const { dir, attempt } = fixture(t);
+  const id = '<script>"&';
+  const fields = { testId: id, attempt: 1, ts: new Date(0).toISOString() };
+  const event = (action: string, extra = {}) => appendLine(join(dir, 'events.jsonl'), { ...fields, action, ...extra });
+  event('shift_started');
+  attempt(id, 1, 'pass');
+  attempt(id, 2, 'fail');
+  event('stale_lock_recovered');
+  event('resumed', { ts: new Date(1000).toISOString() });
+  event('fix_finished', { state: 'PATCHED', guardRule: '/tmp/private', effectiveModel: 'M&1',
+    usage: { input_tokens: 20, cached_input_tokens: 12, output_tokens: 3, estimated_cost_usd: 0.05 } });
+  event('verification_finished', { verdict: 'REPLAY_OK' });
+  appendLine(join(dir, 'receipts.jsonl'), { receiptId: 'abc', taskId: 'safe-task' });
+  event('publication_finished', { receiptId: 'abc', gate: 'fail', state: 'SONAR_REPAIR', url: 'https://github.com/o/r/pull/1' });
+  event('fix_finished', { attempt: 2, state: 'NEEDS_REVIEW', effectiveModel: 'D:\\work\\private', usage: { total_tokens: 7 } });
+  buildReport(dir);
+  const page = readFileSync(join(dir, 'morning-report.html'), 'utf8');
+  for (const text of ['prefers-color-scheme', 'Models propose; code and execution decide.', 'Fixed', 'Failed', 'Needs a human',
+    'Night timeline', 'Hunt started', 'First flake', '05:30:00', 'guard:', 'REPLAY_OK', 'gap: 1000 ms', 'SONAR_REPAIR',
+    'SonarQube gate: fail', 'Per-test', '50.00%', 'href="receipts/safe-task.md"', 'href="https://github.com/o/r/pull/1"',
+    'Tirion usage', 'M&amp;1', '>23<', '>30 (2 of 2)', '0.05', 'Last ledger hash', 'Counts reconcile', 'Duplicate effects: 0',
+    '&lt;script&gt;&quot;&amp;']) assert.ok(page.includes(text), text);
+  assert.doesNotMatch(page, /<script|private|src=|@import/i);
+});
+
+test('dashboard shows interruptions and failed publication without inventing usage or trusting links', t => {
+  const { dir, attempt } = fixture(t);
+  const testId = 'sample';
+  attempt(testId, 1, 'pass');
+  const fields = { testId, attempt: 1, ts: new Date(0).toISOString() };
+  const events = join(dir, 'events.jsonl');
+  appendLine(events, { ...fields, action: 'fix_finished', state: 'INTERRUPTED', usage: null });
+  appendLine(join(dir, 'receipts.jsonl'), { receiptId: 'id', taskId: '../outside' });
+  appendLine(events, { ...fields, action: 'publication_finished', receiptId: 'id', url: 'javascript:alert(1)' });
+  appendLine(events, { ...fields, action: 'publish_failed', state: 'WAITING_EXTERNAL' });
+  buildReport(dir);
+  const page = readFileSync(join(dir, 'morning-report.html'), 'utf8');
+  assert.match(page, /Fix 1 · sample · INTERRUPTED/);
+  assert.match(page, /Publication · sample · WAITING_EXTERNAL · SonarQube gate: not recorded/);
+  assert.match(page, /Total recorded<\/th><td>—<\/td><td>—<\/td>/);
+  assert.match(page, /Last ledger event/);
+  assert.doesNotMatch(page, /href=|javascript:|outside/);
+});
+
+test('dashboard uses the report summary timestamp and is independent of current secrets', t => {
+  const { dir, attempt } = fixture(t);
+  const testId = 'stable-fixture-name';
+  attempt(testId, 1, 'pass');
+  const events = join(dir, 'events.jsonl');
+  appendLine(events, { action: 'report_summary', ts: new Date(1000).toISOString(), summary: 'Done.' });
+  appendLine(events, { action: 'heartbeat', ts: new Date(2000).toISOString() });
+  const render = () => {
+    buildReport(dir);
+    return readFileSync(join(dir, 'morning-report.html'), 'utf8');
+  };
+  const page = render();
+  assert.match(page, /05:30:01[^<]*<\/time><span>Report summary recorded/);
+  const previous = process.env.DASHBOARD_TEST_SECRET;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DASHBOARD_TEST_SECRET;
+    else process.env.DASHBOARD_TEST_SECRET = previous;
+  });
+  process.env.DASHBOARD_TEST_SECRET = testId;
+  assert.equal(render(), page);
+});
+
 test('missing tests, error-only evidence and duplicate keys are visible', t => {
   const { dir, attempt } = fixture(t);
   const id = loadManifest()[0]!.testId;

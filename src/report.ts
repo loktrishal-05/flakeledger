@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { renderDashboard } from './dashboard.ts';
 import { safePath } from './safe-path.ts';
 import { budgetTotals } from './budget.ts';
 import { classify } from './classify.ts';
@@ -40,6 +41,7 @@ function duplicateEffects(runDir: string) {
 function timeline(runDir: string) {
   const events = readLedger(runDir, 'events');
   const recoveries: string[] = [];
+  const gaps = new Map<LedgerRecord, string>();
   let activeMs = 0;
   let active = false;
   let last: number | undefined;
@@ -59,6 +61,7 @@ function timeline(runDir: string) {
     }
     if (action === 'resumed') {
       const gap = last === undefined ? 'unknown' : `${time - last} ms`;
+      gaps.set(event, gap);
       recoveries.push(`- resumed at ${ts} (gap since previous event: ${gap})`);
     } else if (active && last !== undefined) activeMs += time - last;
     if (action === 'shift_started' || action === 'resumed') active = true;
@@ -107,13 +110,15 @@ function timeline(runDir: string) {
   const drafts = events.filter(e => e.action === 'publication_finished' && e.url);
   const approvals = [...new Map(drafts.map(e => [e.url, e])).values()].map(e =>
     `- ${e.url} · ${e.testId} · ${e.candidateSha ?? 'SHA unavailable'} · ${e.verification === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED'}`);
-  return { window, activity, work, fixes, fixSummary, approvals, verification: verificationSummary(repairs, events), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
+  return { events, gaps, fixGroups, window, activity, work, fixes, fixSummary, approvals, verification: verificationSummary(repairs, events), heartbeats, recoveries, lastHash: events.at(-1)?.hash, summary };
 }
 
-export function renderReport(runDir: string, secrets?: string[], options: { lead?: boolean } = {}): string {
+export function reportData(runDir: string) {
   const rows = readAttempts(runDir);
   const unique = new Map(rows.map(row => [row.runKey, row]));
-  const results = classify([...unique.values()]);
+  const results = classify([...unique.values()]).map(result => ({ ...result,
+    rate: result.failRate === null ? 'N/A' : `${(100 * result.failRate).toFixed(2)}%`,
+  }));
   const totals = { pass: 0, fail: 0, error: 0 };
   const verdicts = new Map<string, number>();
   const manifest = readManifest(runDir);
@@ -122,7 +127,7 @@ export function renderReport(runDir: string, secrets?: string[], options: { lead
   const discrepancies: string[] = [];
   const table: string[] = [];
   for (const result of results) {
-    const { testId, verdict, failRate, failingSeeds, pass, fail, error } = result;
+    const { testId, verdict, rate, failingSeeds, pass, fail, error } = result;
     totals.pass += pass;
     totals.fail += fail;
     totals.error += error;
@@ -130,13 +135,13 @@ export function renderReport(runDir: string, secrets?: string[], options: { lead
     const target = expected.get(testId);
     if (target !== verdict) discrepancies.push(`- ${testId}: expected ${target ?? 'unlisted'}, observed ${verdict}`);
     expected.delete(testId);
-    const rate = failRate === null ? 'N/A' : `${(100 * failRate).toFixed(2)}%`;
     table.push(`| ${testId} | ${verdict} | ${pass} | ${fail} | ${error} | ${failingSeeds.join(', ') || '—'} | ${rate} |`);
   }
   for (const [id, verdict] of expected) discrepancies.push(`- ${id}: expected ${verdict}, no attempts`);
   const errors = [...unique.values()].filter(row => row.outcome === 'error').map(row =>
     `- ${row.testId}, seed ${row.seed}: ${row.outputTail || 'no diagnostic'}`);
-  const { window, activity, work, fixes, fixSummary, approvals, verification, heartbeats, recoveries, lastHash, summary } = timeline(runDir);
+  const history = timeline(runDir);
+  const { window, activity, work, fixes, fixSummary, approvals, verification, heartbeats, recoveries, lastHash, summary } = history;
 
   const mismatch: string[] = [];
   const fresh = readAttempts(runDir);
@@ -162,14 +167,14 @@ export function renderReport(runDir: string, secrets?: string[], options: { lead
     : 'Counts reconcile with a fresh recount of the ledger.';
   // The three-line lead admits what did not work before showing counts and tables.
   const unresolved = results.filter(result => result.verdict === 'intermittent' || result.verdict === 'consistently_failing').length;
-  const lead = options.lead === false ? [] : [
+  const lead = [
     `- Fixed: ${fixSummary.fixed} test(s) verified by replay; ${approvals.length} draft PR(s) opened.`,
     `- Failed: ${totals.fail} failed attempt(s) and ${totals.error} error(s); ${unresolved} test(s) still intermittent or consistently failing; ${fixSummary.unverified} fixer run(s) without a verified patch.`,
     `- Needs a human: ${fixSummary.needsReview} test(s) awaiting review; ${approvals.length} draft PR(s) to review and merge (nothing is auto-merged).`,
-    '',
   ];
-  const report = [
-    '# Morning report', '', ...lead, window, '',
+  const duplicates = duplicateEffects(runDir);
+  const body = [
+    window, '',
     `Attempts run: ${unique.size} (pass: ${totals.pass}, fail: ${totals.fail}, error: ${totals.error})`,
     `Work events (attempt_done): ${work.length} · Heartbeats: ${heartbeats}`, activity, '',
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
@@ -184,15 +189,31 @@ export function renderReport(runDir: string, secrets?: string[], options: { lead
     '## Errors', '', errors.join('\n') || 'None.', '',
     '## Recovery events', '', recoveries.join('\n') || 'None.', '',
     '## Verification', '', verification.join('\n') || 'None.', '',
-    `Duplicate effects: ${duplicateEffects(runDir)}`, '',
+    `Duplicate effects: ${duplicates}`, '',
     '## Pending approvals', '', approvals.join('\n') || 'None.', '', reconciliation, '',
     ...(isReporterNote(summary) ? ['## Reporter note (model-written, not evidence)', '', summary, ''] : []),
   ].join('\n');
-  return scrub(report, secrets);
+  return { body, lead, history, unique, results, manifest, reconciliation, duplicates };
+}
+
+export type ReportData = ReturnType<typeof reportData>;
+
+export function markdown({ body, lead }: ReportData, secrets?: string[], includeLead = true) {
+  return scrub(['# Morning report', '', ...(includeLead ? [...lead, ''] : []), body].join('\n'), secrets);
+}
+
+export function renderReport(runDir: string, secrets?: string[], options: { lead?: boolean } = {}): string {
+  return markdown(reportData(runDir), secrets, options.lead);
 }
 
 export function buildReport(runDir: string): string {
-  const report = renderReport(runDir);
-  writeFileSync(safePath(runDir, 'morning-report.md'), report);
+  const data = reportData(runDir);
+  const report = markdown(data);
+  const path = safePath(runDir, 'morning-report.md');
+  // Preserve already-reconciled historical evidence, including the pre-lead layout.
+  const existing = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+  const html = renderDashboard(runDir, data);
+  if (existing !== report && existing !== markdown(data, undefined, false)) writeFileSync(path, report);
+  writeFileSync(safePath(runDir, 'morning-report.html'), html);
   return scrub(report);
 }

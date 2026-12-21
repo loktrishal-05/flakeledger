@@ -20,7 +20,7 @@ FlakeLedger hunts intermittent tests overnight, asks Tirion for fixes, and recor
 
 [![Morning dashboard from the official 6-hour run](docs/img/morning-dashboard.png)](runs/official-6h-2026-12-17/morning-report.html)
 
-**Demo video:** add the unlisted YouTube link here (under 3 minutes; shows Tirion, the Omega agents, and the real restart).
+**Demo video:** add the unlisted YouTube link here (under 3 minutes; shows Tirion, the Omega agents, and the real restart). [Recording script](docs/demo-script.md)
 
 ## 60-second tour
 

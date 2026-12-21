@@ -41,11 +41,27 @@ if (mode === 'hang') {
   const file = 'src/catalog.js';
   assert.deepEqual(data.allowedFiles, ['test/catalog.test.js', file]);
   writeFileSync(file, readFileSync(file, 'utf8').replace('a.price - b.price', 'a.price - b.price || a.sku.localeCompare(b.sku)'));
-} else if (mode === 'repair-random') {
+} else if (mode?.startsWith('repair-random')) {
   const file = data.allowedFiles[1];
   assert.equal(file, 'fixture/flaky/random.ts');
-  writeFileSync(file, readFileSync(file, 'utf8').replace('shuffled(titles.filter(title => title.includes(query)), random)',
-    'titles.filter(title => title.includes(query))'));
+  const source = readFileSync(file, 'utf8');
+  if (data.previous?.sonarIssues) {
+    assert.match(prompt, /Keep the existing fix/);
+    assert.equal(data.previous.sonarIssues, `${file}:1 ts:S1 MAJOR Remove unused import`);
+    assert.match(source, /return titles.filter/);
+    if (mode === 'repair-random-guard' && prompt.includes('(attempt 2)')) {
+      appendFileSync(data.file, '\ntest.skip("disabled", () => {});\n');
+    } else if (mode === 'repair-random-replay' && prompt.includes('(attempt 2)')) {
+      writeFileSync(file, source.replace('return titles.filter', 'return [].filter'));
+    } else {
+      if (mode === 'repair-random-guard') assert.equal(data.previous.guardRule, 'skip');
+      if (mode === 'repair-random-replay') assert.match(data.previous.replayTail, /Seed 4:/);
+      writeFileSync(file, source.replace("import { shuffled } from '../rng.ts';\n", ''));
+    }
+  } else {
+    writeFileSync(file, source.replace('shuffled(titles.filter(title => title.includes(query)), random)',
+      'titles.filter(title => title.includes(query))'));
+  }
 } else if (mode === 'guards') {
   const patches = ['test.skip("disabled", () => {});', 'test("other", { retries: 2 }, () => {});', 'test.only("exclusive", () => {});'];
   const attempt = Number(prompt.match(/attempt (\d)/)?.[1]);

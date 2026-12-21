@@ -28,7 +28,12 @@ assert.match(branch, /^fix\/[a-zA-Z0-9_-]+$/);
 assert.equal(args[0], 'pr');
 if (args[1] === 'list') {
   assert.equal(args[args.indexOf('--json') + 1], 'number,url,headRefOid');
-  console.log(existsSync('pr.json') ? readFileSync('pr.json', 'utf8') : '[]');
+  const rows = existsSync('pr.json') ? readFileSync('pr.json', 'utf8') : '[]';
+  console.log(rows);
+  if (existsSync('delayed-head')) {
+    const [pr] = JSON.parse(rows);
+    writeFileSync('pr.json', JSON.stringify([{ ...pr, headRefOid: readFileSync('remote', 'utf8') }]));
+  }
 } else {
   assert.equal(args[1], 'create');
   assert.ok(args.includes('--draft'));

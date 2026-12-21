@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { scrub } from './ledger.ts';
 import { RemoteChanged } from './remote.ts';
 import { publicationCommands } from './publisher.ts';
 
@@ -39,6 +40,33 @@ async function request(query: Query, url: URL) {
   } catch {
     // No usable response. Never persist exceptions containing request credentials.
   }
+}
+
+export interface SonarIssue {
+  rule: string;
+  severity: string;
+  type: string;
+  message: string;
+  file: string;
+  line?: number;
+}
+
+export async function prIssues(query: { projectKey?: string; pullRequest: number; fetch?: typeof fetch; signal?: AbortSignal }): Promise<SonarIssue[]> {
+  const url = new URL('/api/issues/search', cloud);
+  url.search = new URLSearchParams({ componentKeys: query.projectKey ?? project,
+    pullRequest: String(query.pullRequest), resolved: 'false', ps: '50' }).toString();
+  const rows = (await request(query, url))?.issues;
+  if (!Array.isArray(rows)) return [];
+  const issues: SonarIssue[] = [];
+  for (const row of rows.slice(0, 20)) {
+    const { rule, severity, type, message, component, line } = row ?? {};
+    if (![rule, severity, type, message, component].every(value => typeof value === 'string' && value.trim()) ||
+        (line !== undefined && (!Number.isSafeInteger(line) || line < 1))) return [];
+    const separator = component.indexOf(':');
+    if (separator < 1 || separator === component.length - 1) return [];
+    issues.push({ rule, severity, type, message: scrub(message).slice(0, 300), file: component.slice(separator + 1), line });
+  }
+  return issues;
 }
 
 function gateOf(status: unknown): Gate {

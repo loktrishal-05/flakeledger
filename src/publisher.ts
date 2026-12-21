@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dirname } from 'node:path';
 import { safePath } from './safe-path.ts';
 import type { chaosHook } from './chaos.ts';
@@ -7,6 +8,7 @@ import { effects } from './effects.ts';
 import { resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { nodeScript } from './fixer.ts';
+import { readLedger } from './run-data.ts';
 import { remoteGuard } from './remote.ts';
 import { publicationIssues } from './security/scan.ts';
 import { scrub, effectKey } from './ledger.ts';
@@ -81,9 +83,11 @@ export async function publish(options: Options) {
   const { gh } = commands;
   const ref = `refs/heads/${branch}`;
   const withEffect = effects(runDir, kind => chaos?.(kind === 'push' ? 'push-intent' : 'pr-intent'));
-  async function remoteHead() {
+  const prior = receipt.sonar.repairRounds ? readLedger(runDir, 'events').findLast(e =>
+    e.action === 'publication_finished' && e.state === 'SONAR_REPAIR' && e.testId === receipt.test.id) : undefined;
+  async function remoteHead(reconciling = false) {
     const remote = await git('ls-remote', '--heads', 'origin', ref);
-    if (!remote) return;
+    if (!remote || (reconciling && prior?.candidateSha && remote === `${prior.candidateSha}\t${ref}`)) return;
     if (remote !== `${candidateSha}\t${ref}`) throw new HeadMismatch('Remote branch differs from verified candidate');
     return candidateSha;
   }
@@ -91,17 +95,27 @@ export async function publish(options: Options) {
     await commands.guard();
     await git('push', 'origin', `${candidateSha}:${ref}`);
     return candidateSha;
-  }, remoteHead);
+  }, () => remoteHead(true));
   if (!await remoteHead()) throw new HeadMismatch('Remote branch missing');
-  async function findPr(url?: string) {
-    const rows = JSON.parse(await gh('pr', 'list', '--head', branch, '--json', 'number,url,headRefOid', '--state', 'all'));
-    if (!Array.isArray(rows)) throw new Error('Invalid PR response');
-    if (!rows.length) return;
-    const match = rows.find(row => row.headRefOid === candidateSha && (!url || row.url === url));
-    if (!match?.url || typeof match.url !== 'string') throw new HeadMismatch('No matching PR head');
-    return match.url;
+  const priorUrl = prior?.url;
+  async function findPr(url?: string): Promise<string | undefined> {
+    const expected = url ?? priorUrl;
+    let existing = Boolean(receipt.sonar.repairRounds || url);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) await delay(2000);
+      const rows = JSON.parse(await gh('pr', 'list', '--head', branch, '--json', 'number,url,headRefOid', '--state', 'all'));
+      if (!Array.isArray(rows)) throw new Error('Invalid PR response');
+      if (!existing && !rows.length) return;
+      existing = true;
+      const match = rows.find(row => row.headRefOid === candidateSha && (!expected || row.url === expected));
+      if (match?.url && typeof match.url === 'string') return match.url;
+      if (url) break;
+    }
+    throw new HeadMismatch('No matching PR head');
   }
   return withEffect(effectKey(taskId, 'pr', candidateSha), 'pr', async () => {
+    const existing = await findPr();
+    if (existing) return existing;
     const url = await gh('pr', 'create', '--draft', '--head', branch, '--title', draftTitle(receipt.test.id), '--body', body);
     if (!url) throw new Error('Missing PR URL');
     if (!await findPr(url)) throw new Error('Cannot confirm created PR');

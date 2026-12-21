@@ -124,12 +124,35 @@ function publicationHead(event: LedgerRecord, receipt: LedgerRecord, done: Map<u
   return sha;
 }
 
+function matchesRepair(events: LedgerRecord[], repair: LedgerRecord, next: LedgerRecord) {
+  const { testId, candidateSha, attempt } = repair;
+  if (typeof testId !== 'string' || !testId || testId !== next.testId || (attempt !== 1 && attempt !== 2) ||
+      (next.attempt !== 2 && next.attempt !== 3) || next.attempt <= attempt) return false;
+  const between = events.slice(events.indexOf(repair) + 1, events.indexOf(next)).filter(e => e.testId === testId);
+  const request = between.findIndex(e => e.action === 'sonar_repair_requested' && e.state === 'SONAR_REPAIR' &&
+    e.candidateSha === candidateSha && e.attempt === attempt);
+  const patch = between.findIndex(e => e.action === 'fix_finished' && e.state === 'PATCHED' &&
+    e.attempt === next.attempt && e.parentSha === candidateSha);
+  return request >= 0 && patch > request && between.slice(patch + 1).some(e => e.action === 'verification_finished' &&
+    e.state === 'REPLAY_OK' && e.attempt === next.attempt && (e.result as LedgerRecord | undefined)?.candidateSha === next.candidateSha);
+}
+
 function auditPublication(dir: string, events: LedgerRecord[], effects: LedgerRecord[], receipts: LedgerRecord[]) {
   const completed = effects.filter(row => row.phase === 'DONE');
   const done = new Map(completed.map(row => [row.effectKey, row]));
   if (done.size !== completed.length) throw new Error('Duplicate DONE');
+  // A PR found after a crash can be reconciled without a local DONE.
+  const intents = new Set<unknown>();
+  for (const row of effects) {
+    if (row.kind !== 'pr') continue;
+    if (row.phase === 'INTENT') intents.add(row.effectKey);
+    if (row.phase === 'RECONCILED' && intents.has(row.effectKey) && row.externalId && !done.has(row.effectKey)) {
+      done.set(row.effectKey, row);
+    }
+  }
   const byId = new Map(receipts.map(row => [row.receiptId, row]));
   const heads = new Map<string, string>();
+  const repairs = new Map<unknown, LedgerRecord>();
   for (const event of events) {
     const ready = event.state === 'READY_FOR_REVIEW' || event.action === 'READY_FOR_REVIEW';
     const published = ready || event.action === 'pr_opened';
@@ -138,9 +161,17 @@ function auditPublication(dir: string, events: LedgerRecord[], effects: LedgerRe
     if (!receipt || typeof event.receiptId !== 'string') throw new Error('Missing receipt');
     if (!published && !event.url) continue;
     const sha = publicationHead(event, receipt, done, ready);
-    if (typeof event.url !== 'string' || !event.url || (heads.has(event.url) && heads.get(event.url) !== sha)) {
-      throw new Error('Invalid PR reference');
+    if (typeof event.url !== 'string' || !event.url) throw new Error('Invalid PR reference');
+    const previous = heads.get(event.url);
+    if (previous && previous !== sha) {
+      const repair = repairs.get(event.url);
+      if (!repair || repair.candidateSha !== previous || byId.get(repair.receiptId)?.taskId !== receipt.taskId ||
+          !matchesRepair(events, repair, event)) {
+        throw new Error('Invalid PR reference');
+      }
+      repairs.delete(event.url);
     }
+    if (event.state === 'SONAR_REPAIR' && event.gate === 'fail') repairs.set(event.url, event);
     heads.set(event.url, sha);
   }
   for (const [task, row] of new Map(receipts.map(r => [r.taskId, r]))) {

@@ -6,6 +6,7 @@ import { checkPatch, testInventory } from './guards.ts';
 import { runFile, type AttemptResult } from './runner.ts';
 
 interface Verification {
+  parentSha?: string;
   task: FixTask;
   repoDir: string;
   fixAttempt: { diff: string; diffHash: string; attempt: number };
@@ -83,7 +84,8 @@ export async function verify(options: Verification) {
   const { repoDir, task, fixAttempt, seeds } = options;
   const { failingSeeds, passingSeeds, freshCount = 20 } = seeds;
   const { diff, diffHash } = fixAttempt;
-  if (!failingSeeds.length || !Number.isSafeInteger(freshCount) || freshCount < 1 ||
+  if ((options.parentSha !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(options.parentSha)) ||
+      !failingSeeds.length || !Number.isSafeInteger(freshCount) || freshCount < 1 ||
       createHash('sha256').update(diff).digest('hex') !== diffHash) throw new Error('Invalid verification evidence');
   const p = failingSeeds.length / (failingSeeds.length + passingSeeds.length);
   const max = [...failingSeeds, ...passingSeeds].reduce((n, seed) => Math.max(n, seed), seeds.maxSeed ?? 0);
@@ -113,7 +115,7 @@ export async function verify(options: Verification) {
     const index = (await git(tree, 'write-tree')).trim();
     const date = (await git(repoDir, 'show', '-s', '--format=%cI', task.baseCommit)).trim();
     const candidateSha = (await gitWithDate(repoDir, date, '-c', 'user.name=FlakeLedger', '-c', 'user.email=flakeledger@example.invalid',
-      'commit-tree', index, '-p', task.baseCommit, '-m', `Repair ${task.testId}`)).trim();
+      'commit-tree', index, '-p', options.parentSha ?? task.baseCommit, '-m', `Repair ${task.testId}`)).trim();
     options.onCandidate?.(candidateSha);
     await git(tree, 'read-tree', 'HEAD');
     for (const seed of failingSeeds) {

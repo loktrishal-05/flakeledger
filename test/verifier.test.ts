@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { verifyRun } from '../src/verify-run.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { resolveExecutable } from '../src/exec-path.ts';
 import { appendLine, effectKey, loadLines, verifyChain } from '../src/ledger.ts';
 import { draftTitle, HeadMismatch, publish } from '../src/publisher.ts';
-import { reviewDraft } from '../src/omega/verify-batch.ts';
+import { reviewDraft, verifyBatch } from '../src/omega/verify-batch.ts';
 import { safePath } from '../src/safe-path.ts';
 import { buildReceipt } from '../src/receipt.ts';
 import { verify } from '../src/verifier.ts';
@@ -28,7 +28,7 @@ function setup(t: TestContext, mode = 'fix') {
   writeFileSync(path, source);
   const fixAttempt = { attempt: 1, diff, diffHash: createHash('sha256').update(diff).digest('hex') };
   const seeds = { failingSeeds: [4], passingSeeds: [1], freshCount: 2 };
-  return { repoDir, task, fixAttempt, seeds };
+  return { repoDir, task, fixAttempt, seeds, git };
 }
 
 test('guard rejects skip before executing a seed', async t => {
@@ -143,7 +143,7 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   assert.deepEqual(events.filter(replayed25).map(e => e.candidateSha), [failure?.candidateSha]);
   assert.deepEqual(ledger(runDir, 'effects').map(e => [e.kind, e.phase]),
     [['push', 'INTENT'], ['push', 'DONE'], ['pr', 'INTENT']]);
-  assert.equal(JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8')).length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8')).map((args: string[]) => args[1]), ['list', 'create']);
   remote = '';
   await runShift(publishing);
   const mismatch = ledger(runDir, 'events').findLast(e => e.action === 'publication_finished');
@@ -247,6 +247,7 @@ for (const status of ['OK', 'ERROR']) {
     let budget = 0;
     const batch = { runDir, event() {}, fixer: { repoDir: runDir, signal: new AbortController().signal,
       remainingMs: () => budget, onReady() {} }, publisher: { suspended: false, sonarFetch: async (url: URL | RequestInfo) => {
+        if (String(url).includes('/issues/search')) return Response.json({ issues: [] });
         if (String(url).includes('/project_pull_requests/')) return Response.json({ pullRequests: [] });
         calls++;
         return Response.json({ projectStatus: { status, revision: headRefOid, conditions: [
@@ -285,6 +286,136 @@ for (const status of ['OK', 'ERROR']) {
     await assert.rejects(review, HeadMismatch);
   });
 }
+
+const issue = { component: 'project:fixture/flaky/random.ts', line: 1, rule: 'ts:S1', severity: 'MAJOR',
+  type: 'CODE_SMELL', message: 'Remove unused import' };
+
+for (const reason of ['unchanged file', 'third attempt', 'empty issues', 'already repaired']) {
+  test(`failed draft gate stays unverified: ${reason}`, async t => {
+    const { runDir, receipt } = await prepare(t);
+    process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+    t.after(() => { delete process.env.FLAKELEDGER_GH; });
+    if (reason === 'third attempt') receipt.tirion.attempts = 3;
+    if (reason === 'already repaired') receipt.sonar.repairRounds = 1;
+    const issues = reason === 'empty issues' ? [] : [issue];
+    if (reason === 'unchanged file') issues.push({ ...issue, component: 'project:other.ts' });
+    const url = 'draft/1';
+    const headRefOid = receipt.change.candidateSha;
+    writeFileSync(join(runDir, 'pr.json'), JSON.stringify([{ number: 1, url, headRefOid }]));
+    const review = await reviewDraft({ runDir, event() {}, fixer: { repoDir: runDir,
+      signal: new AbortController().signal, remainingMs: () => 5000, onReady() {} }, publisher: { suspended: false,
+      sonarFetch: async () => Response.json({ issues, projectStatus: { revision: headRefOid, status: 'ERROR' } }) } }, receipt, url);
+    assert.equal(review?.state, 'NEEDS_REVIEW');
+    assert.equal(review.verification, 'UNVERIFIED');
+    assert.ok('sonarIssues' in review);
+    assert.equal(review.sonarIssues.length, issues.length);
+    assert.deepEqual((ledger(runDir, 'receipts').at(-1)?.sonar as { issues: unknown }).issues, review.sonarIssues);
+  });
+}
+
+const repairScenarios = ['direct', 'request', 'publication', 'push-intent', 'pr-intent', 'guard', 'replay'];
+for (const scenario of repairScenarios) test(`Sonar repair fast-forwards one draft and verifies its new head: ${scenario}`, async t => {
+  const resume = ['request', 'publication', 'push-intent', 'pr-intent'].includes(scenario);
+  const { repoDir, task, git } = setup(t);
+  let runDir = join(repoDir, 'run');
+  process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+  process.env.TIRION_FAKE_EXIT = ['guard', 'replay'].includes(scenario) ? `repair-random-${scenario}` : 'repair-random';
+  process.env.FLAKELEDGER_GH = 'node test/fakes/fake-gh.ts';
+  t.after(() => {
+    delete process.env.FLAKELEDGER_TIRION;
+    delete process.env.TIRION_FAKE_EXIT;
+    delete process.env.FLAKELEDGER_GH;
+  });
+  const pushes: string[] = [];
+  const pr = join(repoDir, 'pr.json');
+  let ref = '';
+  const options = { repoDir, runDir, minutes: 3, maxSeed: 4, publish: true,
+    runner: async ({ file, seed }: { file: string; seed: number }) => file === task.file ? [{ testId: task.testId,
+      seed, order: 0, outcome: seed === 4 ? 'fail' as const : 'pass' as const,
+      startedAt: new Date(0).toISOString(), endedAt: new Date(1).toISOString(), durationMs: 1, outputTail: 'fixture' }] : [],
+    async gitRemote(...args: string[]) {
+      if (args[0] === 'ls-remote') return `${pushes.at(-1)}\t${ref}`;
+      const [sha, branch] = args[2]!.split(':');
+      ref ||= branch!;
+      assert.deepEqual(args, ['push', 'origin', `${sha}:${ref}`]);
+      pushes.push(sha!);
+      writeFileSync(join(repoDir, 'remote'), sha!);
+      if (existsSync(pr) && scenario === 'pr-intent') writeFileSync(join(repoDir, 'delayed-head'), '');
+      else if (existsSync(pr)) {
+        const [draft] = JSON.parse(readFileSync(pr, 'utf8'));
+        writeFileSync(pr, JSON.stringify([{ ...draft, headRefOid: sha }]));
+      }
+      return '';
+    },
+    sonarFetch: async (url: URL | RequestInfo) => String(url).includes('/issues/search') ? Response.json({ issues: [issue] }) :
+      Response.json({ pullRequests: [{ key: '1', commit: { sha: pushes.at(-1) }, status: { qualityGateStatus: pushes.length === 1 ? 'ERROR' : 'OK' } }] }) };
+  if (resume) {
+    await runShift({ ...options, maxTirionCalls: 3, now: () =>
+      existsSync(pr) && JSON.parse(readFileSync(pr, 'utf8'))[0].body ? 130_000 : 0 });
+    assert.equal(pushes.length, 1);
+    // Resume from either side of the durable request, before the handoff.
+    const snapshot = join(repoDir, 'snapshot');
+    cpSync(runDir, snapshot, { recursive: true });
+    const lines = readFileSync(join(runDir, 'events.jsonl'), 'utf8').trimEnd().split('\n');
+    const end = lines.findIndex(line => JSON.parse(line).action === 'sonar_repair_requested');
+    assert.ok(end > 0);
+    writeFileSync(join(snapshot, 'events.jsonl'), lines.slice(0, scenario === 'publication' ? end : end + 1).join('\n') + '\n');
+    runDir = snapshot;
+    if (scenario.endsWith('-intent')) {
+      await verifyBatch({ ...options, runDir,
+        fixer: { repoDir, signal: new AbortController().signal, remainingMs: () => 180_000, onReady() {} },
+        event: (action, fields) => appendLine(join(runDir, 'events.jsonl'), { ts: new Date().toISOString(), action, ...fields }),
+        chaos(point) { if (point === scenario) throw new Error('interrupted'); } });
+      const intent = ledger(runDir, 'effects').at(-1)!;
+      assert.equal(intent.phase, 'INTENT');
+      assert.equal(`${intent.kind}-intent`, scenario);
+      assert.equal(pushes.length, scenario === 'push-intent' ? 1 : 2);
+      if (scenario === 'push-intent') {
+        const receipt = JSON.parse(readFileSync(join(runDir, 'receipts.jsonl'), 'utf8').trimEnd().split('\n').at(-1)!);
+        await assert.rejects(publish({ runDir, repoDir, receipt, publish: true,
+          gitRemote: async () => `${'f'.repeat(40)}\t${ref}` }), HeadMismatch);
+        assert.equal(ledger(runDir, 'effects').at(-1)?.hash, intent.hash);
+      }
+    }
+  }
+  const report = await runShift({ ...options, runDir, resume, maxTirionCalls: 3 });
+  const events = ledger(runDir, 'events');
+  assert.deepEqual(events.filter(e => e.action === 'publication_finished').map(e => e.state),
+    ['SONAR_PENDING', 'SONAR_REPAIR', 'SONAR_PENDING', 'READY_FOR_REVIEW']);
+  assert.equal(events.filter(e => e.action === 'sonar_repair_requested').length, 1);
+  if (!resume || scenario === 'publication') assert.ok(events.some(e => e.action === 'handoff' && e.reason === 'sonar' && e.to === 'fixer'));
+  assert.equal(pushes.length, 2);
+  assert.equal(git('rev-parse', `${pushes[1]}^`), pushes[0]);
+  assert.equal(events.findLast(e => e.action === 'fix_finished')?.parentSha, pushes[0]);
+  assert.doesNotMatch(git('show', `${pushes[1]}:${task.module}`), /shuffled/);
+  const calls: string[][] = JSON.parse(readFileSync(join(repoDir, 'calls.json'), 'utf8'));
+  assert.equal(calls.filter(args => args[1] === 'create').length, 1);
+  const sonar = ledger(runDir, 'receipts').at(-1)?.sonar as { issues: unknown[]; repairRounds: number };
+  assert.equal(sonar.repairRounds, 1);
+  assert.equal(sonar.issues.length, 1);
+  assert.match(report, /SonarQube issues sent back to Tirion: 1; round result: READY_FOR_REVIEW/);
+  const audit = verifyRun(runDir);
+  assert.ok(audit.ok, audit.summary);
+  assert.equal(audit.heads?.get('draft/1'), pushes[1]);
+  if (scenario.endsWith('-intent')) {
+    assert.ok(ledger(runDir, 'effects').some(e => e.phase === 'RECONCILED' && `${e.kind}-intent` === scenario));
+    if (scenario === 'pr-intent') assert.equal(calls.filter(args => args[1] === 'list').length, 4);
+  }
+  if (scenario === 'guard' || scenario === 'replay') {
+    assert.equal(events.findLast(e => e.action === 'fix_finished')?.attempt, 3);
+    assert.ok(events.some(e => e.state === (scenario === 'guard' ? 'REJECTED_BY_GUARD' : 'REPLAY_FAILED')));
+  }
+  if (scenario === 'direct') {
+    for (const change of [{ action: 'missing' }, { candidateSha: pushes[1] }, { testId: 'other' }, { attempt: 2 }]) {
+      const copy = join(repoDir, `invalid-${Object.keys(change)[0]}`);
+      cpSync(runDir, copy, { recursive: true });
+      const path = join(copy, 'events.jsonl');
+      writeFileSync(path, '');
+      for (const e of events) appendLine(path, e.action === 'sonar_repair_requested' ? { ...e, ...change } : e);
+      assert.match(verifyRun(copy).summary, /effects and receipts/);
+    }
+  }
+});
 
 function runPublisher(runDir: string, ...args: string[]) {
   return spawnSync(resolveExecutable(process.execPath), [join(import.meta.dirname, 'fakes', 'publish.ts'), ...args],
@@ -325,6 +456,6 @@ for (const scenario of ['once', 'push-intent', 'pr-intent', 'lost response']) {
     const rows = ledger(runDir, 'effects');
     if (scenario === 'once') assert.deepEqual(rows.map(row => row.phase), ['INTENT', 'DONE', 'INTENT', 'DONE']);
     else assert.ok(rows.some(row => row.phase === 'RECONCILED' && row.kind === (scenario === 'push-intent' ? 'push' : 'pr')));
-    if (scenario === 'lost response') assert.deepEqual(calls.map(args => args[1]), ['create', 'list']);
+    if (scenario === 'lost response') assert.deepEqual(calls.map(args => args[1]), ['list', 'create', 'list']);
   });
 }

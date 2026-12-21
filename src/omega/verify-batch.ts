@@ -7,7 +7,7 @@ import { effectKey, scrub, type LedgerRecord } from '../ledger.ts';
 import { RemoteChanged } from '../remote.ts';
 import { HeadMismatch, publish, publicationCommands, type PublicationOptions } from '../publisher.ts';
 import { buildReceipt, savedGate, writeReceipt, type Receipt } from '../receipt.ts';
-import { pollGate } from '../sonar.ts';
+import { pollGate, prIssues } from '../sonar.ts';
 import { readAttempts, readLedger, readManifest } from '../run-data.ts';
 import { verify, type Verified } from '../verifier.ts';
 import { verifierTarget } from './crew.ts';
@@ -37,7 +37,7 @@ async function check(batch: Batch, fix: LedgerRecord, seeds: ReturnType<typeof c
   try {
     if (!/^[a-f0-9]{64}$/.test(diffHash)) throw new Error('Invalid candidate hash');
     const diff = readFileSync(safePath(repoDir, `.flakeledger/candidates/${diffHash}.patch`), 'utf8');
-    return await verify({ repoDir, runId, history, task, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
+    return await verify({ repoDir, runId, history, task, parentSha: fix.parentSha as string | undefined, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
       remainingMs: () => fixer.signal.aborted ? 0 : fixer.remainingMs(),
       onCandidate: candidateSha => event('verification_candidate', { ...fields, commit, candidateSha }),
       onSample: (stage, sample) => event('verification_sample', { ...fields, commit, candidateSha: sample.candidateSha, stage, sample }),
@@ -82,17 +82,29 @@ export async function reviewDraft(batch: Batch, receipt: Receipt, url: string) {
   const projectKey = fixer.inventory?.sonarProjectKey;
   if (fixer.inventory && !projectKey) return;
   const draft = await view();
-  const result = savedGate(runDir, receipt) ?? await pollGate({ projectKey, headSha, gh, pullRequest: draft.number, repoDir: fixer.repoDir,
+  const saved = savedGate(runDir, receipt);
+  const result = saved ?? await pollGate({ projectKey, headSha, gh, pullRequest: draft.number, repoDir: fixer.repoDir,
     fetch: publisher.sonarFetch, signal: fixer.signal, timeoutMs: Math.min(60_000, fixer.remainingMs()) });
   if (stopped() || result.gate === 'unknown') return;
+  const sonarIssues = result.gate === 'fail' ? saved?.issues ?? await prIssues({ projectKey, pullRequest: draft.number,
+    fetch: publisher.sonarFetch, signal: AbortSignal.any([fixer.signal, AbortSignal.timeout(10_000)]) }) : undefined;
   const current = await view();
-  const body = writeReceipt(runDir, receipt, result);
+  const body = writeReceipt(runDir, receipt, sonarIssues ? { ...result, issues: sonarIssues } : result);
   if (current.body !== body) {
     if (stopped()) return;
     await gh('pr', 'edit', String(current.number), '--body', body);
   }
-  return { ...result, state: result.gate === 'pass' ? 'READY_FOR_REVIEW' : 'NEEDS_REVIEW',
-    verification: result.gate === 'pass' ? 'VERIFIED' : 'UNVERIFIED' };
+  if (!sonarIssues) return { ...result, state: 'READY_FOR_REVIEW', verification: 'VERIFIED' } as const;
+  const repair = receipt.sonar.repairRounds === 0 && Number(receipt.tirion.attempts) < 3 &&
+    sonarIssues.length > 0 && sonarIssues.every(issue => receipt.change.files.includes(issue.file));
+  return { ...result, state: repair ? 'SONAR_REPAIR' : 'NEEDS_REVIEW', sonarIssues, verification: 'UNVERIFIED' };
+}
+
+function requestRepair(event: Batch['event'], fix: LedgerRecord, candidateSha: string, sonarIssues: unknown) {
+  const { testId, attempt } = fix;
+  event('sonar_repair_requested', { role: 'verifier', testId, attempt, candidateSha, state: 'SONAR_REPAIR', sonarIssues });
+  event('handoff', { role: 'verifier', from: 'verifier', to: 'fixer', testId, reason: 'sonar' });
+  return true;
 }
 
 async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
@@ -102,6 +114,9 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
   const receipt = buildReceipt(runId, task, fix, result, batch.fixer.inventory?.sonarProjectKey, runDir);
   const fields = { role: 'publisher', testId: task.testId, attempt: fix.attempt, receiptId: receipt.receiptId,
     candidateSha: result.candidateSha, effectKey: effectKey(receipt.taskId, 'pr', result.candidateSha), verification: 'UNVERIFIED' };
+  const prior = readLedger(runDir, 'events').findLast(e => e.action === 'publication_finished' &&
+    e.testId === task.testId && e.attempt === fix.attempt && e.candidateSha === result.candidateSha);
+  if (prior?.state === 'SONAR_REPAIR') return requestRepair(event, fix, result.candidateSha, prior.sonarIssues);
   if (batch.publisher.suspended) return;
   try {
     if ((await git(repoDir, 'rev-parse', 'HEAD')).trim() !== commit) {
@@ -120,7 +135,11 @@ async function deliver(batch: Batch, fix: LedgerRecord, result: Verified) {
     event('publication_finished', { ...fields, state: 'SONAR_PENDING', url });
     if (batch.fixer.stopRequested?.()) return;
     const review = await reviewDraft(batch, receipt, url);
-    if (review) event('publication_finished', { ...fields, url, ...review });
+    if (!review) return;
+    event('publication_finished', { ...fields, url, ...review });
+    if (review.state === 'SONAR_REPAIR') {
+      return requestRepair(event, fix, result.candidateSha, review.sonarIssues);
+    }
   } catch (error) {
     if (error instanceof RemoteChanged) throw error;
     if (error instanceof HeadMismatch) {
@@ -144,7 +163,7 @@ function covers({ candidateSha, evidence }: Verified, failingSeeds: number[]) {
 
 function publicationDone(history: LedgerRecord[], testId: string, candidateSha: string, publisher: Publisher) {
   return publisher.suspended || history.some(e => e.action === 'publication_finished' && e.testId === testId &&
-    e.candidateSha === candidateSha && (!publisher.publish || (e.state !== 'SONAR_PENDING' && (e.url || e.reason))));
+    e.candidateSha === candidateSha && (!publisher.publish || (e.state !== 'SONAR_PENDING' && e.state !== 'SONAR_REPAIR' && (e.url || e.reason))));
 }
 
 export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationOptions & { publisher?: Publisher }) {
@@ -161,22 +180,20 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
       const history = readLedger(runDir, 'events');
       const last = latest(history).get(id);
       if (!last) break;
-      if (last.state === 'REPLAY_OK') {
-        const saved = last.result as Verified;
-        if (publicationDone(history, id, saved.candidateSha, batch.publisher)) break;
-        if (covers(saved, seeds.failingSeeds)) {
-          await deliver(batch, latest(history, false).get(id)!, saved);
-          break;
-        }
-      }
       if (['PATCHED', 'VERIFY_INTERRUPTED', 'REPLAY_OK'].includes(String(last.state))) {
         const fix = latest(history, false).get(id)!;
-        const result = await check(batch, fix, seeds, maxSeed);
-        verdicts.push(result.verdict);
-        const retry = finish(batch, history, fix, result);
-        if (result.verdict === 'REPLAY_OK' && !fixer.stopRequested?.()) await deliver(batch, fix, result);
-        if (!retry) break;
-      } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY'].includes(String(last.state))) break;
+        const saved = last.state === 'REPLAY_OK' ? last.result as Verified : undefined;
+        if (saved && publicationDone(history, id, saved.candidateSha, batch.publisher)) break;
+        let verified = saved && covers(saved, seeds.failingSeeds) ? saved : undefined;
+        if (!verified) {
+          const result = await check(batch, fix, seeds, maxSeed);
+          verdicts.push(result.verdict);
+          const retry = finish(batch, history, fix, result);
+          if (result.verdict === 'REPLAY_OK') verified = result;
+          else if (!retry) break;
+        }
+        if (verified && (fixer.stopRequested?.() || !await deliver(batch, fix, verified))) break;
+      } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY', 'SONAR_REPAIR'].includes(String(last.state))) break;
       const next = await fixBatch(runDir, event, fixer, id);
       if (!next.candidates.length) break;
       event('handoff', { role: 'fixer', from: 'fixer', to: 'verifier', testId: id });

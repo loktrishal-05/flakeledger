@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { resolveExecutable } from '../exec-path.ts';
+import { scrub } from '../ledger.ts';
 import { killTree } from '../kill-tree.ts';
 import { CommandSubagentRunner } from '@future-agi/omega-core/subagents';
 import type { Sandbox } from '@future-agi/omega-core';
@@ -14,7 +15,26 @@ export function environment(env = process.env) {
 // Node forwards coverage settings and libuv on Windows fills in missing login
 // variables from the parent even with an explicit env. Only mask these for the
 // synchronous spawn call, never while waiting for the command to finish.
-function spawnIsolated(command: string, args: readonly string[], cwd: string | undefined) {
+interface AgentProfile {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  stdin?: string;
+  onOutput?: (chunk: string) => void;
+}
+
+function spawnIsolated(command: string, args: readonly string[], cwd: string | undefined, id: string) {
+  const env = environment();
+  if (id !== 'fixer' && id !== 'tirion') {
+    for (const key of Object.keys(env)) if (/^TIRION_/i.test(key)) delete env[key];
+  }
+  if (id === 'codex' && process.env.CODEX_HOME) env.CODEX_HOME = process.env.CODEX_HOME;
+  if (id === 'opencode') {
+    env.OPENCODE_DISABLE_PROJECT_CONFIG = 'true';
+    env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ permission: { '*': 'deny', read: 'allow', glob: 'allow',
+      grep: 'allow', edit: 'allow', external_directory: 'deny', bash: 'deny', webfetch: 'deny', websearch: 'deny' } });
+  }
   const implicit = ['NODE_V8_COVERAGE'];
   const windows = process.platform === 'win32';
   if (windows) implicit.push('HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME', 'WINDIR');
@@ -26,8 +46,8 @@ function spawnIsolated(command: string, args: readonly string[], cwd: string | u
       saved[key] = value;
       delete process.env[key];
     }
-    return spawn(resolveExecutable(command), args, { cwd, env: environment(), windowsHide: true, detached: !windows,
-      stdio: ['ignore', 'pipe', 'ignore'] });
+    return spawn(resolveExecutable(command), args, { cwd, env, windowsHide: true, detached: !windows,
+      stdio: ['pipe', 'pipe', 'pipe'] });
   } finally {
     Object.assign(process.env, saved);
   }
@@ -39,7 +59,7 @@ async function unavailable(): Promise<never> {
 
 // Own the process handle: no inherited sandbox environment, and timeout/cancellation
 // must terminate descendants holding the checkout or its output pipes open.
-const sandbox: Sandbox = {
+const sandboxFor = ({ id, onOutput, stdin }: AgentProfile): Sandbox => ({
   mode: 'local', readFile: unavailable, writeFile: unavailable, listFiles: unavailable,
   run({ command, args, cwd, timeoutMs, signal }) {
     return new Promise(resolve => {
@@ -47,15 +67,22 @@ const sandbox: Sandbox = {
         resolve({ exitCode: 130, cancelled: true, timedOut: false, stdout: '', stderr: '' });
         return;
       }
-      const child = spawnIsolated(command, args ?? [], cwd);
-      let stdout = '';
-      child.stdout.setEncoding('utf8').on('data', chunk => { stdout = (stdout + chunk).slice(-1024 * 1024); });
+      const child = spawnIsolated(command, args ?? [], cwd, id);
+      // A CLI may close its input early (including on a failed spawn).
+      child.stdin.on('error', () => {}).end(stdin);
+      let stdout = '', stderr = '';
+      child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-4096); });
+      child.stdout.setEncoding('utf8').on('data', chunk => {
+        onOutput?.(chunk);
+        stdout = (stdout + chunk).slice(-1024 * 1024);
+      });
       let stopped: 'timeout' | 'cancel' | undefined;
       function stop(reason: 'timeout' | 'cancel') {
         if (stopped || !child.pid) return;
         stopped = reason;
         killTree(child, 3000);
         child.stdout.destroy();
+        child.stderr.destroy();
       }
       const cancel = () => stop('cancel');
       signal?.addEventListener('abort', cancel, { once: true });
@@ -67,15 +94,21 @@ const sandbox: Sandbox = {
         const timedOut = stopped === 'timeout';
         const cancelled = stopped === 'cancel';
         resolve({ exitCode: cancelled ? 130 : timedOut || termination === 'SIGTERM' ? 143 : code ?? 1,
-          stdout, stderr: '', timedOut, cancelled });
+          stdout, stderr: code === 0 ? '' : scrub(stderr).slice(-512), timedOut, cancelled });
       });
     });
   },
-};
+});
 
-export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal) {
+export function runAgent(profile: AgentProfile, cwd: string, timeoutMs: number, signal?: AbortSignal) {
+  const { id, name, command, args } = profile;
+  const sandbox = sandboxFor(profile);
   return new CommandSubagentRunner().run({
     task: 'Propose a bounded test repair', stdin: '', sandbox, cwd, timeoutMs, signal, traceValueFree: true,
-    profile: { id: 'fixer', name: 'Tirion', runtime: 'code-agent', command, args },
+    profile: { id, name, runtime: 'code-agent', command, args },
   });
+}
+
+export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal, onOutput?: AgentProfile['onOutput']) {
+  return runAgent({ id: 'fixer', name: 'Tirion', command, args, onOutput }, cwd, timeoutMs, signal);
 }

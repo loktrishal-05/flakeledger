@@ -32,7 +32,7 @@ function interrupted(attempt: number) {
   return { state: 'INTERRUPTED', finalState: attempt >= 3 ? 'NEEDS_REVIEW' : 'INTERRUPTED' };
 }
 
-function rejection(result: FixAttempt) {
+export function rejection(result: FixAttempt) {
   if (result.changedFiles.some(file => !result.allowedFiles.includes(file))) return ['outside-allowed-files'];
   if (redactedJson({ diff: result.diff }) !== JSON.stringify({ diff: result.diff })) return ['sensitive-diff'];
   return [...new Set(checkPatch(result).violations.map(v => v.rule))];
@@ -44,7 +44,15 @@ export function latest(history: LedgerRecord[], includeVerification = true) {
     .map(e => [String(e.testId), e]));
 }
 
-function retryEvidence(previous: FixAttempt | LedgerRecord) {
+export function retryGuard(attempt: number, rule: string, previous?: string) {
+  return verifierTarget(true, attempt) === 'fixer' && previous !== rule;
+}
+
+export function retryableExit(status: string, exitCode: number) {
+  return status === 'no_change' || exitCode === 143 || exitCode === 75;
+}
+
+export function retryEvidence(previous: FixAttempt | LedgerRecord) {
   if (previous.status !== 'no_change') return `Tirion exited ${previous.exitCode}`;
   const message = scrub(String(previous.finalText ?? '')).slice(0, 500);
   return `the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`;
@@ -186,7 +194,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         event('fix_finished', { ...details, ...interrupted(attempt) });
         break;
       }
-      if (status === 'no_change' || exitCode === 143 || exitCode === 75) {
+      if (retryableExit(status, exitCode)) {
         event('fix_finished', { ...details, state: attempt < 3 ? 'RETRY' : 'NEEDS_REVIEW' });
         guardRule = undefined;
         failure = retryEvidence(result);
@@ -206,7 +214,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         break;
       }
       event('handoff', { ...fields, from: 'fixer', to: 'verifier', diffHash });
-      const retry = verifierTarget(true, attempt) === 'fixer' && guardRule !== rule;
+      const retry = retryGuard(attempt, rule, guardRule);
       event('fix_finished', { ...details, role: 'verifier', verdict: 'REJECTED_BY_GUARD', rulesHit, guardRule: rule,
         state: retry ? 'REJECTED_BY_GUARD' : 'NEEDS_REVIEW' });
       if (!retry) break;

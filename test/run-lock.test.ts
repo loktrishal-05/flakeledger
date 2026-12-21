@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -60,6 +62,24 @@ test('the owner keeps refreshing until release', async t => {
   lock.release();
   t.mock.timers.tick(5000);
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('sharing violations retry on the next heartbeat without stale temp or guard files', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+  const { dir, read } = fixture(t);
+  const lock = await acquireLock(dir);
+  for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+    const before = read();
+    const rename = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error(code), { code }); });
+    syncBuiltinESMExports();
+    try { t.mock.timers.tick(5000); }
+    finally { rename.mock.restore(); syncBuiltinESMExports(); }
+    assert.deepEqual(read(), before);
+    t.mock.timers.tick(5000);
+    assert.equal(read().refreshedAt, new Date().toISOString());
+    assert.deepEqual(readdirSync(dir), ['.lock']);
+  }
+  lock.release();
 });
 
 test('refresh and release leave a replacement token untouched', async t => {

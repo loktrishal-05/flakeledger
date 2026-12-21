@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
+function editNote(prompt: string) {
+  if (prompt !== 'Append a second line to note.txt containing exactly: b. Do not edit any other file.') return false;
+  assert.equal(readFileSync('note.txt', 'utf8'), 'a\n');
+  appendFileSync('note.txt', 'b\n');
+  return true;
+}
 if (args[0] === '--version') {
   console.log('fake 1.0');
   process.exit(0);
@@ -18,7 +24,7 @@ if (args[0] !== '--prompt') {
         appendFileSync(data.allowedFiles[1], '\n// fake repaired\n');
         process.exitCode = 1;
       } else appendFileSync(data.file, '\ntest.skip("disabled", () => {});\n');
-    } else assert.ok(prompt === 'Reply with the word ok. Do not edit files.' || prompt === 'fake prompt\nλ'.repeat(3000));
+    } else assert.ok(editNote(prompt) || prompt === 'Reply with the word ok. Do not edit files.' || prompt === 'fake prompt\nλ'.repeat(3000));
   }
   if (args[0] === 'models') console.log('opencode/deepseek-v4.1-flash-free');
   else if (args.includes('--help')) console.log('--auto');
@@ -31,16 +37,19 @@ if (args[0] !== '--prompt') {
     assert.ok(args.includes('--ephemeral'));
     assert.ok(args.includes('--ignore-user-config'));
     assert.ok(args.includes('--model'));
+    assert.deepEqual(args.slice(0, 8), ['-a', 'never', 'exec', '--ignore-user-config', '-c', 'features.prefer_mxc=true', '--sandbox', 'workspace-write']);
     console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 12, output_tokens: 3 } }));
     console.log('x'.repeat(1024 * 1024));
   } else {
     assert.equal(args[0], '-p');
     assert.ok(args.includes('dontAsk'));
+    for (const flag of ['--tools', '--allowedTools']) assert.equal(args[args.indexOf(flag) + 1], 'Read,Glob,Grep,Edit,Write');
     console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, padding: 'x'.repeat(1100000), usage: { input_tokens: 12, output_tokens: 3 } }));
   }
 } else {
-  const prompt = readFileSync(args[1]!.slice(1), 'utf8');
-  const data = prompt === 'Reply with the word ok. Do not edit files.' ? { hypothesis: 'order' } :
+  assert.equal(args[1], '-');
+  const prompt = readFileSync(0, 'utf8');
+  const data = editNote(prompt) ? { hypothesis: 'order' } :
     JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
   if (data.hypothesis === 'order') {
     if (data.previous) assert.match(data.previous.replayTail, /made no file changes/);

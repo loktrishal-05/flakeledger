@@ -41,6 +41,7 @@ interface Options {
   remainingMs?: () => number;
   onReady?: () => void;
   cleanup?: typeof cleanupWorktree;
+  captureTransientEdits?: boolean;
   runId?: string;
   invoke?: (options: Options, prompt: string, worktree: string) => Promise<Invocation>;
   onInvocation?: (info: Invocation) => void;
@@ -187,6 +188,14 @@ export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeout
   return { exitCode: result.exitCode, subagentSessionId: result.id, ...metadata(result.stdout) };
 }
 
+function patchStatus(exitCode: number, outcome: string | undefined, diff: string): FixAttempt['status'] {
+  if (exitCode === 143) return 'timeout';
+  if (exitCode === 75) return 'failed';
+  if (outcome === 'incomplete' && diff) return 'incomplete';
+  if (exitCode !== 0 || outcome !== 'completed') return 'failed';
+  return diff ? 'ok' : 'no_change';
+}
+
 export async function proposeFix(options: Options): Promise<FixAttempt> {
   const { repoDir, task, attempt, timeoutSec, startCommit = task.baseCommit, cleanup = cleanupWorktree } = options;
   if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 2_147_482 ||
@@ -205,8 +214,8 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
     const info = await (options.invoke ?? invokeTirion)(options, path, worktree);
     options.onInvocation?.(info);
     const { exitCode, outcome } = info;
-    // Transient failures discard the checkout, including partial or oversized edits.
-    if (exitCode === 143 || exitCode === 75 || options.signal?.aborted) {
+    // Only Arena independently judges edits left by timed-out or disconnected agents.
+    if (options.signal?.aborted || (!options.captureTransientEdits && (exitCode === 143 || exitCode === 75))) {
       return { attempt, branch, ...info, status: exitCode === 143 ? 'timeout' : 'failed',
         diff: '', diffHash: sha(''), allowedFiles, changedFiles: [], baseFiles: {}, candidateFiles: {} };
     }
@@ -222,8 +231,7 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
       baseFiles[file] = await git(worktree, 'show', `${task.baseCommit}:${file}`);
       if (await git(worktree, 'ls-files', '--', file)) candidateFiles[file] = await git(worktree, 'show', `:${file}`);
     }
-    const status = outcome === 'incomplete' && diff ? 'incomplete' : exitCode === 0 && outcome === 'completed' ?
-        (diff ? 'ok' : 'no_change') : 'failed';
+    const status = patchStatus(exitCode, outcome, diff);
     return { attempt, branch, ...info, diff, diffHash: sha(diff), allowedFiles, changedFiles, baseFiles, candidateFiles, status };
   } finally {
     await cleanup(repoDir, target);

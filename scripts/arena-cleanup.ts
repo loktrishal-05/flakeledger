@@ -2,7 +2,8 @@ import { rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cleanupWorktree, type scratch } from '../src/fixer.ts';
-import { scrub } from '../src/ledger.ts';
+import { basename, join } from 'node:path';
+import { appendLine, scrub } from '../src/ledger.ts';
 
 const maxRetries = 10, retryDelay = 500;
 
@@ -18,12 +19,18 @@ export function cleanupTemp(root: string, rm = rmSync) {
 }
 
 // Registered trees must be removed through Git, including branch and metadata cleanup.
-export async function cleanupArenaWorktree(repoDir: string, tree: ReturnType<typeof scratch>) {
-  for (let retries = 0; ; retries++) {
-    try { return await cleanupWorktree(repoDir, tree); }
-    catch (error) {
-      if (retries === maxRetries) return warn(tree.worktree, error);
-      await delay(retryDelay);
+export function arenaCleanup(out: string, baseCommit: string, remove = cleanupWorktree, wait: (ms: number) => Promise<void> = delay) {
+  return async (repoDir: string, tree: ReturnType<typeof scratch>) => {
+    for (let retries = 0; ; retries++) {
+      try { return await remove(repoDir, tree); }
+      catch (error) {
+        if (retries === maxRetries) {
+          const path = scrub(basename(tree.worktree));
+          appendLine(join(out, 'results.jsonl'), { action: 'cleanup_warning', baseCommit, path });
+          return warn(path, error);
+        }
+        await wait(retryDelay);
+      }
     }
-  }
+  };
 }

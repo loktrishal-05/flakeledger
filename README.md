@@ -75,10 +75,11 @@ In the morning a human reads a report counted from the ledger, opens a receipt f
 16. [Pull the plug](#pull-the-plug)
 17. [Sample morning report](#sample-morning-report)
 18. [Tools used](#tools-used)
-19. [Claims and non-claims](#claims-and-non-claims)
-20. [Known limits](#known-limits)
-21. [License](#license)
-22. [Built-in agent](#built-in-agent)
+19. [Agent Arena](#agent-arena)
+20. [Claims and non-claims](#claims-and-non-claims)
+21. [Known limits](#known-limits)
+22. [License](#license)
+23. [Built-in agent](#built-in-agent)
 
 ## Why this exists
 
@@ -110,6 +111,7 @@ FlakeLedger is built around four design principles:
 | Duplicate publishing effects | 0 in the live demo. Nothing was merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
 | `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-0ff7200.md) |
 | Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
+| Agent Arena (4 agents, bare vs FlakeLedger) | Bare agents falsely claimed "fixed" 2 times; replay caught both. Paired cells verified: 12/15 bare, 13/15 with FlakeLedger. | [Arena run](runs/arena-2026-12-21-r2/README.md) |
 
 The [live demo](runs/demo-publish-2026-12-17/README.md) opened draft PRs [#1](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1), [#2](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2) and [#3](https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3) on `loktrishal-05/flakeledger-demo-shop` and exposed a [Sonar gate recognition bug fixed in #16](https://github.com/loktrishal-05/flakeledger/pull/16).
 The [official run](runs/official-6h-2026-12-17/README.md) led to fixes for [no-change retries (#14)](https://github.com/loktrishal-05/flakeledger/pull/14) and [clock-step tolerance (#19)](https://github.com/loktrishal-05/flakeledger/pull/19). A flaky test in our own suite exposed a [run-lock bug under PID reuse (#21)](https://github.com/loktrishal-05/flakeledger/pull/21).
@@ -583,6 +585,26 @@ Tirion was the main tool this project was built with. The event FAQ asks for any
 - **Other AI coding tools used alongside Tirion** (not part of the product): **Claude Code** for planning documents and build orchestration; **OpenAI Codex CLI** for code review and implementation of most v2 modules through two accounts, under orchestrator review; **OpenCode** (with a free non-OpenAI, non-Anthropic model) for code review and [source-level design research](docs/research/); **Antigravity (`agy`)** for API research.
 - Live model runs used one small hosted model. The recorded runs are in `runs/`.
 
+## Agent Arena
+
+`npm run arena` runs one flaky test through two arms per agent: **bare** (the agent alone, in its own sandbox) and **FlakeLedger** (the same agent behind the Fixer's guards, replay and retries). Replay judges both arms. Before any cell runs, a preflight proves that each agent can edit a file.
+
+| Agent | Bare verified | False "fixed" claims (bare) | FlakeLedger verified |
+|---|---:|---:|---:|
+| Tirion | 3/3 (1 cell interrupted) | 0 | 4/4 |
+| Codex (`gpt-6.2-sol`) | 3/4 | 1 | 3/4 |
+| OpenCode (`deepseek-v4.1-flash-free`) | 2/4 | 1 | 3/4 |
+| Claude Code (`claude-opus-5-5`) | 4/4 | 0 | 4/4 |
+
+**4 synthetic flaky tests x 4 agents x 2 arms, one run each; not a general coding benchmark.** The arms differ by one paired cell (12/15 vs 13/15). The firm result is narrower: two bare self-reports said "fixed" when replay showed they were not.
+
+- **Base commit:** the run measured `21270bb` (tag `arena-r2-base`). Features merged after it are not part of this measurement.
+- **Run once:** it is the only valid run and will not be rerun.
+- **Interrupted cell:** one cell was killed when memory was freed mid-cell. It is recorded `interrupted` and was not retried.
+- **Invalid first run:** an earlier run had harness defects. It is [kept as evidence](runs/arena-2026-12-21-harness-invalid/README.md).
+
+Full details: [run README](runs/arena-2026-12-21-r2/README.md) · [summary](runs/arena-2026-12-21-r2/summary.md).
+
 ## Claims and non-claims
 
 | Claim | Basis |
@@ -591,10 +613,11 @@ Tirion was the main tool this project was built with. The event FAQ asks for any
 | Cheating patches are rejected | Red team blocked 14/14 cheat patches; the legitimate fix passed (`runs/redteam.json`). |
 | A crash does not repeat finished work | Real kill at event 30,352 in the official run; resume kept every completed `runKey` and recorded 0 duplicates. |
 | The six-hour run is auditable | `verify-run --official` PASS: hash chains, completion events, report recount, timing and file safety. |
+| Replay catches false "fixed" claims | Agent Arena: 2 bare claims rejected by replay ([run](runs/arena-2026-12-21-r2/README.md)). |
 
 | Non-claim | Why |
 | --- | --- |
-| Not benchmarked against other coding agents | No controlled comparison was run. |
+| Not a general benchmark of coding agents | The [Agent Arena](#agent-arena) is 4 synthetic flaky tests x 4 agents x 2 arms, one run each. It measured base commit `21270bb`; later features are not measured. |
 | One small hosted model was used for live runs | This is not a claim about model quality. |
 | Tirion was run live on the Fixer path only | The interactive agent's Tirion provider is untested live. |
 

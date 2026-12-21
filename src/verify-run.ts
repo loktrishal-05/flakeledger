@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { effectKey, environmentSecrets, InvalidLedgerJson, loadLines, scrub, verifyChain, type LedgerRecord } from './ledger.ts';
-import { renderReport } from './report.ts';
+import { markdown, reportData } from './report.ts';
+import { renderDashboard } from './dashboard.ts';
 import { ist, readManifest, validateAttempts } from './run-data.ts';
 import { safePath } from './safe-path.ts';
 
@@ -18,9 +19,20 @@ function scanFiles(dir: string, secrets: string[]) {
     scanText(entry.name, secrets);
     const path = safePath(dir, entry.name);
     if (entry.isDirectory()) scanFiles(path, secrets);
-    else if (entry.isFile()) scanText(readFileSync(path, 'utf8'), secrets);
+    else if (entry.isFile()) {
+      try {
+        scanText(readFileSync(path, 'utf8'), secrets);
+      } catch (error) {
+        if (entry.name === 'morning-report.html') throw new DashboardMismatch();
+        throw error;
+      }
+    }
     else throw new Error('Unexpected file type');
   }
+}
+
+class DashboardMismatch extends Error {
+  constructor() { super('Dashboard mismatch'); }
 }
 
 class BrokenChain extends Error {}
@@ -207,16 +219,21 @@ export function verifyRun(dir: string, { official = false, maxGapMin = 15 } = {}
     stage = 'report recount';
     const report = readFileSync(safePath(dir, 'morning-report.md'), 'utf8');
     // Reports written before the three-line lead remain valid evidence, so accept both layouts.
-    const withoutLead = { lead: false };
-    const expected = [
-      renderReport(dir, secrets), renderReport(dir),
-      renderReport(dir, secrets, withoutLead), renderReport(dir, undefined, withoutLead),
-    ];
+    const data = reportData(dir);
+    const expected = [markdown(data, secrets), markdown(data), markdown(data, secrets, false), markdown(data, undefined, false)];
     if (!report.split('\n').includes(line) || !expected.includes(report)) throw new Error('Report mismatch');
+    stage = 'dashboard';
+    const dashboard = safePath(dir, 'morning-report.html');
+    if (existsSync(dashboard)) {
+      const actual = readFileSync(dashboard);
+      if (!actual.equals(Buffer.from(renderDashboard(dir, data)))) {
+        throw new DashboardMismatch();
+      }
+    }
     return { ok: true, heads, summary: `PASS verified ${count} attempts, ${events.length} events, effects, receipts, manifest, report and file safety${timing}` };
   } catch (error) {
     const detail = error instanceof WorkTimingError ? `: ${error.message}` : '';
-    const failure = error instanceof BrokenChain ? error.message : `verify-run: ${stage}${detail}`;
+    const failure = error instanceof BrokenChain || error instanceof DashboardMismatch ? error.message : `verify-run: ${stage}${detail}`;
     return { ok: false, summary: `FAIL ${failure}${timing}` };
   }
 }

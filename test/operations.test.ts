@@ -90,6 +90,17 @@ test('verify-run CLI is read-only, including when the report has been edited', a
   assert.match(String(log.mock.calls.at(-1)?.arguments[0]), /FAIL.*recount/);
 });
 
+test('verify-run checks the dashboard byte for byte but permits older runs without HTML', t => {
+  const { dir, finish, file } = fixture(t);
+  finish();
+  const path = file('morning-report.html');
+  assert.equal(verifyRun(dir).ok, true);
+  appendFileSync(path, ' ');
+  assert.match(verifyRun(dir).summary, /FAIL .*Dashboard mismatch/);
+  rmSync(path);
+  assert.equal(verifyRun(dir).ok, true);
+});
+
 test('verify-run accepts a report written before the three-line lead and still rejects edits', t => {
   const { dir, file, finish } = fixture(t);
   finish();

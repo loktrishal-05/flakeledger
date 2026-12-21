@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlakeLedger · Morning report</title><style>
+:root{color-scheme:light dark;--bg:#f4f6f8;--paper:white;--ink:#172942;--line:#cbd5df;--accent:#00685d;--warn:#af3a19;--review:#6749ab}
+@media(prefers-color-scheme:dark){:root{--bg:#101823;--paper:#182536;--ink:#edf4ff;--line:#41536a;--accent:#72e6cb;--warn:#ffac8b;--review:#c6afff}}
+body{margin:auto;padding:3vw;max-width:1150px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;overflow-wrap:anywhere}
+h1{font-size:2.5rem;margin:0}h2{margin:2rem 0 .6rem}a,time,strong{color:var(--accent)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:1rem}
+article,div,ol,footer{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:1rem}
+strong{display:block;font-size:1.6rem}article:nth-child(2) strong{color:var(--warn)}article:last-child strong{color:var(--review)}
+li{display:flex;gap:1rem;padding:.5rem 0}time,code{font: .9rem/1.7 monospace}time{flex:none}
+div{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.65rem;border-bottom:1px solid var(--line);min-width:4rem}th:first-child{min-width:12rem}footer{margin-top:2rem}
+@media(max-width:700px){li{display:grid;gap:.1rem}}</style>
+<header><b>FlakeLedger</b><h1>Morning report</h1>
+<p>IST · 2026-12-17T11:16:58.861+05:30 to 2026-12-17T11:56:58.198+05:30<br>Commit <code>611c9aa2f8e581ee7ea8943a927b5ebd1463d4fd</code></p>
+<p>Models propose; code and execution decide.</p></header>
+<section><article><strong>Fixed</strong>3 test(s) verified by replay; 3 draft PR(s) opened.</article>
+<article><strong>Failed</strong>47 failed attempt(s) and 0 error(s); 4 test(s) still intermittent or consistently failing; 0 fixer run(s) without a verified patch.</article>
+<article><strong>Needs a human</strong>0 test(s) awaiting review; 3 draft PR(s) to review and merge (nothing is auto-merged).</article></section>
+<h2>Night timeline · IST</h2><ol><li><time>2026-12-17T11:16:58.861+05:30</time><span>Hunt started</span></li>
+<li><time>2026-12-17T11:17:00.363+05:30</time><span>First flake · test/catalog.test.js</span></li>
+<li><time>2026-12-17T11:18:02.811+05:30</time><span>Fix 1 · test/catalog.test.js · PATCHED</span></li>
+<li><time>2026-12-17T11:18:18.410+05:30</time><span>Fix 1 · test/cart.test.js · RETRY</span></li>
+<li><time>2026-12-17T11:18:49.489+05:30</time><span>Fix 2 · test/cart.test.js · PATCHED</span></li>
+<li><time>2026-12-17T11:19:42.352+05:30</time><span>Fix 1 · test/delivery.test.js · PATCHED</span></li>
+<li><time>2026-12-17T11:19:52.794+05:30</time><span>Replay 1 · test/catalog.test.js · REPLAY_OK</span></li>
+<li><time>2026-12-17T11:19:58.715+05:30</time><span>Publication · test/catalog.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:21:08.191+05:30</time><span>Replay 2 · test/cart.test.js · REPLAY_OK</span></li>
+<li><time>2026-12-17T11:21:14.389+05:30</time><span>Publication · test/cart.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:22:25.503+05:30</time><span>Replay 1 · test/delivery.test.js · REPLAY_OK</span></li>
+<li><time>2026-12-17T11:22:31.520+05:30</time><span>Publication · test/delivery.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:24:17.673+05:30</time><span>Resumed · gap: 45360 ms</span></li>
+<li><time>2026-12-17T11:24:17.780+05:30</time><span>Recovery · 100 completed runKeys</span></li>
+<li><time>2026-12-17T11:24:18.659+05:30</time><span>Publication · test/catalog.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:25:20.141+05:30</time><span>Publication · test/cart.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:26:21.658+05:30</time><span>Publication · test/delivery.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:56:44.631+05:30</time><span>Resumed · gap: 1762082 ms</span></li>
+<li><time>2026-12-17T11:56:44.724+05:30</time><span>Recovery · 100 completed runKeys</span></li>
+<li><time>2026-12-17T11:56:45.583+05:30</time><span>Publication · test/catalog.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:56:49.231+05:30</time><span>Publication · test/catalog.test.js · READY_FOR_REVIEW · SonarQube gate: pass</span></li>
+<li><time>2026-12-17T11:56:50.057+05:30</time><span>Publication · test/cart.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:56:53.678+05:30</time><span>Publication · test/cart.test.js · READY_FOR_REVIEW · SonarQube gate: pass</span></li>
+<li><time>2026-12-17T11:56:54.513+05:30</time><span>Publication · test/delivery.test.js · SONAR_PENDING · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:56:58.068+05:30</time><span>Publication · test/delivery.test.js · READY_FOR_REVIEW · SonarQube gate: pass</span></li>
+<li><time>2026-12-17T11:56:58.144+05:30</time><span>Report summary recorded</span></li></ol>
+<h2>Per-test results</h2><div><table><thead><tr><th>Test</th><th>Verdict</th><th>Pass</th><th>Fail</th><th>Error</th><th>Fail rate</th><th>Fix state</th><th>Receipt</th><th>Draft PR</th></tr></thead>
+<tbody><tr><th>test/catalog.test.js</th><td>intermittent</td><td>10</td><td>10</td><td>0</td><td>50.00%</td><td>READY_FOR_REVIEW</td><td><a href="receipts/unknown-4f1875f52d0b.md">Receipt</a></td><td><a href="https://github.com/loktrishal-05/flakeledger-demo-shop/pull/1" rel="noreferrer">Draft PR</a></td></tr>
+<tr><th>test/cart.test.js</th><td>intermittent</td><td>13</td><td>7</td><td>0</td><td>35.00%</td><td>READY_FOR_REVIEW</td><td><a href="receipts/unknown-d1f8655180a4.md">Receipt</a></td><td><a href="https://github.com/loktrishal-05/flakeledger-demo-shop/pull/2" rel="noreferrer">Draft PR</a></td></tr>
+<tr><th>test/delivery.test.js</th><td>intermittent</td><td>10</td><td>10</td><td>0</td><td>50.00%</td><td>READY_FOR_REVIEW</td><td><a href="receipts/unknown-37ebbe2e7ad7.md">Receipt</a></td><td><a href="https://github.com/loktrishal-05/flakeledger-demo-shop/pull/3" rel="noreferrer">Draft PR</a></td></tr>
+<tr><th>test/discount.test.js</th><td>consistently_failing</td><td>0</td><td>20</td><td>0</td><td>100.00%</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><th>test/total.test.js</th><td>not_reproduced</td><td>20</td><td>0</td><td>0</td><td>0.00%</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+<h2>Tirion usage</h2><div><table><thead><tr><th>Test · attempt</th><th>Model</th><th>Tokens</th><th>Estimated cost (USD)</th></tr></thead>
+<tbody><tr><th>test/catalog.test.js · 1</th><td>gpt-6.3-astra</td><td>55287</td><td>—</td></tr>
+<tr><th>test/cart.test.js · 1</th><td>gpt-6.3-astra</td><td>21918</td><td>—</td></tr>
+<tr><th>test/cart.test.js · 2</th><td>gpt-6.3-astra</td><td>43765</td><td>—</td></tr>
+<tr><th>test/delivery.test.js · 1</th><td>gpt-6.3-astra</td><td>91393</td><td>—</td></tr><tr><th colspan="2">Total recorded</th><td>212363 (4 of 4)</td><td>—</td></tr></tbody></table></div>
+<footer><b>Integrity</b><p>Last ledger hash: <code>6b0d628e1743c531a7db981785c07fa4ebc8aae76f47024c7919364ca2e83628</code></p>Counts reconcile with a fresh recount of the ledger.<br>Duplicate effects: 0</footer>
+</html>

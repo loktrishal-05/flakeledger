@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlakeLedger · Morning report</title><style>
+:root{color-scheme:light dark;--bg:#f4f6f8;--paper:white;--ink:#172942;--line:#cbd5df;--accent:#00685d;--warn:#af3a19;--review:#6749ab}
+@media(prefers-color-scheme:dark){:root{--bg:#101823;--paper:#182536;--ink:#edf4ff;--line:#41536a;--accent:#72e6cb;--warn:#ffac8b;--review:#c6afff}}
+body{margin:auto;padding:3vw;max-width:1150px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;overflow-wrap:anywhere}
+h1{font-size:2.5rem;margin:0}h2{margin:2rem 0 .6rem}a,time,strong{color:var(--accent)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:1rem}
+article,div,ol,footer{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:1rem}
+strong{display:block;font-size:1.6rem}article:nth-child(2) strong{color:var(--warn)}article:last-child strong{color:var(--review)}
+li{display:flex;gap:1rem;padding:.5rem 0}time,code{font: .9rem/1.7 monospace}time{flex:none}
+div{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.65rem;border-bottom:1px solid var(--line);min-width:4rem}th:first-child{min-width:12rem}footer{margin-top:2rem}
+@media(max-width:700px){li{display:grid;gap:.1rem}}</style>
+<header><b>FlakeLedger</b><h1>Morning report</h1>
+<p>IST · 2026-12-17T08:40:37.638+05:30 to 2026-12-17T15:05:39.586+05:30<br>Commit <code>9ad94ea35fcc0b30f6bcdde6ede0df95b2cf4b83</code></p>
+<p>Models propose; code and execution decide.</p></header>
+<section><article><strong>Fixed</strong>3 test(s) verified by replay; 0 draft PR(s) opened.</article>
+<article><strong>Failed</strong>28037 failed attempt(s) and 4 error(s); 5 test(s) still intermittent or consistently failing; 1 fixer run(s) without a verified patch.</article>
+<article><strong>Needs a human</strong>3 test(s) awaiting review; 0 draft PR(s) to review and merge (nothing is auto-merged).</article></section>
+<h2>Night timeline · IST</h2><ol><li><time>2026-12-17T08:40:37.638+05:30</time><span>Hunt started</span></li>
+<li><time>2026-12-17T08:40:46.350+05:30</time><span>First flake · fixture/flaky/random.test.ts#search returns both matching titles</span></li>
+<li><time>2026-12-17T08:46:26.070+05:30</time><span>Fix 1 · fixture/flaky/order.test.ts#checkout includes the product price · RETRY</span></li>
+<li><time>2026-12-17T08:46:56.666+05:30</time><span>Fix 2 · fixture/flaky/order.test.ts#checkout includes the product price · ERROR</span></li>
+<li><time>2026-12-17T08:51:52.174+05:30</time><span>Fix 1 · fixture/flaky/timing.test.ts#uploads finish in submission order · PATCHED</span></li>
+<li><time>2026-12-17T08:56:01.887+05:30</time><span>Fix 1 · fixture/flaky/random.test.ts#search returns both matching titles · PATCHED</span></li>
+<li><time>2026-12-17T08:59:28.215+05:30</time><span>Fix 1 · fixture/flaky/clock.test.ts#receipt uses the customer calendar day · PATCHED</span></li>
+<li><time>2026-12-17T08:59:42.020+05:30</time><span>Replay 1 · fixture/flaky/timing.test.ts#uploads finish in submission order · REPLAY_OK</span></li>
+<li><time>2026-12-17T08:59:42.114+05:30</time><span>Publication · fixture/flaky/timing.test.ts#uploads finish in submission order · NEEDS_REVIEW · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T08:59:55.926+05:30</time><span>Replay 1 · fixture/flaky/random.test.ts#search returns both matching titles · REPLAY_OK</span></li>
+<li><time>2026-12-17T08:59:55.995+05:30</time><span>Publication · fixture/flaky/random.test.ts#search returns both matching titles · NEEDS_REVIEW · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T09:00:06.579+05:30</time><span>Replay 1 · fixture/flaky/clock.test.ts#receipt uses the customer calendar day · REPLAY_OK</span></li>
+<li><time>2026-12-17T09:00:06.661+05:30</time><span>Publication · fixture/flaky/clock.test.ts#receipt uses the customer calendar day · NEEDS_REVIEW · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-17T11:40:26.790+05:30</time><span>Crash recovery · stale lock</span></li>
+<li><time>2026-12-17T11:40:26.790+05:30</time><span>Resumed · gap: 163599 ms</span></li>
+<li><time>2026-12-17T11:40:27.683+05:30</time><span>Recovery · 30352 completed runKeys</span></li>
+<li><time>2026-12-17T15:05:35.381+05:30</time><span>Report summary recorded</span></li></ol>
+<h2>Per-test results</h2><div><table><thead><tr><th>Test</th><th>Verdict</th><th>Pass</th><th>Fail</th><th>Error</th><th>Fail rate</th><th>Fix state</th><th>Receipt</th><th>Draft PR</th></tr></thead>
+<tbody><tr><th>fixture/flaky/order.test.ts#adding a product updates the cart</th><td>not_reproduced</td><td>10156</td><td>0</td><td>1</td><td>0.00%</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><th>fixture/flaky/order.test.ts#checkout includes the product price</th><td>intermittent</td><td>5068</td><td>5088</td><td>1</td><td>50.10%</td><td>ERROR</td><td>—</td><td>—</td></tr>
+<tr><th>fixture/flaky/timing.test.ts#uploads finish in submission order</th><td>intermittent</td><td>6271</td><td>3886</td><td>0</td><td>38.26%</td><td>NEEDS_REVIEW</td><td><a href="receipts/timing-2b8d481d01df.md">Receipt</a></td><td>—</td></tr>
+<tr><th>fixture/flaky/random.test.ts#search returns both matching titles</th><td>intermittent</td><td>5060</td><td>5097</td><td>0</td><td>50.18%</td><td>NEEDS_REVIEW</td><td><a href="receipts/random-9e5ad49a9103.md">Receipt</a></td><td>—</td></tr>
+<tr><th>fixture/flaky/clock.test.ts#receipt uses the customer calendar day</th><td>intermittent</td><td>6347</td><td>3810</td><td>0</td><td>37.51%</td><td>NEEDS_REVIEW</td><td><a href="receipts/clock-87d5800b0e49.md">Receipt</a></td><td>—</td></tr>
+<tr><th>fixture/stable/broken.test.ts#free shipping includes the threshold</th><td>consistently_failing</td><td>0</td><td>10156</td><td>1</td><td>100.00%</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><th>fixture/stable/control.test.ts#shipping is charged below the threshold</th><td>not_reproduced</td><td>10155</td><td>0</td><td>1</td><td>0.00%</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+<h2>Tirion usage</h2><div><table><thead><tr><th>Test · attempt</th><th>Model</th><th>Tokens</th><th>Estimated cost (USD)</th></tr></thead>
+<tbody><tr><th>fixture/flaky/order.test.ts#checkout includes the product price · 1</th><td>—</td><td>—</td><td>—</td></tr>
+<tr><th>fixture/flaky/order.test.ts#checkout includes the product price · 2</th><td>gpt-6.3-astra</td><td>37972</td><td>—</td></tr>
+<tr><th>fixture/flaky/timing.test.ts#uploads finish in submission order · 1</th><td>gpt-6.3-astra</td><td>95648</td><td>—</td></tr>
+<tr><th>fixture/flaky/random.test.ts#search returns both matching titles · 1</th><td>gpt-6.3-astra</td><td>96983</td><td>—</td></tr>
+<tr><th>fixture/flaky/clock.test.ts#receipt uses the customer calendar day · 1</th><td>gpt-6.3-astra</td><td>121768</td><td>—</td></tr><tr><th colspan="2">Total recorded</th><td>352371 (4 of 5)</td><td>—</td></tr></tbody></table></div>
+<footer><b>Integrity</b><p>Last ledger hash: <code>4d3f7e54c7248a246e928a87a8bfb7168f04ae7992bdda6eed66f1820ad1e60f</code></p>Counts reconcile with a fresh recount of the ledger.<br>Duplicate effects: 0</footer>
+</html>

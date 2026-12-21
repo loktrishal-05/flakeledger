@@ -117,7 +117,7 @@ flowchart LR
             C["Classify<br/>rule-based verdicts"]
             F["Fixer<br/>bounded patch"]
             V["Verifier<br/>guards + replay"]
-            P["Publisher<br/>intent ledger"]
+            P["Publication code<br/>intent ledger"]
             R["Reporter<br/>ledger-counted report"]
         end
     end
@@ -139,12 +139,12 @@ flowchart LR
 
     SUP --> CLI --> LOCK --> WF
     WF --> H --> C --> F --> V --> P
-    V --> R
+    P --> R
     H --> A
     WF --> E
     WF --> CK
     F <-->|"prompt / diff"| T
-    V --> RC
+    P --> RC
     P --> FX
     P --> G
     G --> S
@@ -165,14 +165,14 @@ flowchart LR
 
 ## Agent roles and handoffs
 
-The crew is defined with `@future-agi/omega-core` in [`src/omega/crew.ts`](src/omega/crew.ts). Each handoff is declared up front; an undeclared handoff throws, and every handoff is recorded once per workflow slice in `events.jsonl`.
+The crew is defined with `@future-agi/omega-core` in [`src/omega/crew.ts`](src/omega/crew.ts). Each handoff is declared up front; an undeclared handoff throws, and workflow-step handoffs are recorded once per workflow slice; repair retries also record handoffs in `events.jsonl`.
 
 | Role | Does | May hand off to | Never does |
 | --- | --- | --- | --- |
 | **Hunter** | Runs unfinished `(test, seed)` attempts and records each outcome | Fixer | Decide verdicts from model output |
 | **Fixer** | Hands one intermittent test to headless Tirion in a scratch worktree; bounded to the test file and its direct local imports | Verifier | Publish changes |
-| **Verifier** | Guards, base re-check, replay; issues receipts | Reporter, or back to Fixer for attempts 1 and 2 of 3 | Accept a patch without execution evidence |
-| **Publisher** | Pushes the verified candidate SHA and opens a draft PR under the intent ledger; polls the SonarQube gate | — | Merge |
+| **Verifier** | Guards, base re-check, replay; issues receipts | Reporter, or back to Fixer after retryable, non-repeated rejection on attempts 1 and 2 of 3 | Accept a patch without execution evidence |
+| **Publisher** (deterministic code within the Verifier step) | Pushes the verified candidate SHA and opens a draft PR under the intent ledger; polls the SonarQube gate | — | Merge |
 | **Reporter** | Writes one model-written recommendation, which the report labels as not evidence | — | State counts or outcomes |
 
 The Omega workflow runs six steps: `attempts → classify → fixer → verifier → reporter → report`. Omega checkpoints after each step, and FlakeLedger mirrors every checkpoint into the hash-chained event ledger before writing the checkpoint file, so a resume always starts from a verified state.
@@ -202,7 +202,7 @@ sequenceDiagram
     Tir-->>Fix: diff
     Fix->>Led: fix_finished (diffHash, attempt)
     Fix->>Ver: handoff: candidate
-    Ver->>Ver: guards on diff (reject cheating)
+    Ver->>Ver: check HEAD freshness, then guards on diff
     Ver->>Ver: base commit still fails on failing seeds?
     Ver->>Ver: candidate passes failing + 20 fresh seeds?
     alt replay OK
@@ -215,7 +215,7 @@ sequenceDiagram
         Pub->>Son: poll gate for candidate (SONAR_PENDING)
         Son-->>Pub: pass → READY_FOR_REVIEW / fail → NEEDS_REVIEW
     else guard or replay fails
-        Ver->>Fix: retry (up to 3 attempts) or NEEDS_REVIEW
+        Ver->>Fix: retry eligible non-repeated failures (up to 3 attempts) or NEEDS_REVIEW
     end
     Ver->>Led: verification_finished
     Note over Led: Reporter counts everything from the ledgers → morning-report.md
@@ -228,24 +228,37 @@ These are the states recorded in `events.jsonl`. Publication side effects are tr
 ```mermaid
 stateDiagram-v2
     [*] --> PATCHING: Hunter finds an intermittent test
-    PATCHING --> PATCHED: Tirion returns a diff
+    PATCHING --> PATCHED: usable diff passes initial guards
+    PATCHING --> REJECTED_BY_GUARD: retryable initial guard rejection
+    PATCHING --> NEEDS_REVIEW: retry budget exhausted or repeated guard rejection
+    PATCHING --> INTERRUPTED: stop or interruption
+    INTERRUPTED --> PATCHING: attempts remain
     PATCHING --> RETRY: no edit / timeout (attempt < 3)
     PATCHING --> ERROR: no usable result
     PATCHED --> REJECTED_BY_GUARD: guard rule hit
+    PATCHED --> STALE: HEAD moved
+    PATCHED --> ERROR: verification error
+    PATCHED --> NEEDS_REVIEW: missing candidate or terminal guard rejection
     PATCHED --> GUARD_OK
     GUARD_OK --> STALE: HEAD moved or base no longer fails
-    GUARD_OK --> REPLAY_FAILED: a replay seed fails
+    GUARD_OK --> ERROR: execution error
+    GUARD_OK --> VERIFY_INTERRUPTED: time budget exhausted
+    VERIFY_INTERRUPTED --> REPLAY_OK: resumed verification passes
+    GUARD_OK --> NEEDS_REVIEW: terminal replay failure
+    GUARD_OK --> REPLAY_FAILED: retryable replay failure
     GUARD_OK --> REPLAY_OK: failing + fresh seeds all pass
-    REJECTED_BY_GUARD --> RETRY
-    REPLAY_FAILED --> RETRY
+    REJECTED_BY_GUARD --> PATCHING
+    REPLAY_FAILED --> PATCHING
     RETRY --> PATCHING
-    RETRY --> NEEDS_REVIEW: third attempt used
     REPLAY_OK --> NEEDS_REVIEW: publishing off
-    REPLAY_OK --> SONAR_PENDING: draft PR open
+    REPLAY_OK --> STALE: HEAD moved before publication
+    REPLAY_OK --> SONAR_PENDING: draft PR open with gate configured
     REPLAY_OK --> WAITING_EXTERNAL: push / PR failed, retried on resume
     SONAR_PENDING --> READY_FOR_REVIEW: gate passes for candidate
-    SONAR_PENDING --> NEEDS_REVIEW: gate fails or unknown
-    READY_FOR_REVIEW --> [*]: a human reviews and merges
+    SONAR_PENDING --> NEEDS_REVIEW: gate fails or PR head mismatch
+    SONAR_PENDING --> WAITING_EXTERNAL: publication error
+    SONAR_PENDING --> SONAR_PENDING: gate unknown on resume
+    READY_FOR_REVIEW --> [*]
     NEEDS_REVIEW --> [*]
 ```
 
@@ -253,16 +266,16 @@ Interrupted work is recorded as `INTERRUPTED` or `VERIFY_INTERRUPTED` and picked
 
 ## Data model: the ledgers
 
-Every file below is JSONL. Each record carries `seq`, `prevHash` and `hash = sha256(prevHash + canonicalJson(record))`, starting from a 64-zero genesis hash. Writes are appended and `fsync`ed. On recovery, a torn last line (half-written JSON) is truncated and reported, never silently parsed.
+The four ledger files below are JSONL. Each record carries `seq`, `prevHash` and `hash = sha256(prevHash + canonicalJson(record without hash))`, starting from a 64-zero genesis hash. Writes are appended and `fsync`ed. On recovery, a torn last line (half-written JSON) is truncated, never silently parsed.
 
 | File | One record per | Idempotency key |
 | --- | --- | --- |
-| `attempts.jsonl` | Test execution: `testId, commit, seed, order, startedAt, endedAt, outcome, outputTail` | `runKey = sha256([commit, testId, seed, order])` |
-| `events.jsonl` | Workflow event: handoffs, fixes, verification, publication, heartbeats, Omega checkpoints, recovery | Event `seq` + workflow slice id |
-| `effects.jsonl` | External side effect phase: `INTENT`, `DONE`, `RECONCILED` | `effectKey = sha256([taskId, kind, candidateSha])` |
-| `receipts.jsonl` + `receipts/*.md` | Verified candidate: seeds, guards, replay, diff hash, Tirion metadata, `notVerified`, revert command | `receiptId = sha256([runId, taskId, candidateSha, failingSeeds, freshSeeds])` |
+| `attempts.jsonl` | Test execution: `testId, commit, seed, order, startedAt, endedAt, outcome, outputTail` | `runKey = sha256(JSON.stringify([commit, testId, seed, order]))` |
+| `events.jsonl` | Workflow event: handoffs, fixes, verification, publication, heartbeats, Omega checkpoints, recovery | Event `seq` (slice id on workflow handoffs) |
+| `effects.jsonl` | External side effect phase: `INTENT`, `DONE`, `RECONCILED` | `effectKey = sha256(JSON.stringify([taskId, kind, candidateSha]))` |
+| `receipts.jsonl` + `receipts/*.md` | Verified candidate: seeds, guards, replay, diff hash, Tirion metadata, `notVerified`, revert command | `receiptId = sha256(JSON.stringify([runId, taskId, candidateSha, failingSeeds, freshSeeds]))` |
 | `omega-checkpoint.json` | Latest Omega workflow checkpoint (a cache; the authoritative copy is in `events.jsonl`) | Checkpoint id |
-| `manifest.json` | Run identity: commit, configuration, limits | — |
+| `manifest.json` | Run identity: run ID, commit, dirty flag, configuration and hash, runtime/platform, expected verdict snapshot, timestamps and optional target/origin/Sonar metadata | — |
 | `morning-report.md` | Human summary, recomputed from the ledgers and checked by `verify-run` | — |
 
 `verify-run` re-reads every chain, matches each durable attempt to its completion event, recounts the report byte for byte, checks timing (maximum work gap, the six-hour span for `--official`) and scans for unredacted secrets and home paths. With `--online` it also checks PR heads on GitHub.
@@ -274,8 +287,8 @@ Every file below is JSONL. Each record carries `seq`, `prevHash` and `hash = sha
 | Seen on the same commit | Verdict |
 | --- | --- |
 | At least one pass **and** at least one fail | `intermittent`: eligible for repair |
-| Only fails | `consistently_failing`: a real bug, not a flake |
-| Only passes | `not_reproduced` |
+| Fails and no passes (errors may also occur) | `consistently_failing`: a real bug, not a flake |
+| Passes and no fails (errors may also occur) | `not_reproduced` |
 | Only errors | `error` |
 
 **Verification** ([`verifier.ts`](src/verifier.ts)) of a candidate runs in this order:
@@ -296,10 +309,10 @@ Recovery is a first-class path, tested by chaos hooks (`--chaos-kill-at attempt-
 | --- | --- |
 | Process killed mid-attempt | The attempt has no durable record, so it runs again with the same `runKey` inputs. Completed `runKeys` are skipped. |
 | Killed after append, before the completion event | `resume` repairs the missing completion event from the durable attempt. |
-| Half-written last JSONL line | The tail is truncated to the last valid record, and the drop is reported in the ledger. |
+| Half-written last JSONL line | The tail is truncated to the last valid record, and dropped attempt or event tails are reported in the recovery event. |
 | Killed between Omega checkpoint and file write | The checkpoint is restored from `events.jsonl`, the authoritative copy, and candidates not backed by a valid fix record are dropped. |
-| Killed after a push or PR intent | On resume the Publisher checks the remote branch or PR head for the exact candidate SHA and records `RECONCILED` rather than repeating the action. A mismatched head is an error, not an overwrite. |
-| Stale run lock | The lock stores pid, host, token and a refresh time. A dead owner or an expired refresh is recovered; a live owner is never overridden. |
+| Killed after a push or PR intent | On resume the Publisher checks the remote branch or PR head for the exact candidate SHA and records `RECONCILED` if found; otherwise it retries the missing effect. A mismatched head is an error, not an overwrite. |
+| Stale run lock | The lock stores pid, host, token and a refresh time. A same-host dead owner or a refresh older than three refresh intervals can be recovered, even if the PID is live; foreign-host locks are rejected. |
 | Budget on restart | Tirion call reservations survive crashes. `resume` can lower the cap but never raise it. |
 
 The [pull-the-plug scripts](#pull-the-plug) reproduce this on demand, and [`scripts/check-recovery.ts`](scripts/check-recovery.ts) asserts both hash chains are intact with zero duplicate `runKeys`.
@@ -311,7 +324,7 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 - Gate **`OK`** on `main` with the Sonar way quality gate.
 - 96.2% line coverage on `src/`, 15,268 lines analysed, 0 bugs, 0 vulnerabilities, 0.0% duplication.
 - [CI analysis](.github/workflows/sonar.yml) runs with coverage on every PR and on pushes to `main`. The gate cannot be weakened by an agent: protected-path guards reject changes to Sonar configuration.
-- **Agents act on the gate.** The Publisher reads the gate result for the candidate's head SHA ([`src/sonar.ts`](src/sonar.ts)), keeps the state `SONAR_PENDING` while waiting, and only a passing gate for that candidate can produce `READY_FOR_REVIEW`. A failed or unknown gate means `NEEDS_REVIEW`. Missing gate evidence is never a pass.
+- **Agents act on the gate.** The Publisher reads the gate result for the candidate's head SHA ([`src/sonar.ts`](src/sonar.ts)), keeps the state `SONAR_PENDING` while waiting, and only a passing gate for that candidate can produce `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; an unknown polled gate leaves `SONAR_PENDING`, while a missing target project key means `NEEDS_REVIEW`. Missing gate evidence is never a pass.
 - The last 13 open SonarQube code smells (a top-level test assertion, an always-true dialog return value, async work started in constructors, and loop-variable reassignments) were fixed without changing behaviour.
 
 ## Safety and anti-cheat
@@ -320,7 +333,7 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 - The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
 - Draft PRs start **UNVERIFIED**. Only a passing SonarQube gate for the candidate can make it `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; missing evidence is never a pass. **No auto-merge. A human reviews and merges.**
 - Run artifacts scrub recognized secrets and home paths. The [Tirion environment allowlist](src/omega/tirion.ts) passes executable lookup, system, temporary, home, app-data, locale and timezone variables plus `TIRION_*`, excluding names ending in `_TOKEN`, `_KEY`, `_PAT` or `_SECRET`. GitHub publishing credentials are not forwarded to Tirion through that environment.
-- Before any push, the publication body and run directory are scanned for secrets; a hit blocks publication.
+- Before publication, the draft title and body, run directory, existing repository runs and dev-log, and staged additions are scanned for secrets; a hit or scanner error blocks publication.
 - Unknown workspaces start in inspection-only mode. Review project configuration before using `flakeledger trust add` or the headless `--trust-project` opt-in. See [workspace security](docs/security.md) and [CI security](docs/ci-security.md).
 
 ## Quality engineering
@@ -331,7 +344,7 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 | Dependencies | One runtime dependency (`@future-agi/omega-core`), two dev dependencies, all pinned to exact versions |
 | Tests | 79 test files and 846 tests with `node:test` and `node:assert/strict`; no test framework |
 | Coverage | 96.8% lines and 92.6% branches locally (`npm run coverage`); 96.2% reported by SonarQube |
-| CI | Typecheck, tests and coverage on Ubuntu and Windows ([`ci.yml`](.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
+| CI | Typecheck and tests on Ubuntu and Windows, coverage on Ubuntu ([`ci.yml`](.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
 | Supply chain | Every workflow declares permissions and pins every action to a commit SHA, enforced by a [test](test/workflow-security.test.ts) |
 | Acceptance | [`npm run acceptance`](scripts/acceptance.ts) checks fixture verdicts, determinism, field completeness, kill/restart, torn tails and the gate end to end against [ACCEPTANCE.md](ACCEPTANCE.md) |
 | Red team | `flakeledger redteam` replays deliberately cheating diffs against the guards ([results](runs/redteam.json)) |
@@ -503,7 +516,7 @@ Model-written Reporter notes, when accepted, appear under `Reporter note (model-
 Tirion was the main tool this project was built with. The event FAQ asks for any other AI coding tools to be listed here.
 
 - **Tirion**: primary build agent. The handoff prompt is [TIRION_HANDOFF.md](TIRION_HANDOFF.md); the [dev-log](dev-log/) records the tasks it built and [session IDs](dev-log/T08.json). At runtime the Fixer calls `tirion --prompt` headlessly as an Omega worker. See [actual candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches).
-- **Future AGI Omega** (`@future-agi/omega-core`): runtime for the Hunter, Fixer, Verifier and Publisher: roles, handoffs and checkpoints.
+- **Future AGI Omega** (`@future-agi/omega-core`): runtime for the Hunter, Fixer, Verifier and Reporter: roles, handoffs and checkpoints.
 - **SonarQube Cloud**: quality gate and coverage, described above.
 - **Other AI coding tools used alongside Tirion** (not part of the product): **Claude Code** for planning documents and build orchestration; **OpenAI Codex CLI** for code review and implementation of most v2 modules through two accounts, under orchestrator review; **OpenCode** (with a free non-OpenAI, non-Anthropic model) for code review and [source-level design research](docs/research/); **Antigravity (`agy`)** for API research.
 - Live model runs used one small hosted model. The recorded runs are in `runs/`.

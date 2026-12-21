@@ -18,6 +18,7 @@ coverage/
 .sonar/
 
 # scratch logs and media. runs/ is NOT ignored: the run log is a submission requirement
+/runs/demo-local-*/
 npm-debug.log*
 tmp/
 *.mp4

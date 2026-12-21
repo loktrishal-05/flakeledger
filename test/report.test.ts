@@ -100,6 +100,24 @@ test('report counts duplicate DONE keys and summarizes verification and drafts',
   assert.match(report, /Verification\n\n- sample: replay seeds: 8; passes: 1\/1; missProbability: 0.25; REPLAY_OK; final: SONAR_PENDING/);
 });
 
+test('morning report opens with an honest lead on fixes, failures and human review', t => {
+  const { dir, attempt } = fixture(t);
+  const id = loadManifest()[0]!.testId;
+  attempt(id, 1, 'fail');
+  attempt(id, 2, 'error');
+  const events = join(dir, 'events.jsonl');
+  const fields = { testId: 'sample', attempt: 1, ts: new Date(0).toISOString() };
+  appendLine(events, { ...fields, action: 'fix_finished', state: 'PATCHED' });
+  appendLine(events, { ...fields, action: 'verification_finished', verdict: 'REPLAY_OK',
+    result: { evidence: { replay: [{ seed: 8, outcome: 'pass' }], missProbability: 0.25 } } });
+  appendLine(events, { ...fields, action: 'publication_finished', state: 'NEEDS_REVIEW',
+    url: 'https://github.com/o/r/pull/1', candidateSha: 'abc', verification: 'VERIFIED' });
+  const report = buildReport(dir);
+  assert.match(report, /^# Morning report\n\n- Fixed: 1 test\(s\) verified by replay; 1 draft PR\(s\) opened\.\n/);
+  assert.match(report, /\n- Failed: 1 failed attempt\(s\) and 1 error\(s\); \d+ test\(s\) still intermittent or consistently failing; 0 fixer run\(s\) without a verified patch\.\n/);
+  assert.match(report, /\n- Needs a human: 1 test\(s\) awaiting review; 1 draft PR\(s\) to review and merge \(nothing is auto-merged\)\.\n/);
+});
+
 test('missing tests, error-only evidence and duplicate keys are visible', t => {
   const { dir, attempt } = fixture(t);
   const id = loadManifest()[0]!.testId;

@@ -10,11 +10,13 @@ function errorLine(text: string, error: unknown) {
   if (position) return lineAt(text, Number(position));
   if (message.startsWith("Unexpected token '")) {
     const token = message.charAt("Unexpected token '".length);
-    for (let i = 0; i < text.length; i++) {
+    let i = 0;
+    while (i < text.length) {
       if (text[i] === '"') i = stringEnd(text, i);
       else if (text.startsWith('true', i) || text.startsWith('null', i)) i += 3;
       else if (text.startsWith('false', i)) i += 4;
       else if (text[i] === token) return lineAt(text, i);
+      i++;
     }
   }
   return lineAt(text, text.length);
@@ -51,17 +53,19 @@ export function parseJsonc(text: string, file: string): unknown {
   const chars = text.split('');
   let previous = -1;
   let comma = -1;
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i]!;
-    if (' \t\r\n'.includes(c)) continue;
+    if (' \t\r\n'.includes(c)) { i++; continue; }
     if (c === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
-      i = blankComment(chars, i, commentEnd(text, i, file));
+      i = blankComment(chars, i, commentEnd(text, i, file)) + 1;
       continue;
     }
     if (comma >= 0 && (c === ']' || c === '}')) chars[comma] = ' ';
     comma = c === ',' && previous >= 0 && !'[{,:'.includes(text[previous]!) ? i : -1;
     if (c === '"') i = stringEnd(text, i);
     previous = i;
+    i++;
   }
   const json = chars.join('');
   try {

@@ -71,7 +71,7 @@ function confirmShell(ctx: AppContext, commands: string[]) {
       drawText(buf, r, [question, ...lines].map(text => [{ text, style: ctx.palette.style('textPrimary') }]));
     },
     handle(event: InputEvent) {
-      if (event.type !== 'key') return true;
+      if (event.type !== 'key') return false;
       const yes = visible && event.text === 'y';
       if (yes || event.text === 'n' || event.name === 'escape') done.resolve(yes);
       return true;

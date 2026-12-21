@@ -30,6 +30,7 @@ const realtime: Clock = {
     return () => clearTimeout(timer);
   },
 };
+const emptyRoot: View = { draw() {}, handle: () => false };
 
 function presentation({ env, caps }: Options, now: () => number, config: FlakeConfig, cwd = process.cwd()) {
   const { themes } = loadThemes({ dirs: [join(configDir(), 'themes'), join(cwd, '.flakeledger', 'themes')] });
@@ -157,7 +158,7 @@ export class TuiApp {
     this.frames++;
   }
 
-  static headless(width: number, height: number, root: View = { draw() {}, handle: () => false }, config: FlakeConfig = {}) {
+  static headless(width: number, height: number, root: View = emptyRoot, config: FlakeConfig = {}) {
     const terminal = new VirtualTerminal(width, height);
     const output: string[] = [];
     const stdin = new PassThrough();

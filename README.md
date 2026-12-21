@@ -332,6 +332,7 @@ Project: <https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger>.
 
 ## Safety and anti-cheat
 
+- Before publication, `tirion secrets scan` checks the run directory (including untracked files) and tracked files in the candidate worktree, even with a clean index. Files over 8 MiB are logged by count and checked by FlakeLedger alone. Findings, incomplete scans and scanner errors block publication. If Tirion is missing or cannot start, the skip is logged and FlakeLedger’s own scanner still runs.
 - [Guards](src/guards.ts) reject disabled, exclusive or commented-out tests, drops in test or assertion counts, swallowed assertions, retries, timeout increases beyond policy, analysis suppressions and Node preload hooks.
 - The Fixer restricts changed files. Guards check protected paths (including CI, Sonar configuration, manifests and ledgers), package scripts, unsafe paths, symlinks and oversized diffs.
 - Draft PRs start **UNVERIFIED**. Only a passing SonarQube gate for the candidate can make it `READY_FOR_REVIEW`. A failed gate means `NEEDS_REVIEW`; missing evidence is never a pass. **No auto-merge. A human reviews and merges.**
@@ -488,6 +489,8 @@ Look for `OK` on both hash chains and no duplicate `runKeys`. The [checker](scri
 For a real interruption, use `node bin/flakeledger.ts resume --run-dir runs/repair` on the same commit. Omega restores checkpoints; the append-only ledgers let Hunter skip durable attempts and repair missing completion events. For an unfinished publish intent, the [Publisher](src/publisher.ts) checks the remote branch or PR head before repeating an action.
 
 ## Sample morning report
+
+Download the [official six-hour dashboard](runs/official-6h-2026-12-17/morning-report.html) and open it offline to review the timeline, per-test results and Tirion usage.
 
 The first lines are the honest lead; everything after is counted from the ledger. In the official run:
 

@@ -111,7 +111,7 @@ FlakeLedger is built around four design principles:
 | Fixer retest after #100 (prompt on stdin) | 4/4 flakes `PATCHED` and `REPLAY_OK`, clock included. One timing attempt timed out and its retry succeeded. One run only. | [Retest](runs/fixer-retest-2026-12-22/README.md) |
 | Live publishing | Tirion patched 3/3 flakes; 3/3 `REPLAY_OK`. SonarQube gate OK, receipts `READY_FOR_REVIEW`, PR bodies `VERIFIED`. | [Demo run](runs/demo-publish-2026-12-17/README.md) · [PR #17](https://github.com/loktrishal-05/flakeledger/pull/17) |
 | Duplicate publishing effects | 0 in the live demo. Nothing was merged automatically. | [Effects ledger](runs/demo-publish-2026-12-17/effects.jsonl) |
-| `npm run acceptance` on merged `main` | 10 PASS, 0 FAIL, 3 MANUAL | [Acceptance report](runs/acceptance-main-0ff7200.md) |
+| `npm run acceptance` on merged `main` (`1df215a`) | 10 PASS, 1 FAIL, 3 MANUAL. The FAIL is the demo video link check, which fails until the video is linked. | [Acceptance report](runs/acceptance-main-1df215a.md) |
 | Red team | Blocked 14/14 cheat patches; the legitimate fix passed. | [Guard results](runs/redteam.json) |
 | Real open-source repo (pino, Hunter only) | 0 flakes reproduced in 3,500 attempts (7 test files x 500 runs); `verify-run` PASS. Tests ignore the seed, so these were plain repetitions. | [Pino run](runs/real-pino-2026-12-22/README.md) |
 | Agent Arena (4 agents, bare vs FlakeLedger) | Bare agents falsely claimed "fixed" 2 times; replay caught both. Paired cells verified: 12/15 bare, 13/15 with FlakeLedger. | [Arena run](runs/arena-2026-12-21-r2/README.md) |

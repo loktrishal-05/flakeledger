@@ -1,3 +1,4 @@
+import { canonicalDir, cleanup } from './cleanup.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { safePath } from './safe-path.ts';
@@ -35,7 +36,7 @@ async function sample(options: Verification, worktree: string, stage: 'base' | '
   const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
-  const rows = await runner({ worktree, target: !task.module, file: task.file, seed, timeoutMs });
+  const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs });
   budget(options);
   const row = rows.find(r => r.testId === task.testId && r.seed === seed);
   if (!row) throw new Error('Missing replay result');
@@ -101,11 +102,11 @@ export async function verify(options: Verification) {
   const name = `verify-${createHash('sha256').update(scope).digest('hex').slice(0, 20)}`;
   const tree = safePath(dir, name);
   const patch = safePath(dir, `${name}.patch`);
-  async function clean() {
+  const clean = () => cleanup(tree, async () => {
     rmSync(patch, { force: true });
     if (existsSync(safePath(tree, '.git'))) await git(repoDir, 'worktree', 'remove', '--force', tree);
     else rmSync(tree, { recursive: true, force: true });
-  }
+  });
   await clean();
   try {
     await git(repoDir, 'worktree', 'add', '--detach', tree, task.baseCommit);

@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { canonicalDir, cleanupTemp } from '../../src/cleanup.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,9 +65,9 @@ export function matchesChanges(actual: string[], expected: readonly string[]) {
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const cli = join(root, 'bin', 'flakeledger.ts');
 
-function runTask(task: Task, model: string) {
+async function runTask(task: Task, model: string) {
   const start = performance.now();
-  const cwd = mkdtempSync(join(tmpdir(), 'flakeledger-live-'));
+  const cwd = canonicalDir(mkdtempSync(join(tmpdir(), 'flakeledger-live-')));
   let stdout = '';
   let verified = false;
   try {
@@ -106,22 +107,23 @@ function runTask(task: Task, model: string) {
   } catch {
     verified = false;
   } finally {
-    rmSync(cwd, { recursive: true, force: true });
+    await cleanupTemp(cwd);
   }
   return shapeResult(task.id, stdout, verified, (performance.now() - start) / 1000);
 }
 
-function main() {
+async function main() {
   const model = process.env.FL_LIVE_MODEL ?? 'groq/openai/gpt-oss-120b';
   const key = providerKey(model);
   if (key && !process.env[key]?.trim()) {
     console.log(`Skipping live check: ${key} is absent.`);
     return;
   }
-  const results = tasks.map((task, i) => {
+  const results = [];
+  for (const [i, task] of tasks.entries()) {
     if (i) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FL_LIVE_PAUSE_MS ?? 25_000));
-    return runTask(task, model);
-  });
+    results.push(await runTask(task, model));
+  }
   const runs = safePath(root, 'runs');
   mkdirSync(runs, { recursive: true });
   const file = `v2-live-${new Date().toISOString().replaceAll(':', '-')}.json`;
@@ -130,4 +132,4 @@ function main() {
   if (results.some(result => !result.pass)) process.exitCode = 1;
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

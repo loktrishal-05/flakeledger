@@ -11,10 +11,15 @@ if (args[0] === 'secrets' && args[1] === 'scan') {
   process.exit(findings.length ? 1 : 0);
 }
 const path = args[1]!;
-assert.ok(path.startsWith('@'));
-assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
-  '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd()]);
-assert.ok(Number(args[10]) > 0);
+if (args.includes('--mode')) {
+  assert.deepEqual(args, ['--prompt', '-', '--format', 'result-json', '--access', 'workspace', '--mode', 'build',
+    '--prompt-permission-mode', 'auto-approve-ask', '--no-subagents', '--timeout', '2', '-C', process.cwd()]);
+} else {
+  assert.ok(path.startsWith('@'));
+  assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
+    '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd()]);
+  assert.ok(Number(args[10]) > 0);
+}
 for (const key of Object.keys(process.env)) {
   assert.match(key, /^(PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TZ|TIRION_.*)$/i);
   assert.doesNotMatch(key, /_(TOKEN|KEY|PAT|SECRET)$/i);
@@ -22,7 +27,7 @@ for (const key of Object.keys(process.env)) {
 for (const key of ['GEMINI_API_KEY', 'GITHUB_PAT', 'GIT_CONFIG_VALUE_0', 'OTHER_VARIABLE']) {
   assert.equal(process.env[key], undefined);
 }
-const prompt = readFileSync(path.slice(1), 'utf8');
+const prompt = readFileSync(path === '-' ? 0 : path.slice(1), 'utf8');
 if (prompt.startsWith('Implement the latest user request')) {
   const request = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1)).at(-1).content;
   if (request === 'build') writeFileSync('proposal.txt', 'new file\n');

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { safePath } from './safe-path.ts';
@@ -54,27 +54,39 @@ function recover(path: string, guard: string, original: string, owner: string, b
   }
 }
 
+function refresh(path: string, guard: string, token: string) {
+  // A failed unlink may have left our own guard from the previous tick.
+  if (!create(guard, token) && readFileSync(guard, 'utf8') !== token) return true;
+  const temp = `${path}.${token}.tmp`;
+  try {
+    const current = JSON.parse(readFileSync(path, 'utf8'));
+    if (current?.token !== token) return false;
+    rmSync(temp, { force: true });
+    writeFileSync(temp, JSON.stringify({ ...current, refreshedAt: new Date().toISOString() }), { flag: 'wx' });
+    renameSync(temp, path);
+    return true;
+  } finally {
+    unlinkSync(guard);
+  }
+}
+
 function maintain(path: string, guard: string, token: string, refreshMs: number) {
   localOwners.add(token);
   const timer = setInterval(() => {
-    // Share the recovery guard so a takeover cannot race the token check and rename.
-    if (!create(guard, token)) return;
     try {
-      const current = readOwner(path)?.owner;
-      if (current?.token !== token) {
-        clearInterval(timer);
-        return;
-      }
-      const temp = `${path}.${token}.tmp`;
-      writeFileSync(temp, JSON.stringify({ ...current, refreshedAt: new Date().toISOString() }), { flag: 'wx' });
-      renameSync(temp, path);
-    } finally {
-      unlinkSync(guard);
+      if (!refresh(path, guard, token)) clearInterval(timer);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || error instanceof SyntaxError) return;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) throw error;
     }
   }, refreshMs);
   return () => {
     clearInterval(timer);
     localOwners.delete(token);
+    rmSync(`${path}.${token}.tmp`, { force: true });
+    try { if (readFileSync(guard, 'utf8') === token) unlinkSync(guard); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if (readOwner(path)?.owner?.token === token) unlinkSync(path);
   };
 }

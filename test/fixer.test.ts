@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { metadata, nodeScript, proposeFix, scratch } from '../src/fixer.ts';
 import { loadLines } from '../src/ledger.ts';
+import { runAgent, runTirion } from '../src/omega/tirion.ts';
 import { runShift } from '../src/shift.ts';
 
 process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
@@ -27,6 +28,27 @@ function setup(t: TestContext) {
   };
   return { options, dir: repoDir, git, runDir: join(repoDir, 'run') };
 }
+
+test('stderr is confined to opted-in Arena diagnostics', async () => {
+  const args = ['-e', 'console.error("diagnostic"); process.exitCode = 1'];
+  const normal = await runTirion(process.execPath, args, process.cwd(), 5000);
+  assert.equal(normal.exitCode, 1);
+  assert.equal(normal.stderr, '');
+  const arena = await runAgent({ id: 'tirion', name: 'tirion', command: process.execPath, args, captureStderr: true }, process.cwd(), 5000);
+  assert.equal(arena.stderr.trim(), 'diagnostic');
+});
+
+test('normal shifts discard partial edits on disconnect and timeout', async t => {
+  const { options } = setup(t);
+  for (const exitCode of [75, 143]) {
+    const attempt = await proposeFix({ ...options, async invoke(_, __, tree) {
+      writeFileSync(join(tree, file), 'partial');
+      return { exitCode, subagentSessionId: 'fake' };
+    } });
+    assert.equal(attempt.diff, '');
+    assert.equal(attempt.status, exitCode === 143 ? 'timeout' : 'failed');
+  }
+});
 
 test('real result-json takes the last nonempty line, session tokens and at most 1 KiB of UTF-8', () => {
   const sample = { schema_version: 1, session_id: 's-123', outcome: { status: 'completed' }, exit_code: 0,

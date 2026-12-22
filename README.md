@@ -259,14 +259,14 @@ FlakeLedger is a single Node.js process per shift: no build step, no database an
 ### Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph OPS["Entry points"]
-        SUP["Supervisor<br/>overnight.ps1 · overnight.sh"]
-        CLI["flakeledger CLI<br/>run · resume · report · verify-run"]
-        MCP["MCP server<br/>Claude Code · Codex"]
+        direction LR
+        SUP["Supervisor<br/>overnight.ps1 · overnight.sh"] --> CLI["flakeledger CLI<br/>run · resume · report · verify-run"]
+        MCP["MCP server<br/>Claude Code · Codex"] --> CLI
     end
 
-    subgraph SHIFT["Shift process · Omega workflow with checkpoints"]
+    subgraph SHIFT["Shift process: one Omega workflow, checkpointed after every step"]
         direction LR
         H["Hunter<br/>seeded attempts"] --> C["Classify<br/>rule-based verdicts"]
         C --> F["Fixer<br/>bounded patch"]
@@ -275,31 +275,31 @@ flowchart LR
         P --> R["Reporter<br/>ledger-counted"]
     end
 
-    subgraph RUN["Run directory · append-only, hash-chained"]
-        A[("attempts.jsonl")]
-        E[("events.jsonl")]
-        FX[("effects.jsonl")]
+    subgraph RUN["Run directory: append-only, hash-chained"]
+        direction LR
+        A[("attempts")]
+        E[("events")]
+        FX[("effects")]
         RC[("receipts")]
-        MR["morning report<br/>+ dashboard"]
+        MR["morning report<br/>and dashboard"]
     end
 
     subgraph EXT["External services"]
+        direction LR
         T["Tirion<br/>in a Git worktree"]
         G["GitHub<br/>draft PRs"]
         S["SonarQube Cloud<br/>quality gate"]
     end
 
-    SUP --> CLI
-    MCP --> CLI
     CLI --> H
     H --> A
-    SHIFT -. events and checkpoints .-> E
     F <-->|"prompt · diff"| T
     V --> RC
     P --> FX
     P --> G
     P <-->|"gate for candidate SHA"| S
     R --> MR
+    SHIFT -.->|"events and checkpoints"| E
 
     classDef hunt fill:#257de0,stroke:#1b64be,color:#ffffff
     classDef neutral fill:#57606a,stroke:#424a53,color:#ffffff

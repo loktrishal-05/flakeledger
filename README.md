@@ -258,62 +258,11 @@ FlakeLedger is a single Node.js process per shift: no build step, no database an
 
 ### Architecture
 
-```mermaid
-flowchart TB
-    subgraph OPS["Entry points"]
-        direction LR
-        SUP["Supervisor<br/>overnight.ps1 · overnight.sh"] --> CLI["flakeledger CLI<br/>run · resume · report · verify-run"]
-        MCP["MCP server<br/>Claude Code · Codex"] --> CLI
-    end
+<div align="center">
 
-    subgraph SHIFT["Shift process: one Omega workflow, checkpointed after every step"]
-        direction LR
-        H["Hunter<br/>seeded attempts"] --> C["Classify<br/>rule-based verdicts"]
-        C --> F["Fixer<br/>bounded patch"]
-        F --> V["Verifier<br/>guards · replay"]
-        V --> P["Publisher<br/>intent ledger"]
-        P --> R["Reporter<br/>ledger-counted"]
-    end
+<img src="docs/img/architecture.svg" alt="FlakeLedger architecture: entry points, the Omega shift process, the append-only run directory and external services" width="100%">
 
-    subgraph RUN["Run directory: append-only, hash-chained"]
-        direction LR
-        A[("attempts")]
-        E[("events")]
-        FX[("effects")]
-        RC[("receipts")]
-        MR["morning report<br/>and dashboard"]
-    end
-
-    subgraph EXT["External services"]
-        direction LR
-        T["Tirion<br/>in a Git worktree"]
-        G["GitHub<br/>draft PRs"]
-        S["SonarQube Cloud<br/>quality gate"]
-    end
-
-    CLI --> H
-    H --> A
-    F <-->|"prompt · diff"| T
-    V --> RC
-    P --> FX
-    P --> G
-    P <-->|"gate for candidate SHA"| S
-    R --> MR
-    SHIFT -.->|"events and checkpoints"| E
-
-    classDef hunt fill:#257de0,stroke:#1b64be,color:#ffffff
-    classDef neutral fill:#57606a,stroke:#424a53,color:#ffffff
-    classDef fix fill:#6a4ce2,stroke:#5235c4,color:#ffffff
-    classDef verify fill:#00a888,stroke:#00876d,color:#ffffff
-    classDef publish fill:#0a8a1f,stroke:#076b18,color:#ffffff
-    classDef report fill:#e24d8b,stroke:#c23670,color:#ffffff
-    class H hunt
-    class C neutral
-    class F fix
-    class V verify
-    class P publish
-    class R report
-```
+</div>
 
 | Layer | Responsibility | Key modules |
 | --- | --- | --- |

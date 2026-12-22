@@ -2,6 +2,8 @@
 
 Deep dive behind the [README](../README.md): workflow, fix lifecycle, ledgers, verdicts, crash recovery, engineering practices and repository layout. See also the [design decisions](design-decisions.md) and the [threat model](threat-model.md).
 
+<img src="img/architecture.svg" alt="FlakeLedger architecture" width="100%">
+
 ## End-to-end workflow
 
 ```mermaid

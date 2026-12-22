@@ -38,7 +38,7 @@ const help = `Usage: flakeledger [--help | --version]
   agents [--json]
   trust list|add|remove|status
   models [--remote] [--json]
-  mcp list [--json]
+  mcp list [--json] | mcp serve [--repo dir]
   learn list [--json] [--all]
   learn show <id> [--json]
   learn disable <id>

@@ -1,3 +1,5 @@
+import { realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { McpManager } from '../agent/mcp.ts';
 import { allTools } from '../agent/tools/registry.ts';
@@ -5,7 +7,15 @@ import { loadConfig } from '../config/load.ts';
 import { redactedJson } from '../ledger.ts';
 
 export async function mcpCommand(cwd: string, [command, ...args]: string[]) {
-  if (command !== 'list') throw new RangeError('Use mcp list [--json]');
+  if (command === 'serve') {
+    const { values } = parseArgs({ args, options: { repo: { type: 'string' } } });
+    const repo = realpathSync(resolve(cwd, values.repo ?? '.'));
+    if (!statSync(repo).isDirectory()) throw new RangeError('Expected a directory for --repo');
+    const { serveMcp } = await import('../mcp-server.ts');
+    await serveMcp({ repo });
+    return 0;
+  }
+  if (command !== 'list') throw new RangeError('Use mcp list [--json] | mcp serve [--repo dir]');
   const { values: { json } } = parseArgs({ args, options: { json: { type: 'boolean' } } });
   const { config, errors } = loadConfig({ cwd });
   if (errors.length) throw new RangeError(errors.map(e => `${e.path}: ${e.message}`).join('; '));

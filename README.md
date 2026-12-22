@@ -8,7 +8,7 @@
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=bugs)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
 [![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=loktrishal-05_flakeledger&metric=vulnerabilities)](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.18-339933)](package.json)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 </div>
 
@@ -639,7 +639,7 @@ Flake memory learns only from replay-verified fixes; the Arena results predate i
 
 ## License
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
 
 ## Also included (not required for the night shift)
 

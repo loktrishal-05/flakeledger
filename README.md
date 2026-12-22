@@ -425,7 +425,7 @@ codex mcp add flakeledger -- node /path/to/flakeledger/bin/flakeledger.ts mcp se
 }
 ```
 
-Hunts run for minutes, longer than some clients wait by default: in Codex set `tool_timeout_sec`, in Claude Code set `MCP_TOOL_TIMEOUT`, or keep interactive hunts to 1 to 5 minutes. The server works on the client's working directory; add `--repo <dir>` to pin a project. See the [MCP server guide](docs/mcp-server.md) for project-scoped `.mcp.json`, the Codex `config.toml` block and details.
+Hunts run for minutes, longer than some clients wait by default: in Codex set `tool_timeout_sec`, in Claude Code set `MCP_TOOL_TIMEOUT`, or keep interactive hunts to 1 to 5 minutes. The server works on the client's working directory; add `--repo <dir>` to pin a project. A target project needs a `flakeledger.json` ([Use it on your project](#use-it-on-your-project)); the FlakeLedger checkout itself uses the bundled fixture. See the [MCP server guide](docs/mcp-server.md) for project-scoped `.mcp.json`, the Codex `config.toml` block and details.
 
 ## Sample morning report
 

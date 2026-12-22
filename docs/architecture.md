@@ -121,7 +121,7 @@ The four ledger files below are JSONL. Each record carries `seq`, `prevHash` and
 **Verification** ([`verifier.ts`](../src/verifier.ts)) of a candidate runs in this order:
 
 1. **Freshness.** The repository `HEAD` must still equal the task's base commit, or the result is `STALE`.
-2. **Guards.** The diff is checked against the pristine base files in a detached worktree (see [Safety](../README.md#safety-and-anti-cheat)).
+2. **Guards.** The diff is checked against the pristine base files in a detached worktree (see [Safety](../README.md#quality-and-security)).
 3. **Base re-check.** Every originally failing seed must still fail on the base commit. This proves the failure is reproducible and not a ghost.
 4. **Replay.** The candidate commit is checked out in a clean worktree and must pass every originally failing seed plus `freshCount` (default 20) seeds the Hunter never used.
 5. **Receipt.** With observed failure rate `p = fail / (pass + fail)`, the receipt records `missProbability = (1 − p)^freshCount`: the chance that the fresh seeds would all have passed even if the flake were still present.

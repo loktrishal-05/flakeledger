@@ -1,0 +1,14 @@
+{
+  "task": "T25-fix2",
+  "tool": "tirion",
+  "session_id": "sess_223cf6d46688b450",
+  "outcome": "cancelled",
+  "exit_code": 143,
+  "model": "gpt-6.3-astra",
+  "billing": "subscription",
+  "input_tokens": 122743,
+  "output_tokens": 2597,
+  "tool_calls": 10,
+  "wall_seconds": 37605,
+  "finished_at": "2026-12-22T12:05:01.704Z"
+}

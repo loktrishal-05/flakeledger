@@ -102,7 +102,7 @@ function listRuns(repo: string) {
   if (!existsSync(root)) return '';
   return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() &&
     ['manifest.json', 'attempts.jsonl'].some(file => lstatSync(join(root, entry.name, file), { throwIfNoEntry: false })?.isFile()))
-    .map(entry => entry.name).sort().join('\n');
+    .map(entry => entry.name).sort((a, b) => a.localeCompare(b)).join('\n');
 }
 
 function content(text: string, isError = false) {

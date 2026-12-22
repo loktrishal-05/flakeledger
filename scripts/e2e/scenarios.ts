@@ -24,7 +24,8 @@ const env = {
 
 function run(exe: string, args: string[], input = '') {
   return execFileSync(resolveExecutable(exe), args, {
-    cwd, env, input, encoding: 'utf8', timeout: 30000, windowsHide: true,
+    // ponytail: per-step budget sized for loaded Windows CI/laptops (steps take ~1-10 s); the 480 s test budget still bounds the whole script.
+    cwd, env, input, encoding: 'utf8', timeout: 90000, windowsHide: true,
   });
 }
 

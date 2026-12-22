@@ -150,7 +150,7 @@ The [pull-the-plug scripts](../README.md#pull-the-plug) reproduce this on demand
 | --- | --- |
 | Language and runtime | TypeScript run natively by Node.js 22.18+ type stripping: no build step, no transpiler, erasable syntax only |
 | Dependencies | Two runtime dependencies (`@future-agi/omega-core` and `@future-agi/omega-memory`), two dev dependencies, all pinned to exact versions |
-| Tests | 83 test files and 913 tests with `node:test` and `node:assert/strict`; no test framework |
+| Tests | 84 test files and 925 tests with `node:test` and `node:assert/strict`; no test framework |
 | Coverage | 96.4% overall and 98.3% of lines reported by SonarQube on `main`; run `npm run coverage` locally |
 | CI | Typecheck and tests on Ubuntu and Windows, coverage on Ubuntu ([`ci.yml`](../.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
 | Supply chain | Every workflow declares permissions and pins every action to a commit SHA, enforced by a [test](../test/workflow-security.test.ts) |

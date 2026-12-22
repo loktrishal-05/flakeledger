@@ -43,14 +43,7 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 > [!TIP]
 > **Requirements:** [Node.js](https://nodejs.org) 22.18+ and [Git](https://git-scm.com). No build step: TypeScript runs directly on Node. Tirion is needed only for fixing; hunting, reports and audits work without it.
 
-<table>
-<tr>
-<th width="33%">macOS / Linux</th>
-<th width="33%">Windows PowerShell</th>
-<th width="33%">Windows cmd</th>
-</tr>
-<tr>
-<td>
+**macOS / Linux** (bash or zsh)
 
 ```sh
 git clone https://github.com/loktrishal-05/flakeledger.git
@@ -60,8 +53,7 @@ npm install --global .
 flakeledger doctor
 ```
 
-</td>
-<td>
+**Windows PowerShell**
 
 ```powershell
 git clone https://github.com/loktrishal-05/flakeledger.git
@@ -71,8 +63,7 @@ npm install --global .
 flakeledger doctor
 ```
 
-</td>
-<td>
+**Windows Command Prompt (cmd)**
 
 ```bat
 git clone https://github.com/loktrishal-05/flakeledger.git
@@ -82,10 +73,6 @@ npm install --global .
 flakeledger doctor
 ```
 
-</td>
-</tr>
-</table>
-
 **See it work in about 25 seconds** (no model account needed): `bash scripts/demo.sh` or `.\scripts\demo.ps1` runs a short Hunter shift on the bundled fixture, prints the morning report and audits the run with `verify-run`.
 
 <sub>No global install? Run `node bin/flakeledger.ts <command>` from the checkout. Uninstall with `npm uninstall --global flakeledger`. On a permissions error, set a user-level npm prefix instead of using `sudo`. Windows tips: [docs/windows.md](docs/windows.md).</sub>
@@ -94,28 +81,17 @@ flakeledger doctor
 
 `flakeledger mcp serve` is a built-in [MCP](https://modelcontextprotocol.io) server. Add it once and your agent can hunt flaky tests, read morning reports and audit runs in the project it is working on.
 
-<table>
-<tr>
-<th width="50%">Claude Code</th>
-<th width="50%">Codex CLI</th>
-</tr>
-<tr>
-<td>
+**Claude Code**
 
 ```sh
 claude mcp add flakeledger -- node /path/to/flakeledger/bin/flakeledger.ts mcp serve
 ```
 
-</td>
-<td>
+**Codex CLI**
 
 ```sh
 codex mcp add flakeledger -- node /path/to/flakeledger/bin/flakeledger.ts mcp serve
 ```
-
-</td>
-</tr>
-</table>
 
 <details>
 <summary><b>Cursor, Windsurf, Claude Desktop and other MCP clients</b></summary>

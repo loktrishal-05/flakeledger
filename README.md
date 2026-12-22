@@ -503,7 +503,7 @@ Changes after the official run, newest first. Each links its pull request.
 
 | Change | Pull request |
 | --- | --- |
-| Built-in MCP server: `flakeledger mcp serve` for Claude Code, Codex and other MCP clients | MCP_PR |
+| Built-in MCP server: `flakeledger mcp serve` for Claude Code, Codex and other MCP clients | [#105](https://github.com/loktrishal-05/flakeledger/pull/105) |
 | Relicensed under Apache License 2.0 | [#104](https://github.com/loktrishal-05/flakeledger/pull/104) |
 | Acceptance check fails until the README links the demo video; recording script and `scripts/demo.*` | [#102](https://github.com/loktrishal-05/flakeledger/pull/102) |
 | The Fixer sends Tirion its prompt on stdin and records the prompt hash and error tail; retest fixed 4/4 | [#100](https://github.com/loktrishal-05/flakeledger/pull/100), [#101](https://github.com/loktrishal-05/flakeledger/pull/101) |

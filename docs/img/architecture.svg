@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 1200 800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>System architecture</title>
+  <desc>FlakeLedger entry points lead to an Omega shift process that writes a hash-chained run directory and connects to Tirion, GitHub and SonarQube Cloud.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#0b1220"/>
+      <stop offset=".52" stop-color="#111c34"/>
+      <stop offset="1" stop-color="#0f2a3f"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#257de0" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#257de0" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#ffffff"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1200" height="800" rx="24"/></clipPath>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 1L7 4L0 7" fill="none" stroke="#849bb8" stroke-width="1.5"/>
+    </marker>
+    <marker id="back" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M8 1L1 4L8 7" fill="none" stroke="#849bb8" stroke-width="1.5"/>
+    </marker>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="800" fill="url(#bg)"/>
+    <rect width="1200" height="800" fill="url(#dots)" opacity=".045"/>
+    <ellipse cx="896" cy="400" rx="336" ry="400" fill="url(#glow)"/>
+  </g>
+  <text x="40" y="40" font-size="24" font-weight="700" fill="#ffffff">System architecture</text>
+  <text x="40" y="64" font-size="15" fill="#9fb0c8">One Node.js process per shift. No build step, no database, no server.</text>
+  <text x="40" y="96" font-size="13" font-weight="600" letter-spacing="2" fill="#7fb4f5">ENTRY POINTS</text>
+
+  <!-- Entry points and workflow -->
+  <g fill="#ffffff" fill-opacity=".04" stroke="#ffffff" stroke-opacity=".14">
+    <rect x="24" y="232" width="1152" height="160" rx="16"/>
+    <rect x="24" y="456" width="576" height="264" rx="16"/>
+    <rect x="640" y="456" width="536" height="264" rx="16"/>
+  </g>
+  <g fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".16">
+    <rect x="40" y="112" width="344" height="72" rx="12"/>
+    <rect x="424" y="112" width="344" height="72" rx="12"/>
+    <rect x="808" y="112" width="344" height="72" rx="12"/>
+    <rect x="48" y="272" width="160" height="72" rx="12"/>
+    <rect x="232" y="272" width="160" height="72" rx="12"/>
+    <rect x="416" y="272" width="160" height="72" rx="12"/>
+    <rect x="600" y="272" width="160" height="72" rx="12"/>
+    <rect x="784" y="272" width="160" height="72" rx="12"/>
+    <rect x="968" y="272" width="160" height="72" rx="12"/>
+    <rect x="680" y="488" width="464" height="64" rx="12"/>
+    <rect x="680" y="560" width="464" height="64" rx="12"/>
+    <rect x="680" y="632" width="464" height="64" rx="12"/>
+  </g>
+  <g>
+    <g fill="#9fb0c8">
+      <rect x="48" y="120" width="4" height="56" rx="2"/>
+      <rect x="240" y="280" width="4" height="56" rx="2"/>
+      <rect x="688" y="568" width="4" height="48" rx="2"/>
+    </g>
+    <g fill="#257de0">
+      <rect x="432" y="120" width="4" height="56" rx="2"/>
+      <rect x="56" y="280" width="4" height="56" rx="2"/>
+    </g>
+    <g fill="#6a4ce2">
+      <rect x="816" y="120" width="4" height="56" rx="2"/>
+      <rect x="424" y="280" width="4" height="56" rx="2"/>
+      <rect x="688" y="496" width="4" height="48" rx="2"/>
+    </g>
+    <rect x="608" y="280" width="4" height="56" rx="2" fill="#00b894"/>
+    <g fill="#0aac23">
+      <rect x="792" y="280" width="4" height="56" rx="2"/>
+      <rect x="688" y="640" width="4" height="48" rx="2"/>
+    </g>
+    <rect x="976" y="280" width="4" height="56" rx="2" fill="#ee7fac"/>
+  </g>
+  <g fill="#ffffff" font-size="18" font-weight="700">
+    <text x="64" y="140">Supervisor</text>
+    <text x="448" y="140">flakeledger CLI</text>
+    <text x="832" y="140">MCP server</text>
+    <text x="72" y="300">Hunter</text>
+    <text x="256" y="300">Classify</text>
+    <text x="440" y="300">Fixer</text>
+    <text x="624" y="300">Verifier</text>
+    <text x="808" y="300">Publisher</text>
+    <text x="992" y="300">Reporter</text>
+    <text x="704" y="512">Tirion</text>
+    <text x="704" y="584">GitHub</text>
+    <text x="704" y="656">SonarQube Cloud</text>
+  </g>
+  <g fill="#9fb0c8" font-size="14">
+    <text x="64" y="164">overnight.ps1 &#183; overnight.sh</text>
+    <text x="448" y="164">run &#183; resume &#183; report &#183; verify-run &#183; watch</text>
+    <text x="832" y="164">Claude Code &#183; Codex &#183; Cursor</text>
+    <text x="72" y="324">seeded attempts</text>
+    <text x="256" y="324">rule-based verdicts</text>
+    <text x="440" y="324">bounded patch</text>
+    <text x="624" y="324">guards &#183; replay</text>
+    <text x="808" y="324">intent ledger</text>
+    <text x="992" y="324">ledger-counted</text>
+    <text x="48" y="368">Models propose; code and execution decide.</text>
+    <text x="704" y="536">headless, in a Git worktree, prompt on stdin</text>
+    <text x="704" y="608">draft PRs, never merged automatically</text>
+    <text x="704" y="680">quality gate for the candidate SHA</text>
+  </g>
+  <g fill="#7fb4f5" font-size="14" font-weight="600">
+    <text x="48" y="256">SHIFT PROCESS &#183; one Omega workflow, checkpointed after every step</text>
+    <text x="40" y="480">RUN DIRECTORY &#183; append-only, SHA-256 hash-chained</text>
+    <text x="664" y="480">EXTERNAL SERVICES</text>
+  </g>
+
+  <!-- Run directory tiles -->
+  <g fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".16">
+    <rect x="40" y="496" width="160" height="88" rx="12"/>
+    <rect x="208" y="496" width="208" height="88" rx="12"/>
+    <rect x="424" y="496" width="160" height="88" rx="12"/>
+    <rect x="40" y="592" width="160" height="88" rx="12"/>
+    <rect x="208" y="592" width="208" height="88" rx="12"/>
+    <rect x="424" y="592" width="160" height="88" rx="12"/>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#ffffff" text-anchor="middle">
+    <text x="120" y="528">attempts.jsonl</text>
+    <text x="312" y="528">events.jsonl</text>
+    <text x="504" y="528">effects.jsonl</text>
+    <text x="120" y="624">receipts/</text>
+    <text x="312" y="624">omega-checkpoint.json</text>
+    <text x="504" y="624">morning-report.md</text>
+  </g>
+  <g fill="#9fb0c8" text-anchor="middle" font-size="13">
+    <text x="120" y="552">every test run</text>
+    <text x="312" y="552">handoffs and checkpoints</text>
+    <text x="504" y="552">push and PR intents</text>
+    <text x="120" y="648">verified fixes</text>
+    <text x="312" y="648">resume cache</text>
+    <text x="504" y="648">plus HTML dashboard</text>
+  </g>
+
+  <!-- Orthogonal connectors -->
+  <g fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round">
+    <path d="M384 148H424"/>
+    <path d="M808 148H768"/>
+    <path d="M596 184V216H32V264H128V272"/>
+    <path d="M208 308H232"/>
+    <path d="M392 308H416"/>
+    <path d="M576 308H600"/>
+    <path d="M760 308H784"/>
+    <path d="M944 308H968"/>
+    <path d="M312 392V456"/>
+    <path d="M496 344V432H648V520H680" marker-start="url(#back)"/>
+    <path d="M848 344V416H1152V592H1144"/>
+    <path d="M888 344V400H1168V664H1144" marker-start="url(#back)"/>
+  </g>
+  <g font-size="13" fill="#9fb0c8">
+    <text x="328" y="424">append-only writes</text>
+    <text x="512" y="424">prompt &#183; diff</text>
+    <text x="960" y="412">draft PR</text>
+    <text x="1040" y="392">gate result</text>
+  </g>
+  <text x="40" y="760" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#7f8ea6">hash-chained &#183; crash-safe &#183; human merges</text>
+</svg>

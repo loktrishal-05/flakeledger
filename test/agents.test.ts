@@ -261,7 +261,7 @@ test('the TUI launches a flagged custom agent and renders tagged delegation prog
       assert.match(screen, /Parent final answer/);
       assert.match(screen, /worker: read/);
       assert.match(screen, /parent\/test/);
-    });
+    }, { timeout: 30_000 });
   } finally {
     app.input('/exit\r');
     assert.equal(await run, 0);

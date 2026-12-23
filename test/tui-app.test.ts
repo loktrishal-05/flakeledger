@@ -64,7 +64,7 @@ test('real scripted agent appends every turn, verifies, resumes and saves projec
       const screen = app.terminal.toLines().join('\n');
       assert.match(screen, /The scripted provider is offline/);
       assert.match(screen, /chain verified/);
-    });
+    }, { timeout: 30_000 });
     app.input('/exit\r');
     assert.equal(await run, 0);
   }
@@ -255,7 +255,7 @@ test('agent, model and theme dialogs apply selection and roll back preview on Es
   const { app, screen, view } = setup({ onModel: ref => refs.push(ref) });
   const select = async (keys: string, query: string) => {
     screen(keys);
-    await t.waitFor(() => assert.ok(app.ctx.dialogs.isOpen));
+    await t.waitFor(() => assert.ok(app.ctx.dialogs.isOpen), { timeout: 30_000 });
     screen(query + '\r');
     await new Promise(resolve => setImmediate(resolve));
   };

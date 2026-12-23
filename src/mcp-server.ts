@@ -198,13 +198,20 @@ export async function serveMcp({ repo, input = process.stdin, output = process.s
     if (!Object.hasOwn(request, 'id')) return;
     reply(request.id, await dispatch(repo, execute, request.method, request.params));
   }
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  // Without this a signal would leave a detached hunt running.
+  const close = () => lines.close();
+  process.on('SIGTERM', close);
+  process.on('SIGINT', close);
   try {
-    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+    for await (const line of lines) {
       const task = handle(line).finally(() => pending.delete(task));
       pending.add(task);
     }
   } finally {
     for (const stop of active) stop();
     await Promise.all(pending);
+    process.off('SIGTERM', close);
+    process.off('SIGINT', close);
   }
 }

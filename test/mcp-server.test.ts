@@ -98,6 +98,16 @@ for (const reason of ['EOF', 'timeout']) {
   });
 }
 
+test('a termination signal ends the server while stdin stays open', { timeout: 10_000 }, async t => {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    const before = process.listenerCount(signal);
+    const served = serveMcp({ repo: repo(t), input: new PassThrough(), output: new PassThrough() });
+    process.emit(signal);
+    await served;
+    assert.equal(process.listenerCount(signal), before);
+  }
+});
+
 test('CLI serves only the five closed schemas and exits on EOF', t => {
   const output = execFileSync(process.execPath, ['bin/flakeledger.ts', 'mcp', 'serve', '--repo', repo(t)], {
     input: request('initialize') + '\n' + request('tools/list') + '\n', encoding: 'utf8', timeout: 60_000,

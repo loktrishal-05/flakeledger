@@ -44,7 +44,8 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
     tirion: { version: null, model: fix.effectiveModel ?? null, attempts: fix.attempt, durationMs: fix.durationMs ?? null,
       exit: fix.exitCode, usage: fix.usage ?? null },
     notVerified: ['SonarQube Cloud gate', 'Tests outside the replay set'], status: 'NEEDS_REVIEW',
-    revert: `git revert ${candidateSha}`,
+    // A Sonar repair is stacked on the original fix, so undo both commits.
+    revert: `git revert ${repairs.length ? `${task.baseCommit}..` : ''}${candidateSha}`,
   };
 }
 

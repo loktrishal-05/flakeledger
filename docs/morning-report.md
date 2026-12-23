@@ -9,7 +9,7 @@ This is the morning report from our official unattended run on 17 December 2026.
 | **Fixed** | 3 flaky tests (timing, random, clock). Each fix passed replay: the old failing seeds plus 20 fresh ones. |
 | **Failed** | The order-dependent test. Attempt 1 timed out. On attempt 2 Tirion found the cause, then made no edit. The run recorded `ERROR`. |
 | **Needs a human** | All 3 fixes. Publishing was off for this run, so there is no SonarQube gate result for them and nothing was merged. |
-| **Woke nobody up** | Low memory killed the run at 11:37:43 IST. It resumed with all 30,352 finished attempts kept and 0 repeated. |
+| **Woke nobody up** | The laptop ran low on memory, and the run was killed from outside at 11:37:43 IST. It was not a FlakeLedger error. The Claude Code session overseeing the run restarted it with `resume`, and no person touched it. It carried on with all 30,352 finished attempts kept and 0 repeated. |
 
 The 28,037 failed attempts in the dashboard are expected: this suite is flaky on purpose, and the Hunter's job is to make it fail.
 

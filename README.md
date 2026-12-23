@@ -89,7 +89,10 @@ Try the crash test yourself, from the checkout (no model account needed):
 sh scripts/recovery-demo.sh
 ```
 
-The script force-kills a shift after five attempts, checks that exit handlers did not run, then resumes on the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys` ([checker](scripts/check-recovery.ts)). In the official run a real crash hit: [30,352 finished attempts kept, 0 repeated](runs/official-6h-2026-12-17/README.md#what-happened-during-the-run-nothing-hidden).
+The script force-kills a shift after five attempts, checks that exit handlers did not run, then resumes on the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys` ([checker](scripts/check-recovery.ts)).
+
+> [!NOTE]
+> **This also happened for real.** During the official six-hour run the laptop ran low on memory, and the tool hosting the run killed its background processes, FlakeLedger included. The kill came from outside; it was not a FlakeLedger error. The Claude Code session overseeing the run restarted it with the normal `resume` command, and no person touched it. All 30,352 finished attempts were kept and 0 were repeated. [Full timeline](runs/official-6h-2026-12-17/README.md#what-happened-during-the-run-nothing-hidden).
 
 ### Plug it into your coding agent (MCP)
 
@@ -405,7 +408,7 @@ stateDiagram-v2
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Official unattended run | 17 Dec 2026, 08:40 → 15:05 IST (6 h 25 min), 71,098 attempts; verdicts matched the fixture manifest. `verify-run --official` PASS. | [Run log](runs/official-6h-2026-12-17/README.md) |
-| Real crash and recovery | Memory pressure killed the process tree at 11:37:43 IST. `resume` recovered the stale lock and kept 30,352 completed `runKeys`; 0 duplicates. | [Restart timeline](runs/official-6h-2026-12-17/README.md) |
+| Real crash and recovery | The laptop ran low on memory and FlakeLedger's processes were killed from outside at 11:37:43 IST. It was not a FlakeLedger error. `resume` recovered the stale lock and kept 30,352 completed `runKeys`; 0 duplicates. | [Restart timeline](runs/official-6h-2026-12-17/README.md) |
 | Tirion on the official run | 3/4 flakes `PATCHED` and `REPLAY_OK`; the order flake ended in `ERROR`, fixed later in #14. | [Fixer outcomes](runs/official-6h-2026-12-17/README.md) |
 | Fixer retest (prompt on stdin, #100) | 4/4 flakes `PATCHED` and `REPLAY_OK`, clock included. One run only. | [Retest](runs/fixer-retest-2026-12-22/README.md) |
 | Order-flake retest | Order flake fixed on attempt 1; the clock flake got no verified patch in 3 attempts and went to a human. | [Retest](runs/order-retest-2026-12-22/README.md) |
@@ -413,7 +416,7 @@ stateDiagram-v2
 | Red team | 14/14 cheating patches blocked; the legitimate fix passed. | [Guard results](runs/redteam.json) |
 | Real open-source repo (pino) | 0 flakes reproduced in 3,500 attempts; its tests ignore the seed, so these were plain repeats. | [Pino run](runs/real-pino-2026-12-22/README.md) |
 | Bugs the runs exposed | The live demo exposed a [Sonar gate recognition bug (#16)](https://github.com/loktrishal-05/flakeledger/pull/16); the official run led to [no-change retries (#14)](https://github.com/loktrishal-05/flakeledger/pull/14) and [clock-step tolerance (#19)](https://github.com/loktrishal-05/flakeledger/pull/19); a flaky test in our own suite exposed a [run-lock bug under PID reuse (#21)](https://github.com/loktrishal-05/flakeledger/pull/21). | [Pull requests](https://github.com/loktrishal-05/flakeledger/pulls?q=is%3Apr+is%3Amerged) |
-| Acceptance on `main` | 10 PASS, 1 FAIL, 3 MANUAL. The FAIL is the demo-video-link check, red until the video is linked. | [Report](runs/acceptance-main-1df215a.md) |
+| Acceptance on `main` | 10 PASS, 1 FAIL, 3 MANUAL. The FAIL is the demo-video-link check: that report was made before the video was linked above. | [Report](runs/acceptance-main-1df215a.md) |
 
 <details>
 <summary><b>Sample morning report from the official run</b></summary>

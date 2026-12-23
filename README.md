@@ -455,7 +455,7 @@ flakeledger verify-run --run-dir runs/hunt
 flakeledger redteam --out runs/hunt/redteam.json
 ```
 
-To fix, sign in to Tirion, put `tirion` on `PATH` (or set `FLAKELEDGER_TIRION`), configure your Git identity and resolve any `doctor` failures:
+To fix, sign in to Tirion, put `tirion` on `PATH` (or set `FLAKELEDGER_TIRION`), configure your Git identity and resolve any `doctor` failures and its Tirion warning:
 
 ```sh
 flakeledger run --run-dir runs/repair --minutes 50 --max-seed 20 --no-publish

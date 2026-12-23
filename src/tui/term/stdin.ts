@@ -1,6 +1,6 @@
 import { InputDecoder, type InputEvent } from "./keys.ts";
 
-type Input = Pick<NodeJS.ReadableStream, "on" | "off" | "setEncoding"> & {
+type Input = Pick<NodeJS.ReadableStream, "on" | "off" | "setEncoding" | "resume"> & {
   isTTY?: boolean;
   isRaw?: boolean;
   setRawMode?(value: boolean): void;
@@ -28,6 +28,8 @@ export function attachInput(stdin: Input, onEvents: (events: InputEvent[]) => vo
   stdin.setEncoding("utf8");
   stdin.on("data", data);
   stdin.on("end", finish);
+  // The trust prompt's readline.close() pauses stdin, and a data listener does not undo that.
+  stdin.resume();
   return () => {
     clearTimeout(timer);
     stdin.off("data", data);

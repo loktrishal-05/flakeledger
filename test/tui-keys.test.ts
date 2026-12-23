@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createInterface } from "node:readline/promises";
 import { PassThrough } from "node:stream";
 import { InputDecoder, type InputEvent } from "../src/tui/term/keys.ts";
 import { attachInput } from "../src/tui/term/stdin.ts";
@@ -65,6 +66,19 @@ test("paste across three chunks preserves embedded controls and resumes keys", (
   assert.equal(decoder.pending(), false);
   assert.deepEqual(decoder.feed("1~\r"), [{ type: "paste", text: "long text\n\x1b[A" },
     cases.find(([s]) => s === "\r")![1]]);
+});
+
+test("input works after a closed readline prompt left stdin paused", async () => {
+  const stdin = new PassThrough();
+  const prompt = createInterface({ input: stdin, output: new PassThrough() });
+  prompt.close();
+  assert.equal(stdin.isPaused(), true);
+  const events: InputEvent[] = [];
+  const detach = attachInput(stdin, batch => events.push(...batch));
+  stdin.write("a");
+  for (let i = 0; i < 50 && !events.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  detach();
+  assert.equal(events.length, 1);
 });
 
 test("escape timeout, cancellation and raw mode", async () => {

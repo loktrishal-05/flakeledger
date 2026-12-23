@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { safePath } from './safe-path.ts';
@@ -42,15 +42,41 @@ function isDead(pid: number) {
   }
 }
 
+// A process killed inside refresh() or recover() leaves the guard behind.
+// ponytail: safe for two contenders; three racing within microseconds need an OS file lock.
+function clearOrphan(guard: string, deadToken?: unknown) {
+  let content: string;
+  try { content = readFileSync(guard, 'utf8'); } catch { return; }
+  let pid: unknown;
+  try { pid = JSON.parse(content)?.pid; } catch { /* refresh() stores a bare token */ }
+  if (content !== deadToken && !(Number.isSafeInteger(pid) && Number(pid) > 0 && isDead(Number(pid)))) return;
+  const claimed = `${guard}.${randomUUID()}`;
+  try {
+    renameSync(guard, claimed);
+    // Another contender may have replaced the orphan since we read it. Give its guard back.
+    if (readFileSync(claimed, 'utf8') !== content) linkSync(claimed, guard);
+    unlinkSync(claimed);
+  } catch (error) {
+    // EEXIST: a third contender took the vacant path, so our own create fails and reports busy.
+    if (!['ENOENT', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    rmSync(claimed, { force: true });
+  }
+}
+
 function recover(path: string, guard: string, original: string, owner: string, busy: RunLockedError) {
   // Two contenders may have observed the same stale owner.
-  if (!create(guard, owner)) throw busy;
+  if (!create(guard, owner)) {
+    clearOrphan(guard, JSON.parse(original).token);
+    if (!create(guard, owner)) throw busy;
+  }
   try {
     if (readOwner(path)?.original !== original) throw busy;
     unlinkSync(path);
     if (!create(path, owner)) throw busy;
   } finally {
-    unlinkSync(guard);
+    // Never remove a guard that another contender now holds.
+    try { if (readFileSync(guard, 'utf8') === owner) unlinkSync(guard); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
 }
 
@@ -99,16 +125,29 @@ export async function acquireLock(runDir: string, { resume = true, refreshMs = L
   const staleMs = 3 * refreshMs;
   const deadline = performance.now() + staleMs + 1000;
   const busy = new RunLockedError('Run directory is locked; another shift may be active');
+  let watched: { original: string; since: number } | undefined;
   while (true) {
     const startedAt = new Date().toISOString();
     const owner = JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt, token, refreshedAt: startedAt });
-    if (create(path, owner)) return { release: maintain(path, guard, token, refreshMs), recovered: false };
+    if (create(path, owner)) {
+      // A recovery killed between unlink and create leaves only its guard, which would mute our heartbeat.
+      clearOrphan(guard);
+      return { release: maintain(path, guard, token, refreshMs), recovered: false };
+    }
 
     const previous = readOwner(path);
     const current = previous?.owner;
     if (!previous || current?.hostname !== hostname() || !Number.isSafeInteger(current.pid) || current.pid <= 0) throw busy;
     const refreshed = Date.parse(current.refreshedAt);
-    if (isDead(current.pid) || (recoverExpired && Date.now() - refreshed > staleMs)) {
+    // After the laptop sleeps, a live owner looks expired until its next heartbeat.
+    // Only a heartbeat that stays silent while we watch proves the pid was reused.
+    if (watched?.original !== previous.original) watched = { original: previous.original, since: performance.now() };
+    const expired = recoverExpired && Date.now() - refreshed > staleMs;
+    if (expired && !isDead(current.pid) && performance.now() - watched.since < 2 * refreshMs) {
+      await sleep(Math.min(250, refreshMs));
+      continue;
+    }
+    if (isDead(current.pid) || expired) {
       recover(path, guard, previous.original, owner, busy);
       return { release: maintain(path, guard, token, refreshMs), recovered: true };
     }

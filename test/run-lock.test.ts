@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -48,6 +49,67 @@ test('resume times out without stealing a live refreshing lock', async t => {
   await assert.rejects(acquireLock(dir, { refreshMs: 200 }), RunLockedError);
   assert.equal(read().token, first.token);
   assert.notEqual(read().refreshedAt, first.refreshedAt);
+});
+
+test('a live owner that slept keeps its lock when its heartbeat returns', async t => {
+  const { dir, read, write, owner } = fixture(t);
+  const beat = (at: number) => write({ ...owner, refreshedAt: new Date(at).toISOString() });
+  beat(Date.now() - 60_000);
+  let timer: NodeJS.Timeout | undefined;
+  const wake = setTimeout(() => { beat(Date.now()); timer = setInterval(() => beat(Date.now()), 50); }, 100);
+  t.after(() => { clearTimeout(wake); clearInterval(timer); });
+  const attempt = acquireLock(dir, { refreshMs: 200 });
+  t.after(() => attempt.then(lock => lock.release(), () => {}));
+  await assert.rejects(attempt, RunLockedError);
+  assert.equal(read().token, owner.token);
+});
+
+test('a guard orphaned by a dead owner does not block resume, a live one does', async t => {
+  const { dir, write, owner } = fixture(t);
+  const guard = join(dir, '.lock.recover');
+  const { pid } = spawnSync(process.execPath, ['-e', '']);
+  for (const content of [owner.token, JSON.stringify({ ...owner, pid })]) {
+    write({ ...owner, pid });
+    writeFileSync(guard, content);
+    const lock = await acquireLock(dir);
+    assert.equal(lock.recovered, true);
+    lock.release();
+    assert.deepEqual(readdirSync(dir), []);
+  }
+  write({ ...owner, pid });
+  writeFileSync(guard, JSON.stringify({ ...owner, token: randomUUID() }));
+  await assert.rejects(acquireLock(dir), RunLockedError);
+});
+
+test('a recovery killed before it recreated the lock does not mute the next heartbeat', async t => {
+  const { dir, read, owner } = fixture(t);
+  const { pid } = spawnSync(process.execPath, ['-e', '']);
+  writeFileSync(join(dir, '.lock.recover'), JSON.stringify({ ...owner, pid }));
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+  const lock = await acquireLock(dir);
+  const first = read();
+  t.mock.timers.tick(5000);
+  assert.notEqual(read().refreshedAt, first.refreshedAt);
+  lock.release();
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('orphan cleanup gives back a guard that another contender just installed', async t => {
+  const { dir, write, owner } = fixture(t);
+  const { pid } = spawnSync(process.execPath, ['-e', '']);
+  const guard = join(dir, '.lock.recover');
+  write({ ...owner, pid });
+  writeFileSync(guard, owner.token);
+  const live = JSON.stringify({ ...owner, token: randomUUID() });
+  const { renameSync } = fs;
+  const rename = t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    writeFileSync(from, live); // The other contender wins between our read and our rename.
+    renameSync(from, to);
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(acquireLock(dir), RunLockedError); }
+  finally { rename.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(readFileSync(guard, 'utf8'), live);
 });
 
 test('the owner keeps refreshing until release', async t => {

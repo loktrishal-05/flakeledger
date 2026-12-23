@@ -110,6 +110,7 @@ test('three seeds in manifest order, then resume with no repeated work', async t
   await runShift({ runDir: partial, resume: true, maxSeed: 1 });
   const recovered = loadLines(ledger);
   assert.equal(recovered.droppedTail, false);
+  assert.equal(loadLines(join(partial, 'events.jsonl')).records.at(-1)!.capReached, true);
   assert.deepEqual(recovered.records.map(r => r.runKey), records.slice(0, 7).map(r => r.runKey));
 });
 
@@ -221,12 +222,14 @@ test('a dead local owner is recovered and manifest strings use ledger redaction'
 test('runner timeouts track the remaining monotonic budget with a three-second floor', async t => {
   let time = 0;
   const timeouts: number[] = [];
-  await runShift({ runDir: temp(t), minutes: 1, now: () => time, maxSeed: 1, runner: async args => {
+  const runDir = temp(t);
+  await runShift({ runDir, minutes: 1, now: () => time, maxSeed: 1, runner: async args => {
     timeouts.push(args.timeoutMs);
     time = timeouts.length === 1 ? 55_000 : time + 3_000;
     return [];
   } });
   assert.deepEqual(timeouts, [10_000, 5_000, 3_000]);
+  assert.equal(loadLines(join(runDir, 'events.jsonl')).records.at(-1)!.capReached, false);
 });
 
 test('Reporter failures and unsafe prose never reach checkpoints or block finalization', async t => {

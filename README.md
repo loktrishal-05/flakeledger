@@ -28,7 +28,7 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 
 </div>
 
-**Demo video:** [watch on YouTube](https://youtu.be/SieFyyb8EQw) (under 3 minutes; shows Tirion, the Omega agents, and the real restart). [Recording script](docs/demo-script.md)
+**Demo video:** [watch on YouTube](https://youtu.be/pXPmHAgjHtg) (under 3 minutes; shows Tirion, the Omega agents, and the real restart). [Recording script](docs/demo-script.md)
 
 <div align="center">
 

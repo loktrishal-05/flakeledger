@@ -540,7 +540,7 @@ The script force-kills a shift, checks that exit handlers did not run, then resu
 | Coverage | 96.4% overall, 98.3% of lines |
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 |
 | Duplication | 0.0% of 16,119 lines |
-| Tests | 925 `node:test` tests in 84 files; CI on Ubuntu and Windows, CodeQL, pinned actions |
+| Tests | 940 `node:test` tests in 85 files; CI on Ubuntu and Windows, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
 - **Draft PRs start `UNVERIFIED`.** Only a passing gate for the candidate SHA makes one `READY_FOR_REVIEW`. **No auto-merge: a human reviews and merges.**

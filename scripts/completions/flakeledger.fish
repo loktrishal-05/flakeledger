@@ -16,7 +16,6 @@ set -l on_exec '__fish_seen_subcommand_from exec'
 complete -c flakeledger -n "$on_exec" -l json
 complete -c flakeledger -n "$on_exec" -l continue
 complete -c flakeledger -n "$on_exec" -l session -x
-complete -c flakeledger -n "$on_exec" -l approve -x -a 'never edits all'
 complete -c flakeledger -n "$on_exec" -l file -r -F
 
 set -l on_run '__fish_seen_subcommand_from run resume'

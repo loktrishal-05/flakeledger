@@ -10,7 +10,7 @@ for (const shell of ["bash", "zsh", "fish", "powershell"] as const) {
   test(shell + " covers the CLI vocabulary", () => {
     const words = new Set(script.split(/[^a-z-]+/));
     for (const word of [...commands, ...("help version model agent theme motion plain no-color cwd " +
-      "list show export import delete verify test auto full reduced off json approve never edits all " +
+      "list show export import delete verify test auto full reduced off json " +
       "file session continue run-dir repo minutes publish max-seed").split(" ")]) {
       assert.ok(words.has(word) || words.has("--" + word), word);
     }

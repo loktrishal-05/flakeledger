@@ -55,13 +55,13 @@ Check the target and proposed operation in the approval panel. Press **y** to al
 | `/theme night-shift` | Switch themes by ID. |
 | `/sessions` | List session IDs and titles for this project. |
 | `/new` | Start a fresh session. |
-| `/compact` | Request a summary of older context. The standard launcher currently reports “Compaction unavailable”. |
+| `/undo` | Restore the files changed by the last turn. Needs a trusted workspace. |
+| `/redo` | Reapply the last undone change. |
+| `/compact` | Summarize older context. Available after the first turn. |
 | `/verify` | Check the current session's event chain and display its event count. |
 | `/review-turn` | Toggle [end-of-turn review](review.md) for this chat. |
 | `/mcp` | Show MCP server status. |
 | `/exit` | Leave the app. |
-
-`/undo` and `/redo` are reserved names. The current session view has no handler for either. Review changes with Git before deciding what to keep.
 
 ## Check a flaky test fix
 

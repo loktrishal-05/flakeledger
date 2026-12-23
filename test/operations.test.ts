@@ -45,7 +45,9 @@ test('doctor continues through failures without disclosing diagnostics', async (
   const result = await doctor({ ...healthy, node: '22.17.9', probe: fail, fixture: fail, writable: fail,
     scrub: text => text, omega: fail, sonar: fail });
   assert.equal(result.ok, false);
-  assert.equal(result.lines.filter(line => line.startsWith('FAIL')).length, 7);
+  assert.equal(result.lines.filter(line => line.startsWith('FAIL')).length, 6);
+  // Hunting, reports and audits work without Tirion.
+  assert.match(result.lines.join('\n'), /^WARN Tirion/m);
   assert.doesNotMatch(result.lines.join('\n'), /private/);
 });
 

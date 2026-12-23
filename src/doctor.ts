@@ -79,7 +79,7 @@ export async function doctor(overrides: Partial<typeof defaults> = {}) {
     const script = nodeScript(cmd);
     await deps.probe(script ? process.execPath : cmd, script ? [resolve(cwd, script), '--version'] : ['--version'], environment(env));
     return true;
-  });
+  }, true); // Only fixing needs Tirion.
   await check('Optional publishing: gh auth status', async () => {
     await deps.probe('gh', ['auth', 'status'], nonInteractive);
     return true;

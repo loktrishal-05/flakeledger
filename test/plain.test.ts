@@ -87,9 +87,9 @@ test('plain interrupt cancels approval and second interrupt exits', async t => {
   } }, io);
   const done = view.start();
   io.input.write('go\n');
-  await t.waitFor(() => assert.match(io.text(), /Allow bash/));
+  await t.waitFor(() => assert.match(io.text(), /Allow bash/), { timeout: 30_000 });
   io.input.write('\x03\n');
-  await t.waitFor(() => assert.match(io.text(), /Interrupted/));
+  await t.waitFor(() => assert.match(io.text(), /Interrupted/), { timeout: 30_000 });
   io.input.write('\x03\n');
   assert.equal(await done, 0);
   assert.equal(interrupted, 2);

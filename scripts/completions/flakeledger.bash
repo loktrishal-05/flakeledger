@@ -5,7 +5,7 @@ _flakeledger() {
         word=${COMP_WORDS[i]}
         if ((skip)); then skip=0; continue; fi
         case $word in
-            --model|--agent|--theme|--motion|--cwd|--approve|--file|--session|--run-dir|--repo|--minutes|--max-seed) skip=1 ;;
+            --model|--agent|--theme|--motion|--cwd|--file|--session|--run-dir|--repo|--minutes|--max-seed) skip=1 ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word
                elif [[ $cmd == sessions || $cmd == mcp || $cmd == completion ]]; then cmd=done
@@ -17,12 +17,11 @@ _flakeledger() {
         sessions) choices+=' list show export import delete verify' ;;
         mcp) choices+=' list test' ;;
         completion) choices+=' bash zsh fish powershell' ;;
-        exec) choices+=' --json --approve --file --session --continue' ;;
+        exec) choices+=' --json --file --session --continue' ;;
         run|resume) choices+=' --run-dir --repo --minutes --publish --max-seed' ;;
     esac
     case $prev in
         --motion) choices='auto full reduced off' ;;
-        --approve) choices='never edits all' ;;
         --file|--run-dir|--repo|--cwd)
             compopt -o filenames
             mapfile -t COMPREPLY < <(compgen -f -- "$cur")

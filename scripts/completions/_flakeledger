@@ -21,7 +21,7 @@ case $command_name in
   sessions) actions=(list show export import delete verify) ;;
   mcp) actions=(list test) ;;
   completion) actions=(bash zsh fish powershell) ;;
-  exec) options+=('--json' '--approve:policy:(never edits all)' '--file:path:_files' '--session:id:' '--continue') ;;
+  exec) options+=('--json' '--file:path:_files' '--session:id:' '--continue') ;;
   run|resume) options+=('--run-dir:path:_files' '--repo:path:_files -/' '--minutes:minutes:' '--publish' '--max-seed:seed:') ;;
 esac
 _arguments -s "${options[@]}" "1:command:(${commands[*]})" "2:action:(${actions[*]})"

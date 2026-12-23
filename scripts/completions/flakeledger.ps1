@@ -9,7 +9,7 @@ Register-ArgumentCompleter -Native -CommandName flakeledger -ScriptBlock {
         $word = $element.Extent.Text
         if ($pending) {
             $pending = ''
-        } elseif ($word -in ('--model --agent --theme --motion --cwd --approve --file --session --run-dir --repo --minutes --max-seed' -split ' ')) {
+        } elseif ($word -in ('--model --agent --theme --motion --cwd --file --session --run-dir --repo --minutes --max-seed' -split ' ')) {
             $pending = $word
         } elseif (!$word.StartsWith('-')) {
             if (!$commandName) { $commandName = $word }
@@ -21,7 +21,7 @@ Register-ArgumentCompleter -Native -CommandName flakeledger -ScriptBlock {
         sessions { $choices += ' list show export import delete verify' }
         mcp { $choices += ' list test' }
         completion { $choices += ' bash zsh fish powershell' }
-        exec { $choices += ' --json --approve --file --session --continue' }
+        exec { $choices += ' --json --file --session --continue' }
         { $_ -in 'run','resume' } { $choices += ' --run-dir --repo --minutes --publish --max-seed' }
     }
     if ($pending -in '--file','--run-dir','--cwd','--repo') {
@@ -30,7 +30,6 @@ Register-ArgumentCompleter -Native -CommandName flakeledger -ScriptBlock {
     if ($pending) {
         switch ($pending) {
             '--motion' { $choices = 'auto full reduced off' }
-            '--approve' { $choices = 'never edits all' }
             default { return }
         }
     }

@@ -27,6 +27,8 @@ try {
         node bin/flakeledger.ts $command --run-dir $dir --minutes $left.ToString([cultureinfo]::InvariantCulture) @options @extra
         $status = $LASTEXITCODE
         if (Test-Stopped) { break }
+        # Every capped seed is done, so resuming would only add empty shifts.
+        if ($status -eq 0 -and (Get-Content -LiteralPath "$dir/events.jsonl" -Tail 1) -match '"capReached":true') { break }
         if ($status -eq 0) {
             $extra = @('--no-fix')
         } else {

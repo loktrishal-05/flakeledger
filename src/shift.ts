@@ -245,7 +245,10 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
     }
     recordRecovery(false); // Omega may have skipped the completed attempts node.
     const endedAtUtc = new Date().toISOString();
-    event(stopRequested() ? 'shift_stopped' : 'shift_finished', fileStop ? { reason: 'stop_file' } : {}, endedAtUtc);
+    // Supervisors stop on capReached; a shift that ended early for a pending fix must be resumed.
+    event(stopRequested() ? 'shift_stopped' : 'shift_finished', {
+      ...(fileStop ? { reason: 'stop_file' } : {}), ...(maxSeed === undefined ? {} : { capReached: nextSeed > maxSeed }),
+    }, endedAtUtc);
     writeManifest(runDir, { ...manifest, endedAtUtc, endedAtIst: ist(endedAtUtc) });
   } finally {
     clearInterval(timer);

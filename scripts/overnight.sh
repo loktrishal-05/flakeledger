@@ -48,6 +48,8 @@ while ! stopped; do
     status=0
     node bin/flakeledger.ts "$command" --run-dir "$dir" --minutes "$duration" "$@" ${hunter_only:-} || status=$?
     stopped && break
+    # Every capped seed is done, so resuming would only add empty shifts.
+    if [ "$status" -eq 0 ] && tail -n 1 "$dir/events.jsonl" | grep -q '"capReached":true'; then break; fi
     if [ "$status" -eq 0 ]; then
         hunter_only=--no-fix
     else

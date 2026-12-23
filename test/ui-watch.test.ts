@@ -58,6 +58,13 @@ test('watch follows verified evidence, ignores torn tail and detaches without wr
   app.resize(40, 10);
   app.advance();
   assert.match(screen(), /Watch desk/);
+  assert.doesNotMatch(screen(), /Receipt receipt/);
+  app.input('\x1b[6~\x1b[6~');
+  app.advance();
+  assert.match(screen(), /Receipt receipt/);
+  app.input('\x1b[5~\x1b[5~');
+  app.advance();
+  assert.match(screen(), /Watch desk/);
   app.input('q');
   assert.equal(await done, 0);
   assert.deepEqual(readFileSync(file('events')), before);

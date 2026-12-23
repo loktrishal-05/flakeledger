@@ -79,6 +79,7 @@ export class WatchDesk implements View {
   private error = '';
   private selected = 0;
   private inspect = false;
+  private scroll = 0;
   private readonly source: () => Input;
 
   constructor(source: () => Input) { this.source = source; }
@@ -122,9 +123,11 @@ export class WatchDesk implements View {
       const marks = row.recent.map(a => ({ pass: symbols.pass, fail: symbols.fail, error: symbols.error })[a.outcome]).join('');
       return (start + i === this.selected ? '> ' : '  ') + marks.slice(-Math.max(4, Math.trunc(width / 4))) + ' ' + row.testId + ' ' + (row.last?.state ?? row.verdict);
     });
-    const lines = [...header, ...rows, ...details].slice(0, height - 1);
+    const content = [...header, ...rows, ...details];
+    this.scroll = this.inspect ? Math.max(0, Math.min(this.scroll, content.length - height + 1)) : 0;
+    const lines = content.slice(this.scroll, this.scroll + Math.max(0, height - 1));
     for (const [i, line] of lines.entries()) buf.write(x, y + i, line, palette.style(i === 0 ? 'accent' : 'textPrimary'), width);
-    if (height) buf.write(x, y + height - 1, 'Up/Down select | Enter evidence | q detach', palette.style('textMuted'), width);
+    if (height) buf.write(x, y + height - 1, this.inspect ? 'PgUp/PgDn scroll | Enter tests | q detach' : 'Up/Down select | Enter evidence | q detach', palette.style('textMuted'), width);
   };
 
   handle: View['handle'] = (event, ctx) => {
@@ -133,6 +136,8 @@ export class WatchDesk implements View {
     else if (event.name === 'enter') this.inspect = !this.inspect;
     else if (event.name === 'up') this.selected = Math.max(0, this.selected - 1);
     else if (event.name === 'down') this.selected = Math.min(Math.max(0, (this.data?.tests.length ?? 0) - 1), this.selected + 1);
+    else if (this.inspect && event.name === 'pageup') this.scroll -= 5;
+    else if (this.inspect && event.name === 'pagedown') this.scroll += 5;
     else return false;
     return true;
   };

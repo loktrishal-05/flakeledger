@@ -69,15 +69,20 @@ function recover(path: string, guard: string, original: string, owner: string, b
     clearOrphan(guard, JSON.parse(original).token);
     if (!create(guard, owner)) throw busy;
   }
+  // Never remove a guard that another contender now holds.
+  const dropGuard = () => {
+    try { if (readFileSync(guard, 'utf8') === owner) unlinkSync(guard); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  };
   try {
     if (readOwner(path)?.original !== original) throw busy;
     unlinkSync(path);
     if (!create(path, owner)) throw busy;
-  } finally {
-    // Never remove a guard that another contender now holds.
-    try { if (readFileSync(guard, 'utf8') === owner) unlinkSync(guard); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  } catch (error) {
+    try { dropGuard(); } catch { /* The first error says more than a failed cleanup. */ }
+    throw error;
   }
+  dropGuard();
 }
 
 function refresh(path: string, guard: string, token: string) {

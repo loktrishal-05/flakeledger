@@ -52,6 +52,15 @@ function call(name: string, args: Record<string, string>, id = 'first') {
 const edit = call('edit', { path, oldString: 'before', newString: 'after' });
 const read = call('read', { path });
 
+test('grep skips files that a read rule denies inside an allowed folder', async t => {
+  const { session, file, feedback } = setup(t, [call('grep', { pattern: 'before' }), 'done'],
+    { configRules: [{ tool: 'kind:read', pattern: 'private.txt', action: 'deny' }] });
+  writeFileSync(join(dirname(file), 'private.txt'), 'before hidden-value');
+  await session.turn('search');
+  assert.match(feedback(), /note\.txt:1: before/);
+  assert.doesNotMatch(feedback(), /hidden-value|private/);
+});
+
 const checkFile = 'candidate.test.cjs';
 const checkCommand = `node --test ${checkFile}`;
 const check = call('bash', { command: checkCommand }, 'check');

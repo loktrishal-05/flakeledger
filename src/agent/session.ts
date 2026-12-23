@@ -423,7 +423,11 @@ export class AgentSession {
     };
     const scope = this.#subagent ? this.#scope : new ScopeGuard();
     const ctx: ToolContext & Pick<SessionOptions, 'inspectionOnly'> = {
-      sessionId, cwd, signal, inspectionOnly: options.inspectionOnly, readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
+      sessionId, cwd, signal, inspectionOnly: options.inspectionOnly,
+      // A search is approved for its folder, so check each file it opens against the read rules.
+      readDenied: path => ['read', 'grep'].some(tool => evaluate({ root: cwd, tool, kind: 'read', target: path,
+        mode: options.mode, configRules: options.configRules }).action === 'deny'),
+      readFiles: this.#readFiles, sensitiveValues: this.#sensitiveValues, ledger, emitVerify: emit, env: options.env,
       recordEdit: scope && ((path, before, after) => scope.record(path, before, after)),
       ask: options.ask, webfetch: options.webfetch,
       allowRedirect: target => evaluate({ tool: 'webfetch', kind: 'fetch', target,

@@ -213,6 +213,15 @@ test('two processes can append to the same session without chain or counter corr
   assert.equal(new Set(events.map(event => event.turn)).size, 25);
 });
 
+test('a second console cannot record a turn that another console already started', async t => {
+  const { store, root } = data(t);
+  const { id, append } = await store.create(start(root));
+  await append(makeEvent('turn.start', base(id, 1), { prompt: 'first console' }));
+  await assert.rejects(append(makeEvent('turn.start', base(id, 1), { prompt: 'second console' })), /Another console/);
+  await append(makeEvent('turn.start', base(id, 2), { prompt: 'next' }));
+  assert.ok((await store.verify(id)).ok);
+});
+
 test('overlapping writes in the same process serialize across store instances', async t => {
   const { store, root } = data(t);
   const { id, append } = await store.create(start(root));

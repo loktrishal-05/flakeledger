@@ -253,6 +253,11 @@ export async function startTui(options: Options) {
     if (!definition) throw new RangeError('Unknown primary agent');
     const ref = turn?.model ?? view.modelFor(name);
     if (!ref) throw new Error(DEFAULT_MODEL_GUIDANCE);
+    // Find out before calling a model. The store still rejects a turn started in the same instant.
+    const { events } = await store.load(id!);
+    if (events.some(event => event.type === 'turn.start' && !event.subagent && event.turn > turnNumber)) {
+      throw new Error('Another console continued this session. Reopen it to load the new turns.');
+    }
     agent ??= makeAgent(ref);
     const override = ref === baseModel?.modelRef ? baseModel : modelOptions(ref);
     controller = new AbortController();

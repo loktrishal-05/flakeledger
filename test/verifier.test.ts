@@ -392,6 +392,10 @@ for (const scenario of repairScenarios) test(`Sonar repair fast-forwards one dra
   assert.equal(calls.filter(args => args[1] === 'create').length, 1);
   const sonar = ledger(runDir, 'receipts').at(-1)?.sonar as { issues: unknown[]; repairRounds: number };
   assert.equal(sonar.repairRounds, 1);
+  // The rollback of a stacked repair must undo both commits, not only the follow-up.
+  const [, , range] = String(ledger(runDir, 'receipts').at(-1)?.revert).split(' ');
+  assert.equal(git('diff', `${pushes[1]}`, `${range!.split('..')[0]}`), git('diff', `${pushes[1]}`, task.baseCommit));
+  assert.equal(git('rev-list', '--count', range!), '2');
   assert.equal(sonar.issues.length, 1);
   assert.match(report, /SonarQube issues sent back to Tirion: 1; round result: READY_FOR_REVIEW/);
   const audit = verifyRun(runDir);

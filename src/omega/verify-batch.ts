@@ -56,7 +56,7 @@ function finish(batch: Batch, history: LedgerRecord[], fix: LedgerRecord, result
   const replayTail = verdict === 'REPLAY_FAILED' ? `Seed ${failed?.seed}: ${failed?.outputTail}` : undefined;
   const retryable = verdict === 'REJECTED_BY_GUARD' || verdict === 'REPLAY_FAILED';
   const repeated = history.some(e => e.action === 'verification_finished' && e.testId === testId &&
-    (guardRule ? e.guardRule === guardRule : e.replayTail === replayTail || e.diffHash === diffHash));
+    (e.verdict === 'REPLAY_FAILED' || e.verdict === 'REJECTED_BY_GUARD') && (guardRule ? e.guardRule === guardRule : e.replayTail === replayTail || e.diffHash === diffHash));
   const retry = retryable && !repeated && verifierTarget(true, attempt) === 'fixer';
   const state = retryable && !retry ? 'NEEDS_REVIEW' : verdict;
   batch.event('verification_finished', { role: 'verifier', testId, diffHash, attempt, result, verdict, state, guardRule, replayTail });
@@ -194,7 +194,7 @@ function publicationDone(history: LedgerRecord[], testId: string, candidateSha: 
     e.candidateSha === candidateSha && (!publisher.publish || (e.state !== 'SONAR_PENDING' && e.state !== 'SONAR_REPAIR' && (e.url || e.reason))));
 }
 
-export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationOptions & { publisher?: Publisher }) {
+export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationOptions & { publisher?: Publisher }, savedOnly = false) {
   const { runDir, event, fixer, publish, gitRemote, sonarFetch } = input;
   const batch = { ...input, publisher: input.publisher ?? { publish, gitRemote, sonarFetch, suspended: false } };
   const rows = [...new Map(readAttempts(runDir).map(row => [row.runKey, row])).values()];
@@ -207,7 +207,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
       if (fixer.stopRequested?.()) break;
       const history = readLedger(runDir, 'events');
       const last = latest(history).get(id);
-      if (!last) break;
+      if (!last || (savedOnly && last.state !== 'PATCHED' && last.state !== 'VERIFY_INTERRUPTED')) break;
       if (['PATCHED', 'VERIFY_INTERRUPTED', 'REPLAY_OK'].includes(String(last.state))) {
         const fix = latest(history, false).get(id)!;
         const saved = last.state === 'REPLAY_OK' ? last.result as Verified : undefined;
@@ -222,6 +222,7 @@ export async function verifyBatch(input: Omit<Batch, 'publisher'> & PublicationO
         }
         if (verified && !await deliver(batch, fix, verified)) break;
       } else if (!['REPLAY_FAILED', 'REJECTED_BY_GUARD', 'INTERRUPTED', 'RETRY', 'SONAR_REPAIR'].includes(String(last.state))) break;
+      if (savedOnly) break;
       const next = await fixBatch(runDir, event, fixer, id);
       if (!next.candidates.length) break;
       event('handoff', { role: 'fixer', from: 'fixer', to: 'verifier', testId: id });

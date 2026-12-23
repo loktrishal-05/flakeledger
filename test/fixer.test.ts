@@ -341,5 +341,5 @@ test('shift budget and Hunter-only mode do not reserve attempts; resume caps the
   await runShift({ ...config, resume: true, minutes: 0.9 });
   assert.equal(events().length, 0);
   assert.match(await runShift({ ...config, resume: true }), /final: ERROR/);
-  assert.ok(Number(events()[0]?.timeoutSec) <= 120);
+  assert.equal(events()[0]?.timeoutSec, 60); // The rest is kept to replay this patch.
 });

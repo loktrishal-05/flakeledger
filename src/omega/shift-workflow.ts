@@ -124,7 +124,10 @@ export async function runWorkflowSlice(slice: Slice) {
     toolStep('fixer', tool({ name: 'fixer', description: 'Propose bounded fixes for intermittent tests.', inputSchema: {},
       async execute() {
         if (slice.fixer.noFix || slice.fixer.stopRequested?.()) return { candidates: [] };
-        const batch = await fixBatch(runDir, (action, fields) => event(action, { slice: input, ...fields }), slice.fixer);
+        const logged = (action: string, fields: object) => event(action, { slice: input, ...fields });
+        // Patches saved by an earlier shift get their replay before new Tirion calls can spend the budget.
+        await verifyBatch({ ...slice, event: logged }, true);
+        const batch = await fixBatch(runDir, logged, slice.fixer);
         handoff('fixer', 'verifier');
         return batch;
       } })),

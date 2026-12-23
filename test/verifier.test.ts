@@ -152,6 +152,61 @@ test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repea
   assert.equal(mismatch?.url, undefined);
 });
 
+function interruptedShift(t: TestContext, mode?: string, otherId = 'fixture/flaky/order.test.ts#checkout includes the product price') {
+  const { repoDir, task } = setup(t);
+  const runDir = join(repoDir, 'run');
+  process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
+  if (mode) process.env.TIRION_FAKE_EXIT = mode;
+  t.after(() => {
+    delete process.env.FLAKELEDGER_TIRION;
+    delete process.env.TIRION_FAKE_EXIT;
+  });
+  const other = { file: otherId.split('#')[0]!, testId: otherId };
+  const options = { repoDir, runDir, minutes: 3, maxSeed: 4,
+    runner: async ({ file, seed }: { file: string; seed: number }) => [task, other].filter(row => row.file === file).map(row => ({
+      testId: row.testId, seed, order: 0, outcome: seed === (row === other ? 5 : 4) ? 'fail' as const : 'pass' as const,
+      startedAt: new Date(0).toISOString(), endedAt: new Date(1).toISOString(), durationMs: 1, outputTail: 'fixture' })) };
+  // The first shift runs out of time as soon as the patch is saved.
+  const first = () => runShift({ ...options, now: () => existsSync(join(runDir, 'events.jsonl')) &&
+    ledger(runDir, 'events').some(e => e.action === 'fix_finished') ? 180_000 : 0 });
+  return { options, runDir, task, other, first };
+}
+
+test('resume replays a saved patch before a new Tirion call can spend the budget', async t => {
+  const { options, runDir, task, other, first } = interruptedShift(t, 'repair-random');
+  await first();
+  await runShift({ ...options, resume: true, maxSeed: 6 });
+  const events = ledger(runDir, 'events');
+  const states = events.filter(e => e.action === 'verification_finished' && e.testId === task.testId).map(e => e.state);
+  assert.deepEqual(states, ['VERIFY_INTERRUPTED', 'REPLAY_OK']);
+  const verified = events.findIndex(e => e.action === 'verification_finished' && e.state === 'REPLAY_OK');
+  const next = events.findIndex(e => e.action === 'fix_started' && e.testId === other.testId);
+  assert.ok(verified > 0 && next > verified, `verified at ${verified}, next fix at ${next}`);
+});
+
+test('an interrupted replay does not use up the retry after the first real failure', async t => {
+  const { options, runDir, task, first } = interruptedShift(t);
+  await first();
+  await runShift({ ...options, resume: true });
+  const events = ledger(runDir, 'events').filter(e => e.testId === task.testId);
+  assert.deepEqual(events.filter(e => e.action === 'verification_finished').map(e => e.state),
+    ['VERIFY_INTERRUPTED', 'REPLAY_FAILED', 'NEEDS_REVIEW']);
+  assert.deepEqual(events.filter(e => e.action === 'fix_started').map(e => e.attempt), [1, 2]);
+});
+
+test('a second repair leaves replay time for the patch already waiting', async t => {
+  const { options, runDir, task, other } = interruptedShift(t, 'repair-random',
+    'fixture/flaky/clock.test.ts#receipt uses the customer calendar day');
+  const start = () => existsSync(join(runDir, 'events.jsonl')) &&
+    ledger(runDir, 'events').some(e => e.action === 'fix_finished' && e.state === 'PATCHED') ? 20_000 : 0;
+  await runShift({ ...options, maxSeed: 6, now: start });
+  const events = ledger(runDir, 'events');
+  const replay = events.findIndex(e => e.action === 'verification_finished' && e.testId === task.testId);
+  const between = events.slice(events.findIndex(e => e.state === 'PATCHED'), replay);
+  assert.ok(replay > 0);
+  assert.equal(between.some(e => e.action === 'fix_started' && e.testId === other.testId), false);
+});
+
 async function prepare(t: TestContext) {
   const options = setup(t);
   const { repoDir: runDir, task, fixAttempt } = options;

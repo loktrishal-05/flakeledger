@@ -61,6 +61,8 @@ export function retryEvidence(previous: FixAttempt | LedgerRecord) {
 
 export const fixerBudgetSec = 600;
 export const minimumFixSec = 60;
+// Time left for the Verifier per patch that still waits for replay.
+export const replayReserveSec = 120;
 
 function eligible(last?: LedgerRecord) {
   return !last || (Number(last.attempt) < 3 && ['REJECTED_BY_GUARD', 'REPLAY_FAILED', 'INTERRUPTED', 'RETRY', 'SONAR_REPAIR'].includes(String(last.state)));
@@ -136,7 +138,10 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
   const events = readLedger(runDir, 'events');
   const history = latest(events);
   const candidates: string[] = [];
-  for (const { testId, verdict, passingSeeds } of classify(rows)) {
+  const results = classify(rows);
+  let waiting = results.filter(({ testId, verdict }) => verdict === 'intermittent' &&
+    ['PATCHED', 'VERIFY_INTERRUPTED'].includes(String(history.get(testId)?.state))).length;
+  for (const { testId, verdict, passingSeeds } of results) {
     if (verdict !== 'intermittent' || (only && only !== testId)) continue;
     const last = history.get(testId);
     if (last?.state === 'PATCHED') candidates.push(String(last.diffHash));
@@ -153,7 +158,8 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
     let failure = last?.state === 'SONAR_REPAIR' ? undefined : last?.state === 'RETRY' ? retryEvidence(last) : String(last?.replayTail ?? last?.state);
     for (let attempt = Number(last?.attempt ?? 0) + 1; attempt <= 3; attempt++) {
       if (controls.stopRequested?.() || controls.budget?.available() === false) break;
-      if (signal.aborted || remainingMs() < minimumFixSec * 1000) break;
+      const reserveSec = waiting * replayReserveSec;
+      if (signal.aborted || remainingMs() < (minimumFixSec + reserveSec) * 1000) break;
       if (attempt > 1 && !guardRule) {
         try {
           await delay(500 * (attempt - 1), undefined, { signal });
@@ -162,7 +168,10 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
           throw error;
         }
       }
-      const timeoutSec = Math.min(controls.fixTimeoutSec ?? fixerBudgetSec, Math.floor(remainingMs() / 1000));
+      const available = Math.floor(remainingMs() / 1000) - reserveSec;
+      // Also leave replay time for the patch this call may produce, but never less than a minimum fix.
+      const timeoutSec = Math.min(controls.fixTimeoutSec ?? fixerBudgetSec, available,
+        Math.max(minimumFixSec, available - replayReserveSec));
       if (controls.stopRequested?.() || signal.aborted || timeoutSec < minimumFixSec) break;
       const runId = resolve(runDir);
       const { branch } = scratch(repoDir, testId, attempt, runId);
@@ -215,6 +224,7 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         const dir = safePath(repoDir, '.flakeledger/candidates');
         saveCandidate(dir, diffHash, result.diff);
         candidates.push(diffHash);
+        waiting++;
         event('fix_finished', { ...details, state: 'PATCHED', parentSha: startCommit });
         break;
       }

@@ -32,9 +32,9 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 
 <div align="center">
 
-<a href="runs/official-6h-2026-12-17/morning-report.html"><img src="docs/img/morning-dashboard.png" alt="Morning dashboard from the official 6-hour run" width="88%"></a>
+<a href="docs/morning-report.md"><img src="docs/img/morning-dashboard.png" alt="Morning dashboard from the official 6-hour run" width="88%"></a>
 
-<sub>The morning dashboard from the official six-hour run: verdicts, timeline, per-test results and Tirion usage, all counted from the ledger.</sub>
+<sub>The morning dashboard from the official six-hour run: verdicts, timeline, per-test results and Tirion usage, all counted from the ledger. <a href="docs/morning-report.md">Read the morning report</a>.</sub>
 
 </div>
 
@@ -76,6 +76,20 @@ flakeledger doctor
 **See it work in about 25 seconds** (no model account needed): `bash scripts/demo.sh` or `.\scripts\demo.ps1` runs a short Hunter shift on the bundled fixture, prints the morning report and audits the run with `verify-run`.
 
 <sub>No global install? Run `node bin/flakeledger.ts <command>` from the checkout. Uninstall with `npm uninstall --global flakeledger`. On a permissions error, set a user-level npm prefix instead of using `sudo`. Windows tips: [docs/windows.md](docs/windows.md).</sub>
+
+### Pull the plug
+
+Try the crash test yourself, from the checkout (no model account needed):
+
+```powershell
+.\scripts\recovery-demo.ps1
+```
+
+```sh
+sh scripts/recovery-demo.sh
+```
+
+The script force-kills a shift after five attempts, checks that exit handlers did not run, then resumes on the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys` ([checker](scripts/check-recovery.ts)). In the official run a real crash hit: [30,352 finished attempts kept, 0 repeated](runs/official-6h-2026-12-17/README.md#what-happened-during-the-run-nothing-hidden).
 
 ### Plug it into your coding agent (MCP)
 
@@ -406,7 +420,7 @@ stateDiagram-v2
 
 <br>
 
-Open the [offline dashboard](runs/official-6h-2026-12-17/morning-report.html) to browse it. The first lines are the honest lead; everything after is counted from the ledger:
+Read the [short version with the dashboard](docs/morning-report.md), or download the [offline HTML](runs/official-6h-2026-12-17/morning-report.html). The first lines are the honest lead; everything after is counted from the ledger:
 
 ```text
 # Morning report
@@ -513,32 +527,14 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 </details>
 
-<details>
-<summary><b>Pull the plug (crash-recovery demo)</b></summary>
-
-<br>
-
-### Pull the plug
-
-```powershell
-.\scripts\recovery-demo.ps1
-```
-
-```sh
-sh scripts/recovery-demo.sh
-```
-
-The script force-kills a shift, checks that exit handlers did not run, then resumes on the same seeds. Look for `OK` on both hash chains and no duplicate `runKeys` ([checker](scripts/check-recovery.ts)).
-
-</details>
-
 ## Quality and security
 
 | Metric (SonarQube Cloud, `main`) | Value |
 | --- | --- |
 | Quality gate | **Passed** ([project](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)) |
 | Coverage | 96.4% overall, 98.3% of lines |
-| Bugs · vulnerabilities · code smells | 0 · 0 · 0 |
+| Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
+| Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
 | Duplication | 0.0% of 16,119 lines |
 | Tests | 940 `node:test` tests in 85 files; CI on Ubuntu and Windows, CodeQL, pinned actions |
 
@@ -548,7 +544,7 @@ The script force-kills a shift, checks that exit handlers did not run, then resu
 
 ## Tools used
 
-- **Tirion**: the primary build agent ([handoff prompt](TIRION_HANDOFF.md), [dev-log](dev-log/), [session IDs](dev-log/T08.json)) and the Fixer's headless worker at runtime ([candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches)).
+- **Tirion**: the primary build agent ([handoff prompt](TIRION_HANDOFF.md), 67 logged sessions in the [dev-log](dev-log/), [example record](dev-log/T08.json)) and the Fixer's headless worker at runtime ([candidate diffs](dev-log/e2e-fixer-2026-12-17.md#candidate-patches)).
 - **Future AGI Omega**: `@future-agi/omega-core` runs the Hunter, Fixer, Verifier and Reporter (roles, handoffs, checkpoints); `@future-agi/omega-memory` backs flake memory; the [Omega nightly scheduler](scripts/omega-nightly.ts) uses Omega's due-state API.
 - **SonarQube Cloud**: quality gate and coverage; a [SonarQube MCP guide](docs/sonarqube-mcp.md) for Tirion (documented, not configured by default).
 - **Other AI coding tools used alongside Tirion** (not part of the product): **Claude Code** for planning and build orchestration; **OpenAI Codex CLI** for code review, research and implementation of several modules and fixes, under orchestrator review; **OpenCode** for review and [design research](docs/research/); **Antigravity (`agy`)** for API research.

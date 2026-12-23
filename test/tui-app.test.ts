@@ -30,6 +30,26 @@ async function launch(options: Parameters<typeof startTui>[0]) {
   return { run, app, screen };
 }
 
+test('a second console on one session refuses a stale turn before calling the model', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'b08-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const store = new SessionStore(cwd);
+  const { id } = await store.create({ cwd, model: 'scripted/offline', mode: 'build', agent: 'build' });
+  const models = [0, 1].map(() => scriptedModel({ turns: ['answer'], stream: true }));
+  const consoles = [];
+  for (const model of models) consoles.push(await launch({ cwd, config: { model: 'scripted/offline' }, store,
+    flags: { session: id }, provider: () => model }));
+  const [first, second] = consoles as [typeof consoles[number], typeof consoles[number]];
+  first.app.input('hello\r');
+  await t.waitFor(() => assert.match(first.screen(), /chain verified/), { timeout: 10_000 });
+  await t.waitFor(async () => assert.ok((await store.load(id)).events.some(e => e.type === 'turn.end')), { timeout: 10_000 });
+  second.app.input('hello\r');
+  await t.waitFor(() => assert.match(second.screen(), /Another console continued/), { timeout: 10_000 });
+  assert.equal(models[1]!.requests.length, 0);
+  for (const { app, run } of consoles) { app.input('/exit\r'); assert.equal(await run, 0); }
+  assert.ok((await store.verify(id)).ok);
+});
+
 test('real scripted agent appends every turn, verifies, resumes and saves project-scoped decisions', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'b08-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));

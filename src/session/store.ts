@@ -174,6 +174,9 @@ export class SessionStore {
     await this.#locked(id, dir => {
       const { events, integrity } = this.#read(dir, id);
       requireIntact(integrity);
+      if (event.type === 'turn.start' && !event.subagent && events.some(old => old.type === 'turn.start' && !old.subagent && old.turn === event.turn)) {
+        throw new Error('Another console already continued this session. Reopen it to load the new turn.');
+      }
       events.push(this.#record(safePath(dir, 'events.jsonl'), event));
       writeMeta(dir, metadata(events[0] as SessionStart, events.slice(1)), this.#extraSecrets);
     });

@@ -1,4 +1,5 @@
 import { scrub } from '../ledger.ts';
+import { redact } from '../security/redact.ts';
 import { loadConfig, type ConfigFlags } from './load.ts';
 import { isRecord, validateConfig } from './schema.ts';
 
@@ -22,7 +23,9 @@ export function printConfig(cwd: string, json: boolean, flags: ConfigFlags = {})
     const [error] = validateConfig({ [key]: value }, `--${name}`).errors;
     if (error) throw new RangeError(error.message);
   }
-  const { config, sources, errors } = loadConfig({ cwd, flags });
+  const { config: resolved, sources, errors } = loadConfig({ cwd, flags });
+  // Header values such as Cookie match no secret pattern; only their names give them away.
+  const config = redact(resolved);
   if (json) {
     console.log(JSON.stringify({ config, sources: Object.fromEntries(sources), errors },
       (_, value) => typeof value === 'string' ? scrub(value) : value));

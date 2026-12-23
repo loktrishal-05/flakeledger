@@ -109,10 +109,15 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
   trusted ||= trustProject || env.FLAKELEDGER_TRUST_PROJECT === '1' || approvedDigest === identity.digest;
   const projects: { config: FlakeConfig; source: string }[] = [];
 
+  // An untrusted project layer is ignored, so its mistakes must not block inspection.
+  function fail(source: string, ...found: ConfigError[]) {
+    if (trusted || !source.startsWith('project:')) errors.push(...found);
+  }
+
   function apply(value: unknown, source: string) {
     const checked = validateConfig(value, source);
     if (source.startsWith('env:')) delete checked.config.learning;
-    if (checked.errors.length) errors.push(...checked.errors);
+    if (checked.errors.length) fail(source, ...checked.errors);
     else if (source.startsWith('project:')) projects.push({ config: checked.config, source });
     else config = merge(config, checked.config, source, sources);
   }
@@ -121,7 +126,7 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
     try {
       apply(parseJsonc(text, source), source);
     } catch (error) {
-      errors.push({ path: '$', message: error instanceof SyntaxError ? error.message : `${source}: invalid config` });
+      fail(source, { path: '$', message: error instanceof SyntaxError ? error.message : `${source}: invalid config` });
     }
   }
 
@@ -131,14 +136,14 @@ export function loadConfig({ cwd = process.cwd(), env = process.env, flags = {},
     try {
       const text = kind === 'project' ? identity.files.get(file) : readFileSync(file, 'utf8');
       if (text === undefined) {
-        if (existsSync(file)) errors.push({ path: '$', message: `${source}: cannot read config` });
+        if (existsSync(file)) fail(source, { path: '$', message: `${source}: cannot read config` });
         return;
       }
       files.push(name);
       parse(text, source);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        errors.push({ path: '$', message: `${source}: cannot read config` });
+        fail(source, { path: '$', message: `${source}: cannot read config` });
       }
     }
   }

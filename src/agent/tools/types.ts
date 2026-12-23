@@ -16,6 +16,7 @@ export type ToolContext = {
   inspectionOnly?: boolean;
   cwd: string; signal: AbortSignal; sessionId: string; progress?: (text: string, subagent?: SubagentTag) => void;
   sensitiveValues?: Set<string>;
+  readDenied?: (path: string) => boolean;
   readFiles: Map<string, string>; env?: NodeJS.ProcessEnv;
   ledger?: { verify(): Promise<{ ok: boolean; events: number }>; recent(n: number): Promise<string[]> };
   emitVerify?: VerifyEmit;

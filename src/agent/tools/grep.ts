@@ -25,6 +25,7 @@ async function search(regex: RegExp, { include, path, maxResults = 200 }: Input,
   scan: for (const { file, local } of await scopedFiles(ctx, path)) {
     ctx.signal.throwIfAborted();
     if (matcher && !matcher.test(local) && !matcher.test(basename(local))) continue;
+    if (ctx.readDenied?.(file)) continue;
     const lines = await fileLines(file, ctx);
     if (lines.at(-1) === '') lines.pop();
     for (const [index, line] of lines.entries()) {

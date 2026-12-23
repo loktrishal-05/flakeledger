@@ -89,6 +89,25 @@ for (const [flag, allowed] of [['mode', 'plan | build | auto'], ['motion', 'auto
   });
 }
 
+test('text and JSON output mask credential headers but keep ordinary ones', t => {
+  const { run, global, write } = project(t);
+  write(global, { mcp: { demo: { type: 'remote', url: 'https://example.com/mcp', headers: { Cookie: 'session=plain-value', Accept: 'text/plain' } } } });
+  for (const args of [[], ['--json']]) {
+    const { status, stdout } = run(...args);
+    assert.equal(status, 0, stdout);
+    assert.doesNotMatch(stdout, /plain-value/);
+    assert.match(stdout, /text\/plain/);
+  }
+});
+
+test('a malformed project file blocks a trusted workspace only', t => {
+  const { run, env, local, write } = project(t);
+  write(local, '{ broken');
+  assert.equal(run().status, 1);
+  delete env.FLAKELEDGER_TRUST_PROJECT;
+  assert.equal(run().status, 0);
+});
+
 test('malformed project file reports its relative name and line with exit 1', t => {
   const { run, write, local } = project(t);
   write(local, '{\n // comment\n "theme": ?\n}');

@@ -22,6 +22,7 @@ export interface FixControls {
   onReady(): void;
   noFix?: boolean;
   fixTimeoutSec?: number;
+  replay?: import('../evidence.ts').ReplayPolicy;
   stopRequested?: () => boolean;
   budget?: ReturnType<typeof import('../budget.ts').callBudget>;
 }

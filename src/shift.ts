@@ -9,6 +9,7 @@ import { basename, relative, resolve, sep } from 'node:path';
 import { safePath } from './safe-path.ts';
 import { chaosHook } from './chaos.ts';
 import { callBudget } from './budget.ts';
+import { checkPolicy, type ReplayPolicy } from './evidence.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
 import { awaitingFix, fixerBudgetSec, minimumFixSec } from './omega/fix-batch.ts';
@@ -21,7 +22,7 @@ import { runFile } from './runner.ts';
 
 export { readManifest };
 
-interface ShiftOptions extends PublicationOptions {
+interface ShiftOptions extends PublicationOptions, ReplayPolicy {
   memoryDir?: string;
   runDir: string;
   resume?: boolean;
@@ -108,6 +109,9 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
       (maxSeed !== undefined && (!Number.isSafeInteger(maxSeed) || maxSeed < 1))) {
     throw new RangeError('Invalid shift configuration');
   }
+  const replay = { confidence: options.confidence ?? defaults?.confidence, detectRate: options.detectRate ?? defaults?.detectRate,
+    maxFreshRuns: options.maxFreshRuns ?? defaults?.maxFreshRuns };
+  checkPolicy(replay);
   const runId = previous?.runId ?? basename(resolve(runDir));
   const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
   function checkTarget(state: { commit: string; dirty: boolean }) {
@@ -121,7 +125,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   if (previous?.target) checkTarget(previous);
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
-  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000 };
+  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000, ...replay };
   if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
       (previous.sonarProjectKey !== inventory.sonarProjectKey ||
        !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
@@ -230,7 +234,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, inventory, memoryDir: options.memoryDir, fixTimeoutSec, noFix: options.noFix,
+      fixer: { repoDir, inventory, replay, memoryDir: options.memoryDir, fixTimeoutSec, noFix: options.noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

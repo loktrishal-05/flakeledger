@@ -5,6 +5,7 @@ import { safePath } from './safe-path.ts';
 import { allowedEdits, git, gitWithDate, type FixTask } from './fixer.ts';
 import { checkPatch, testInventory } from './guards.ts';
 import { runFile, type AttemptResult } from './runner.ts';
+import { defaultFreshRuns, defaultMaxFreshRuns, maxRemainingRate, replayPlan, runsNeeded, type ReplayPolicy } from './evidence.ts';
 
 interface Verification {
   parentSha?: string;
@@ -12,6 +13,7 @@ interface Verification {
   repoDir: string;
   fixAttempt: { diff: string; diffHash: string; attempt: number };
   seeds: { failingSeeds: number[]; passingSeeds: number[]; freshCount?: number; maxSeed?: number };
+  policy?: ReplayPolicy;
   runner?: typeof runFile;
   remainingMs?: () => number;
   onGuardOk?: () => void;
@@ -21,7 +23,7 @@ interface Verification {
   onSample?: (stage: 'base' | 'replay', sample: Sample) => void;
 }
 
-type Sample = Pick<AttemptResult, 'seed' | 'order' | 'outcome' | 'outputTail'> & { candidateSha: string };
+type Sample = Pick<AttemptResult, 'seed' | 'order' | 'outcome' | 'outputTail'> & { candidateSha: string; /** Repeat of the same seed on the base commit. */ repeat?: number };
 
 class Interrupted extends Error {}
 
@@ -31,9 +33,10 @@ function budget(options: Verification) {
   return left;
 }
 
-async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number, candidateSha: string): Promise<Sample> {
+async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number, candidateSha: string, repeat?: number): Promise<Sample> {
   const timeoutMs = Math.min(10_000, budget(options));
-  const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha);
+  const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha &&
+    row.sample.repeat === repeat);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
   const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs });
@@ -44,7 +47,7 @@ async function sample(options: Verification, worktree: string, stage: 'base' | '
     throw new Interrupted();
   }
   const sibling = stage === 'replay' && row.outcome === 'pass' && rows.find(r => r.outcome !== 'pass');
-  const result = { candidateSha, seed, order: row.order, outcome: sibling ? sibling.outcome : row.outcome,
+  const result = { candidateSha, seed, ...(repeat !== undefined && { repeat }), order: row.order, outcome: sibling ? sibling.outcome : row.outcome,
     outputTail: sibling ? `sibling_regression: ${sibling.testId}: ${sibling.outputTail}` : row.outputTail };
   options.onSample?.(stage, result);
   return result;
@@ -83,17 +86,25 @@ async function inspect(tree: string, task: FixTask, diff: string, patch: string)
 
 export async function verify(options: Verification) {
   const { repoDir, task, fixAttempt, seeds } = options;
-  const { failingSeeds, passingSeeds, freshCount = 20 } = seeds;
+  const { failingSeeds, passingSeeds, freshCount = defaultFreshRuns } = seeds;
   const { diff, diffHash } = fixAttempt;
   if ((options.parentSha !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(options.parentSha)) ||
       !failingSeeds.length || !Number.isSafeInteger(freshCount) || freshCount < 1 ||
       createHash('sha256').update(diff).digest('hex') !== diffHash) throw new Error('Invalid verification evidence');
   const p = failingSeeds.length / (failingSeeds.length + passingSeeds.length);
   const max = [...failingSeeds, ...passingSeeds].reduce((n, seed) => Math.max(n, seed), seeds.maxSeed ?? 0);
-  const freshSeeds = Array.from({ length: freshCount }, (_, i) => max + i + 1);
   const base: Sample[] = [];
   const replay: Sample[] = [];
-  const evidence = { failingSeeds, passingSeeds, freshSeeds, base, replay, p, missProbability: (1 - p) ** freshCount };
+  const observed = failingSeeds.length + passingSeeds.length;
+  const policy = options.policy ?? {};
+  function gather(seeded: boolean) {
+    const { fresh, ...plan } = replayPlan(policy, seeded, failingSeeds.length, observed, freshCount);
+    return { failingSeeds, passingSeeds, freshSeeds: Array.from({ length: fresh }, (_, i) => max + i + 1), base, replay, p,
+      missProbability: (1 - p) ** fresh,
+      // Missing on evidence recorded before this field existed.
+      assurance: { ...plan, seeded, maxRemainingRate: maxRemainingRate(fresh, plan.confidence) } };
+  }
+  let evidence = gather(true);
   const current = async () => (await git(repoDir, 'rev-parse', 'HEAD')).trim() === task.baseCommit;
   if (!await current()) return { verdict: 'STALE', evidence } as const;
   const dir = safePath(repoDir, '.flakeledger/worktrees');
@@ -123,18 +134,31 @@ export async function verify(options: Verification) {
       const result = await sample(options, tree, 'base', seed, candidateSha);
       base.push(result);
       if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
-      if (result.outcome !== 'fail') return { verdict: 'STALE', evidence } as const;
+    }
+    if (base.some(row => row.outcome !== 'fail')) {
+      // The seed does not decide the outcome. Repeat until the base fails once, within the runs that
+      // should show a failure at the observed rate. A base that never fails is still stale.
+      const limit = Math.min(policy.maxFreshRuns ?? defaultMaxFreshRuns, runsNeeded(p, policy.confidence));
+      for (let repeat = 1; repeat <= limit && base.every(row => row.outcome !== 'fail'); repeat++) {
+        const result = await sample(options, tree, 'base', failingSeeds[repeat % failingSeeds.length]!, candidateSha, repeat);
+        base.push(result);
+        if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
+      }
+      if (base.every(row => row.outcome !== 'fail')) return { verdict: 'STALE', evidence } as const;
+      evidence = gather(false);
     }
     await clean();
     // Materialize exactly the guarded index, never files potentially mutated by a test.
     await git(repoDir, 'worktree', 'add', '--detach', tree, candidateSha);
-    for (const seed of [...failingSeeds, ...freshSeeds]) {
+    for (const seed of [...failingSeeds, ...evidence.freshSeeds]) {
       const result = await sample(options, tree, 'replay', seed, candidateSha);
       replay.push(result);
       if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
       if (result.outcome !== 'pass') return { verdict: 'REPLAY_FAILED', evidence, change } as const;
     }
     if (!await current()) return { verdict: 'STALE', evidence } as const;
+    // Every run passed, but too few were allowed to support the requested claim.
+    if (!evidence.assurance.sufficient) return { verdict: 'INSUFFICIENT_EVIDENCE', evidence, change } as const;
     await git(repoDir, 'update-ref', `refs/flakeledger/${candidateSha}`, candidateSha);
     budget(options);
     return { verdict: 'REPLAY_OK', evidence, change, candidateSha } as const;

@@ -25,6 +25,14 @@ function verificationSummary(records: LedgerRecord[], events: LedgerRecord[]) {
     summaries.push(`- ${testId}: replay seeds: ${samples.map(s => s.seed).join(', ') || 'none'}; ` +
       `passes: ${passed}/${samples.length}; missProbability: ${evidence?.missProbability ?? 'N/A'}; ` +
       `${check.verdict}; final: ${last.finalState ?? last.state}`);
+    // Older ledgers have no assurance, and their reports must still match byte for byte.
+    const assurance = evidence?.assurance;
+    if (assurance && check.verdict === 'REPLAY_OK') {
+      summaries.push(`  - Clean replay rules out remaining failure rates above ${(100 * assurance.maxRemainingRate).toFixed(1)}% ` +
+        `(${100 * assurance.confidence}% confidence, assuming independent runs); seed controls the failure: ${assurance.seeded ? 'yes' : 'no'}`);
+    } else if (assurance && check.verdict === 'INSUFFICIENT_EVIDENCE') {
+      summaries.push(`  - Needed ${assurance.needed} fresh runs, but the limit allowed ${evidence.freshSeeds!.length}`);
+    }
     const repair = events.find(e => e.testId === testId && e.action === 'sonar_repair_requested');
     if (Array.isArray(repair?.sonarIssues)) {
       summaries.push(`  - SonarQube issues sent back to Tirion: ${repair.sonarIssues.length}; round result: ${last.finalState ?? last.state}`);

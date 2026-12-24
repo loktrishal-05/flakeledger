@@ -23,7 +23,7 @@ function recordedTaskId(runDir: string, runId: string, testId: string) {
 
 export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, result: Verified, sonarProjectKey?: string, runDir?: string) {
   const { candidateSha, evidence, change } = result;
-  const { failingSeeds, passingSeeds, freshSeeds, p, missProbability } = evidence;
+  const { failingSeeds, passingSeeds, freshSeeds, p, missProbability, assurance } = evidence;
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
   const repairs = runDir ? readLedger(runDir, 'events').filter(e =>
     e.testId === task.testId && e.action === 'sonar_repair_requested') : [];
@@ -38,12 +38,14 @@ export function buildReceipt(runId: string, task: FixTask, fix: LedgerRecord, re
     change: { branch: `fix/${taskId}`, baseSha: task.baseCommit, candidateSha, files: change.files,
       additions: change.additions, deletions: change.deletions, diffHash: fix.diffHash },
     guards: { result: 'GUARD_OK', ...change.guards },
-    replay: { failingSeedsNowPass: failingSeeds.length, freshSeeds, freshPassed: freshSeeds.length, p, missProbability },
+    replay: { failingSeedsNowPass: failingSeeds.length, freshSeeds, freshPassed: freshSeeds.length, p, missProbability,
+      ...(assurance && { assurance }) },
     sonar: { analysisId: null, gate: task.module || sonarProjectKey ? null : 'unknown', newIssues: null, link: null,
       issues, repairRounds: repairs.length },
     tirion: { version: null, model: fix.effectiveModel ?? null, attempts: fix.attempt, durationMs: fix.durationMs ?? null,
       exit: fix.exitCode, usage: fix.usage ?? null },
-    notVerified: ['SonarQube Cloud gate', 'Tests outside the replay set'], status: 'NEEDS_REVIEW',
+    notVerified: ['SonarQube Cloud gate', 'Tests outside the replay set',
+      ...(assurance ? [`Remaining failure rates below ${(100 * assurance.maxRemainingRate).toFixed(1)}% (${100 * assurance.confidence}% confidence, assuming independent runs)`] : [])], status: 'NEEDS_REVIEW',
     // A Sonar repair is stacked on the original fix, so undo both commits.
     revert: `git revert ${repairs.length ? `${task.baseCommit}..` : ''}${candidateSha}`,
   };

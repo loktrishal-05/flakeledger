@@ -22,6 +22,8 @@ export interface FixTask {
   file: string;
   module?: string;
   hypothesis: string;
+  framework?: import('./frameworks.ts').Framework;
+  timeoutMs?: number;
 }
 
 export interface FixEvidence {

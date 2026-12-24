@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const allowed = new Set('PATH SYSTEMROOT COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LANG TERM NO_COLOR CI FLAKE_SEED'.split(' '));
+const allowed = new Set('PATH SYSTEMROOT COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LANG TERM NO_COLOR CI FLAKE_SEED PYTHONHASHSEED PYTHONDONTWRITEBYTECODE'.split(' '));
 const blocked = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PROXY|^AWS_|^GOOGLE_|^AZURE_|^SSH_|^GIT_|^DYLD_|^LD_|^BASH_ENV$|^ENV$|^PROMPT_COMMAND$|^NODE_OPTIONS$|^PYTHONSTARTUP$/i;
 let hooks: string | undefined;
 

@@ -18,6 +18,8 @@ interface RunManifest {
   origin?: string | null;
   originFingerprint?: string | null;
   sonarProjectKey?: string;
+  /** Set only when the target uses something other than node:test. */
+  framework?: import('./frameworks.ts').Framework;
   expectedVerdicts: { testId: string; expectedVerdict?: ManifestEntry['expectedVerdict'] }[];
   startUtc: string;
   startIst: string;

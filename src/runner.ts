@@ -7,6 +7,10 @@ import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
 import { testPath } from './target.ts';
 import { loadManifest } from './manifest.ts';
+import { frameworkCommand, frameworkReport, type Framework } from './frameworks.ts';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export interface AttemptResult {
   testId: string;
@@ -81,11 +85,11 @@ export function fileReport(stdout: string, code: number | null): Report {
 
 export async function runFile({
   file, seed, timeoutMs, target = false, worktree = root, execPath = process.execPath, maxOutputBytes = 1024 * 1024,
-  signal,
+  signal, framework = 'node',
 }: {
   file: string; seed: number; timeoutMs: number;
   target?: boolean; worktree?: string; execPath?: string; maxOutputBytes?: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal; framework?: Framework;
 }): Promise<AttemptResult[]> {
   signal?.throwIfAborted();
   const path = relative(root, resolve(root, file)).split(sep).join('/');
@@ -114,19 +118,30 @@ export async function runFile({
     });
   }
 
-  const launch = () => spawn(resolveExecutable(execPath), ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, target ? `./${file}` : path], {
-    cwd: canonicalDir(worktree),
-    detached: process.platform !== 'win32',
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
-    env: safeChildEnv({}, { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
-      FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot }),
-  });
+  if (framework !== 'node' && !target) throw new RangeError('Only target repositories can choose a test framework');
+  // The report travels through a private file, so test output cannot forge or corrupt it.
+  const scratch = framework === 'node' ? undefined : mkdtempSync(join(tmpdir(), 'flakeledger-run-'));
+  const reportPath = scratch && join(scratch, 'report');
+  const launch = () => {
+    const run = framework === 'node' ? { command: execPath, env: {},
+      args: ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, target ? `./${file}` : path] }
+      : frameworkCommand(framework, { cwd: worktree, file, seed, report: reportPath! });
+    return spawn(resolveExecutable(run.command), run.args, {
+      cwd: canonicalDir(worktree),
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
+      env: safeChildEnv({}, { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
+        FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot,
+        ...run.env, ...(scratch && { TEMP: scratch, TMP: scratch, TMPDIR: scratch, HOME: scratch }) }),
+    });
+  };
   let child;
   try {
     child = launch();
   } catch (error) {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
     return finish(ids.map(() => errorReport(`Spawn failed: ${String(error)}`)));
   }
 
@@ -158,8 +173,14 @@ export async function runFile({
   const code = await new Promise<number | null>(resolve => child.once('close', resolve));
   clearTimeout(timer);
   abort?.[Symbol.dispose]();
+  let text = '';
+  if (scratch) {
+    try { text = readFileSync(reportPath!, 'utf8'); } catch { problem ||= `${framework} wrote no report (exit ${code}): ${tail(stdout())}`; }
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
   if (problem) return finish(ids.map(() => errorReport(problem)), stderr());
-  const reports = target ? [fileReport(stdout(), code)] : parseReports(ids, stdout(), code);
+  const reports = framework !== 'node' ? [frameworkReport(framework, text, code)].map(row => ({ ...row, outputTail: tail(row.outputTail) }))
+    : target ? [fileReport(stdout(), code)] : parseReports(ids, stdout(), code);
   const results = finish(reports, stderr());
   if (target && code !== null && code !== 0) results[0]!.exitCode = code;
   return results;

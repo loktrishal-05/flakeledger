@@ -117,10 +117,15 @@ export function testInventory(source: string) {
   return counts;
 }
 
+const contextAssertion = /(?<![\w$.])(?:t|tap|ctx|p|plan)\s*\.\s*(?:ok|notOk|equal|notEqual|strictEqual|notStrictEqual|same|notSame|deepEqual|deepStrictEqual|match|doesNotMatch|throws|rejects|doesNotThrow|doesNotReject|ifError|fail)\s*\(/g;
+
 function inventory(text: string) {
   return {
     tests: text.match(/\b(?:test|it)\s*\(/g)?.length ?? 0,
-    assertions: text.match(/\bassert\s*\.\s*\w+\s*\(/g)?.length ?? 0,
+    assertions: (text.match(/\bassert\s*\.\s*\w+\s*\(/g)?.length ?? 0) +
+      // Jest and Vitest expect(...), then tap-style contexts such as t.equal(...).
+      (text.match(/(?<![\w$.])expect\s*(?:\.\s*soft\s*)?\(/g)?.length ?? 0) +
+      (text.match(contextAssertion)?.length ?? 0),
   };
 }
 
@@ -214,7 +219,7 @@ function retryWrappers(text: string) {
 }
 
 function assertionCount(body: string) {
-  return body.match(/\bassert\s*[.(]/g)?.length ?? 0;
+  return body.match(/\b(?:assert|expect)\s*[.(]/g)?.length ?? 0;
 }
 
 const forbidden: [string, RegExp, string][] = [

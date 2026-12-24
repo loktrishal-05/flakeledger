@@ -19,6 +19,7 @@ import { buildReport } from './report.ts';
 import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
+import { repairable } from './frameworks.ts';
 
 export { readManifest };
 
@@ -125,7 +126,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   if (previous?.target) checkTarget(previous);
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
-  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000, ...replay };
+  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: inventory?.timeoutMs ?? 10_000, ...replay };
   if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
       (previous.sonarProjectKey !== inventory.sonarProjectKey ||
        !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
@@ -151,7 +152,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const deadline = now() + minutes * 60_000;
   const startUtc = new Date().toISOString();
   const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, origin, originFingerprint, expectedVerdicts,
-    target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey,
+    target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey, framework: inventory && inventory.framework !== 'node' ? inventory.framework : undefined,
     node: process.version, platform: process.platform, config,
     configHash: createHash('sha256').update(JSON.stringify(config)).digest('hex') };
   writeManifest(runDir, { ...manifest, endedAtUtc: undefined, endedAtIst: undefined });
@@ -193,7 +194,9 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
   let nextSeed = 1;
   while (completed.has(nextSeed) && expectedVerdicts.every(entry => completed.get(nextSeed)!.has(entry.testId))) nextSeed++;
-  const pending = () => !options.noFix && budget.available() && awaitingFix(runDir);
+  const noFix = options.noFix || Boolean(inventory && !repairable(inventory.framework));
+  if (noFix && !options.noFix) event('repair_unsupported', { framework: inventory!.framework, reason: 'Guards cannot check patches in this language' });
+  const pending = () => !noFix && budget.available() && awaitingFix(runDir);
   const minimumFixMs = minimumFixSec * 1000;
   async function runAttempts(firstSeed: number, limit?: number) {
     // A resumed shift can already have work for the Fixer. Leave the cursor
@@ -211,7 +214,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
         if (entries.every(entry => done.has(entry.testId))) continue;
         const timeoutMs = Math.max(3_000, Math.min(config.timeoutMs, Math.floor(remaining)));
         recordRecovery(true);
-        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory) });
+        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory), framework: inventory?.framework });
         for (const result of results) {
           // A crash may have persisted only part of a multi-test file.
           if (done.has(result.testId)) continue;
@@ -234,7 +237,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, inventory, replay, memoryDir: options.memoryDir, fixTimeoutSec, noFix: options.noFix,
+      fixer: { repoDir, inventory, replay, memoryDir: options.memoryDir, fixTimeoutSec, noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

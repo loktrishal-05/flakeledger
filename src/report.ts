@@ -3,6 +3,7 @@ import { renderDashboard } from './dashboard.ts';
 import { safePath } from './safe-path.ts';
 import { budgetTotals } from './budget.ts';
 import { classify } from './classify.ts';
+import { seedReach } from './frameworks.ts';
 import { scrub, type LedgerRecord } from './ledger.ts';
 import type { Verified } from './verifier.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
@@ -188,7 +189,8 @@ export function reportData(runDir: string) {
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
-    ...(manifest.target ? ['FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
+    ...(manifest.target ? [manifest.framework ? `Test framework: ${manifest.framework}. Seed reaches ${seedReach[manifest.framework]}.`
+      : 'FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
       ...(manifest.dirty ? ['Target working tree was dirty (--allow-dirty).', ''] : []),
       ...(!manifest.sonarProjectKey ? ['Sonar gate: unknown (no sonarProjectKey configured).', ''] : [])] : []),
     `## Comparison with ${manifest.target ? 'flakeledger.json' : 'fixture/MANIFEST.json'}`, '',

@@ -124,7 +124,8 @@ export async function recoverFixes(runDir: string, repoDir: string, history: Led
 export function repairTask(testId: string, baseCommit: string, inventory?: FixControls['inventory']) {
   if (inventory) {
     if (!inventory.entries.some(entry => entry.testId === testId)) throw new Error('Unknown target test');
-    return { testId, file: testId, hypothesis: 'unknown', baseCommit };
+    const { framework, timeoutMs } = inventory;
+    return { testId, file: testId, hypothesis: 'unknown', baseCommit, framework, timeoutMs };
   }
   const entry = loadManifest().find(item => item.testId === testId);
   if (!entry) throw new Error('Unknown fixture for repair');

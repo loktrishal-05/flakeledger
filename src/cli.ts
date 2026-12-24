@@ -17,6 +17,7 @@ const help = `Usage: flakeledger [--help | --version]
   Use --plain for line-based chat or flakeledger exec for one prompt.
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
+  supervise --run-dir runs/<id> --minutes N [--detach] [--max-crashes N] [--min-free-mb N] [run options]
   doctor
   watch <run-dir>
   verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
@@ -48,6 +49,10 @@ Run/resume options: --max-tirion-calls N (default 12 per run; resume can only lo
 --fix-timeout-sec N (default 600, minimum 60 per attempt, capped by remaining shift time),
 --heartbeat-sec N (default 300). Create STOP in the run directory, current directory or repo .flakeledger/ to drain.
 --slice-seeds sets the maximum new seeds per Hunter batch (default 20).
+supervise restarts a crashed or hung shift with backoff, stops on a crash loop, waits for free memory and keeps its
+first deadline if you start it again. --detach keeps it running after this terminal closes.
+--detect-rate R sizes the replay to catch a remaining failure rate R (for example 0.05); --confidence C (default 0.95).
+--max-fresh-runs N caps fresh replay runs (default 300). A capped replay ends in NEEDS_REVIEW, never as fixed.
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
 --allow-dirty permits a dirty target checkout and records it in the report.
 --no-fix runs a Hunter-only shift without launching Tirion.
@@ -162,6 +167,10 @@ async function execute(command: string, args: string[]) {
       const { printConfig } = await import('./config/print.ts');
       return printConfig(cwd, json === true, flags);
     }
+    if (command === 'supervise') {
+      const { superviseCommand } = await import('./supervisor.ts');
+      return await superviseCommand(cwd, args);
+    }
     if (command === 'doctor') {
       if (args.length === 1 && args[0] === '--scan') {
         const { publicationIssues } = await import('./security/scan.ts');
@@ -193,6 +202,7 @@ async function execute(command: string, args: string[]) {
       'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' }, 'fix-timeout-sec': { type: 'string' },
       'memory-dir': { type: 'string' },
       'allow-dirty': { type: 'boolean' }, 'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
+      confidence: { type: 'string' }, 'detect-rate': { type: 'string' }, 'max-fresh-runs': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
     const input = values['run-dir'];
@@ -242,8 +252,10 @@ async function execute(command: string, args: string[]) {
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
       const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
+      const number = (value?: string) => value === undefined ? undefined : Number(value.trim() || NaN);
+      const replay = { confidence: number(values.confidence), detectRate: number(values['detect-rate']), maxFreshRuns: number(values['max-fresh-runs']) };
       const memoryDir = values['memory-dir'] === undefined ? undefined : safePath(cwd, values['memory-dir']);
-      await runShift({ runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      await runShift({ ...replay, runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;
@@ -321,6 +333,7 @@ export function main(argv: readonly string[], lineInput = false): number | Promi
     case 'trust':
     case 'run':
     case 'resume':
+    case 'supervise':
     case 'config':
     case 'commands':
     case 'agents':

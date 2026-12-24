@@ -98,7 +98,7 @@ function timeline(runDir: string) {
   const fixes = fixGroups.map(([id, records]) => {
     const last = records.at(-1)!;
     const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
-      `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
+      `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}${e.reason === 'sign_in_required' ? '; Tirion needs you to sign in again, then resume this run' : ''}`);
     return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
       ...attempts, ...records.filter(e => e.action === 'verification_finished').map(e =>
         `  - Verification ${e.attempt}: ${e.verdict}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}`),

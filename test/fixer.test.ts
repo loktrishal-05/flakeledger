@@ -277,6 +277,19 @@ test('an empty first attempt supplies scrubbed evidence and a fresh 600-second a
   assert.ok(prompt.includes(`the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`));
 });
 
+test('a revoked sign-in stops further calls, is reported, and leaves the test repairable on resume', async t => {
+  const config = shift(t, 'signed-out');
+  const report = await runShift({ ...config, sliceSeeds: 1, maxSeed: 4 });
+  assert.match(report, /needs you to sign in again, then resume this run/);
+  const events = () => loadLines(join(config.runDir, 'events.jsonl')).records;
+  const finished = () => events().filter(e => e.action === 'fix_finished').map(e => [e.attempt, e.state, e.reason]);
+  assert.deepEqual(finished(), [[1, 'INTERRUPTED', 'sign_in_required']]);
+  assert.equal(events().filter(e => e.action === 'budget_hold').length, 1);
+  process.env.TIRION_FAKE_EXIT = 'incomplete';
+  await runShift({ ...config, resume: true, maxSeed: 5 });
+  assert.deepEqual(finished().at(-1), [2, 'PATCHED', undefined]);
+});
+
 test('missing instructions flag a suspect delivery without changing retries', async t => {
   const config = shift(t, 'missing');
   await runShift(config);

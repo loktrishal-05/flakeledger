@@ -29,8 +29,11 @@ export function callBudget(history: LedgerRecord[], requested: number, event: (a
     }
   }
   checkLimit();
+  let suspended = false;
   return {
-    available: () => used < limit,
+    available: () => !suspended && used < limit,
+    /** Stop calls for this process only. A resumed shift tries again. */
+    suspend() { suspended = true; },
     hold(fields: object) {
       if (used >= limit) throw new RangeError('Tirion budget exhausted');
       const reservation = { ...fields, used: ++used, limit };

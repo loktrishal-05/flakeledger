@@ -83,6 +83,9 @@ if (mode === 'missing') {
   const attempt = Number(prompt.match(/attempt (\d)/)?.[1]);
   if (attempt > 1) assert.equal(data.previous.guardRule, attempt === 2 ? 'skip' : 'retry');
   appendFileSync(data.file, `\n${patches[attempt - 1]}\n`);
+} else if (mode === 'signed-out') {
+  console.error('error: Your sign-in was revoked · sign in again (refresh_token_invalidated)');
+  process.exitCode = 1;
 } else if (mode && mode !== 'retry' && mode !== 'empty' && mode !== 'incomplete') {
   process.exitCode = Number(mode);
 } else if (mode !== 'empty') {

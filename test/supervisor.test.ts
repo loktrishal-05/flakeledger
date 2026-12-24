@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { appendLine, loadLines, verifyChain } from '../src/ledger.ts';
-import { supervise, type SupervisorOptions } from '../src/supervisor.ts';
+import { main } from '../src/cli.ts';
+import { supervise, superviseCommand, type SupervisorOptions } from '../src/supervisor.ts';
 import { verifyRun } from '../src/verify-run.ts';
 
 function setup(t: TestContext) {
@@ -107,4 +108,44 @@ test('real shift: SIGKILL mid-hunt, supervisor resumes it, no attempt repeats an
   assert.ok(audit.ok, audit.summary);
   assert.match(readFileSync(join(runDir, 'supervisor/ledger.jsonl'), 'utf8'), /shift_crashed/);
   writeFileSync(join(runDir, 'STOP'), '');
+});
+
+test('supervise passes only shift flags on and maps the outcome to an exit code', async t => {
+  const { runDir: cwd } = setup(t);
+  t.mock.method(console, 'log', () => {});
+  let seen: SupervisorOptions | undefined;
+  const outcome = (reason: 'complete' | 'crash_loop') => async (options: SupervisorOptions) => { seen = options; return reason; };
+  const args = ['--run-dir', 'run', '--minutes', '5', '--max-crashes', '2', '--min-free-mb', '0', '--max-seed', '9', '--no-fix'];
+  assert.equal(await superviseCommand(cwd, args, outcome('complete')), 0);
+  assert.deepEqual([seen!.runDir, seen!.minutes, seen!.maxCrashes, seen!.minFreeMb, seen!.args], ['run', 5, 2, 0, ['--max-seed', '9', '--no-fix']]);
+  assert.equal(await superviseCommand(cwd, args, outcome('crash_loop')), 1);
+  for (const bad of [['--minutes', '5'], ['--run-dir', 'run'], ['--run-dir', 'run', '--minutes', '99999'], ['--run-dir', '../out', '--minutes', '5'],
+    ['--run-dir', 'run', '--minutes', '5', '--max-crashes', '0'], ['--run-dir', 'run', '--minutes', '5', '--chaos', 'x']]) {
+    await assert.rejects(superviseCommand(cwd, bad, async () => assert.fail('started')));
+  }
+});
+
+test('--detach returns at once and the detached supervisor honours a STOP file', async t => {
+  const { runDir: cwd } = setup(t);
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { lines.push(line); });
+  mkdirSync(join(cwd, 'run'));
+  writeFileSync(join(cwd, 'run/STOP'), '');
+  assert.equal(await superviseCommand(cwd, ['--run-dir', 'run', '--minutes', '1', '--detach']), 0);
+  assert.match(lines[0]!, /^Supervisor pid \d+/);
+  const pid = Number(lines[0]!.match(/pid (\d+)/)![1]);
+  const alive = () => { try { return process.kill(pid, 0); } catch { return false; } };
+  for (let i = 0; i < 200 && alive(); i++) await delay(50);
+  assert.equal(alive(), false);
+  const last = loadLines(join(cwd, 'run/supervisor/ledger.jsonl')).records.at(-1);
+  assert.deepEqual([last?.action, last?.reason], ['supervisor_finished', 'stopped']);
+});
+
+test('the new commands report bad arguments with exit code 2', async t => {
+  const errors = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  assert.equal(await main(['supervise', '--minutes', '1']), 2);
+  assert.equal(await main(['repro']), 2);
+  assert.equal(errors.mock.callCount(), 2);
+  assert.equal(await main(['radar', 'missing-runs']), 0);
 });

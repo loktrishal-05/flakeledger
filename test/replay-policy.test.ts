@@ -21,7 +21,8 @@ function setup(t: TestContext) {
   writeFileSync(path, source.replace('shuffled(titles.filter(title => title.includes(query)), random)', 'titles.filter(title => title.includes(query))'));
   const diff = `${git('diff')}\n`;
   writeFileSync(path, source);
-  const task = { file, module, testId: `${file}#search returns both matching titles`, hypothesis: 'random', baseCommit };
+  // No module: this is how a target repository's test reaches the verifier, with unknown seeding.
+  const task = { file, testId: file, hypothesis: 'unknown', baseCommit };
   return { repoDir, task, fixAttempt: { attempt: 1, diff, diffHash: createHash('sha256').update(diff).digest('hex') } };
 }
 
@@ -95,8 +96,19 @@ test('resume reuses base repeats instead of drawing a new sample', async t => {
   assert.equal(reruns + history.length, second.evidence.base.length + second.evidence.replay.length);
 });
 
+test('the seeded bundled fixture still treats a base mismatch as stale at once', async t => {
+  const args = setup(t);
+  const task = { ...args.task, module: 'fixture/flaky/random.ts' };
+  let calls = 0;
+  const pass = script(task.testId, () => 'pass');
+  const result = await verify({ ...args, task, seeds: { failingSeeds: [2, 5], passingSeeds: passing },
+    runner: options => { calls++; return pass(options); } });
+  assert.deepEqual([result.verdict, calls], ['STALE', 2]);
+});
+
 test('a capped shift reports NEEDS_REVIEW without a receipt, and its evidence still audits', async t => {
-  const { repoDir, task } = setup(t);
+  const { repoDir, task: { file } } = setup(t);
+  const task = { file, testId: `${file}#search returns both matching titles` };
   const runDir = join(repoDir, 'run');
   process.env.FLAKELEDGER_TIRION = 'node test/fakes/fake-tirion.ts';
   process.env.TIRION_FAKE_EXIT = 'repair-random';

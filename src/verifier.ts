@@ -34,16 +34,17 @@ function budget(options: Verification) {
 }
 
 async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number, candidateSha: string, repeat?: number): Promise<Sample> {
-  const timeoutMs = Math.min(10_000, budget(options));
+  const full = options.task.timeoutMs ?? 10_000;
+  const timeoutMs = Math.min(full, budget(options));
   const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha &&
     row.sample.repeat === repeat);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
-  const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs });
+  const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs, framework: task.framework });
   budget(options);
   const row = rows.find(r => r.testId === task.testId && r.seed === seed);
   if (!row) throw new Error('Missing replay result');
-  if (timeoutMs < 10_000 && rows.some(r => r.outcome === 'error' && r.outputTail.includes(`Timeout after ${timeoutMs} ms`))) {
+  if (timeoutMs < full && rows.some(r => r.outcome === 'error' && r.outputTail.includes(`Timeout after ${timeoutMs} ms`))) {
     throw new Interrupted();
   }
   const sibling = stage === 'replay' && row.outcome === 'pass' && rows.find(r => r.outcome !== 'pass');
@@ -136,7 +137,9 @@ export async function verify(options: Verification) {
       if (result.outcome === 'error') return { verdict: 'ERROR', evidence } as const;
     }
     if (base.some(row => row.outcome !== 'fail')) {
-      // The seed does not decide the outcome. Repeat until the base fails once, within the runs that
+      // The bundled fixture is seeded by design, so a mismatch there means stale evidence.
+      if (task.module) return { verdict: 'STALE', evidence } as const;
+      // A target's seed may not decide the outcome. Repeat until the base fails once, within the runs that
       // should show a failure at the observed rate. A base that never fails is still stale.
       const limit = Math.min(policy.maxFreshRuns ?? defaultMaxFreshRuns, runsNeeded(p, policy.confidence));
       for (let repeat = 1; repeat <= limit && base.every(row => row.outcome !== 'fail'); repeat++) {

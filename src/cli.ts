@@ -18,6 +18,8 @@ const help = `Usage: flakeledger [--help | --version]
   run --run-dir runs/<id> --minutes N [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   resume --run-dir runs/<id> [--minutes N] [--max-seed N] [--slice-seeds N] [--no-fix] [--publish | --no-publish] [--repo <dir>] [--chaos-kill-at <point>] [--chaos-kill-after N]
   supervise --run-dir runs/<id> --minutes N [--detach] [--max-crashes N] [--min-free-mb N] [run options]
+  repro --run-dir runs/<id> [--test <id>] [--seed N] [--runs N] [--repo <dir>] [--out bundle.json] [--bundle-only]
+  radar [runs-dir ...] [--json]
   doctor
   watch <run-dir>
   verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
@@ -170,6 +172,14 @@ async function execute(command: string, args: string[]) {
     if (command === 'supervise') {
       const { superviseCommand } = await import('./supervisor.ts');
       return await superviseCommand(cwd, args);
+    }
+    if (command === 'repro') {
+      const { reproCommand } = await import('./repro.ts');
+      return await reproCommand(cwd, args);
+    }
+    if (command === 'radar') {
+      const { radarCommand } = await import('./radar.ts');
+      return radarCommand(cwd, args);
     }
     if (command === 'doctor') {
       if (args.length === 1 && args[0] === '--scan') {
@@ -334,6 +344,8 @@ export function main(argv: readonly string[], lineInput = false): number | Promi
     case 'run':
     case 'resume':
     case 'supervise':
+    case 'repro':
+    case 'radar':
     case 'config':
     case 'commands':
     case 'agents':

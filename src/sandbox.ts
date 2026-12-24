@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { canonicalDir } from './cleanup.ts';
 import { resolveExecutable } from './exec-path.ts';
@@ -58,10 +58,14 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
     inner = ['node', `${modules?.to ?? '/repo/tree/node_modules'}${run.args[0]!.slice(join(root, 'node_modules').length).replaceAll('\\', '/')}`, ...run.args.slice(1)];
     Object.assign(env, run.env);
   }
+  // Vite writes its bundled config and cache under node_modules. Give it memory there; a mount point must exist first.
+  const caches = framework === 'vitest' && modules ? ['.vite-temp', '.vite'] : [];
+  for (const cache of caches) mkdirSync(join(modules!.from, cache), { recursive: true });
   const args = ['run', '--rm', '--init', '--name', name, '--pull', 'never', '--network', 'none', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,exec,size=256m', '--user', '1000:1000',
     '--memory', '1g', '--memory-swap', '1g', '--cpus', '2', '--pids-limit', '256',
     ...mount(tree, '/repo/tree'), ...(modules ? mount(modules.from, modules.to) : []),
+    ...caches.flatMap(cache => ['--tmpfs', `${modules!.to}/${cache}:rw,size=64m`]),
     ...mount(resolve(import.meta.dirname, 'reporter.ts'), '/flakeledger/reporter.ts'), ...(scratch ? mount(scratch, '/out', '') : []),
     '--workdir', '/repo/tree', ...Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]), image,
     // Bounds the container even if FlakeLedger itself is killed.

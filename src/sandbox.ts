@@ -30,11 +30,15 @@ export function requireSandbox(image: string) {
   if (!ready) throw new Error(`Sandbox unavailable: start Docker with Linux containers and run "docker pull ${image}"`);
 }
 
-/** Dependencies of a scratch worktree live in the repository above it. */
-function parentModules(tree: string) {
-  if (existsSync(join(tree, 'node_modules'))) return;
-  for (let dir = dirname(tree); dir !== dirname(dir); dir = dirname(dir)) {
-    if (existsSync(join(dir, 'node_modules'))) return join(dir, 'node_modules');
+/** Dependencies live in the worktree or in the repository above it. A Linux install in
+ *  .flakeledger/sandbox/node_modules wins: native packages installed on Windows or macOS cannot run in the container. */
+function dependencies(tree: string) {
+  const own = existsSync(join(tree, 'node_modules'));
+  for (let dir = tree; ; dir = dirname(dir)) {
+    const linux = join(dir, '.flakeledger/sandbox/node_modules');
+    const from = existsSync(linux) ? linux : join(dir, 'node_modules');
+    if (existsSync(from)) return { from, to: own ? '/repo/tree/node_modules' : '/repo/node_modules' };
+    if (dir === dirname(dir)) return;
   }
 }
 
@@ -43,7 +47,7 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
   const { image, file, seed, timeoutMs, framework, target, scratch } = options;
   if (framework === 'pytest') throw new RangeError('The Docker sandbox supports node, vitest and jest only');
   const tree = canonicalDir(options.worktree);
-  const modules = parentModules(tree);
+  const modules = dependencies(tree);
   const name = `flakeledger-${randomUUID()}`;
   const mount = (from: string, to: string, mode = ',readonly') => ['--mount', `type=bind,source=${from},target=${to}${mode}`];
   const env: Record<string, string> = { FLAKE_SEED: String(seed), HOME: '/tmp', NO_COLOR: '1', ...(target && { FLAKELEDGER_FILE_MODE: '1' }) };
@@ -51,13 +55,13 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
   if (framework !== 'node') {
     const run = frameworkCommand(framework, { cwd: tree, file, seed, report: '/out/report' });
     const root = resolve(run.args[0]!, framework === 'vitest' ? '../../..' : '../../../..');
-    inner = ['node', `${modules ? '/repo' : '/repo/tree'}/node_modules${run.args[0]!.slice(join(root, 'node_modules').length).replaceAll('\\', '/')}`, ...run.args.slice(1)];
+    inner = ['node', `${modules?.to ?? '/repo/tree/node_modules'}${run.args[0]!.slice(join(root, 'node_modules').length).replaceAll('\\', '/')}`, ...run.args.slice(1)];
     Object.assign(env, run.env);
   }
   const args = ['run', '--rm', '--init', '--name', name, '--pull', 'never', '--network', 'none', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,exec,size=256m', '--user', '1000:1000',
     '--memory', '1g', '--memory-swap', '1g', '--cpus', '2', '--pids-limit', '256',
-    ...mount(tree, '/repo/tree'), ...(modules ? mount(modules, '/repo/node_modules') : []),
+    ...mount(tree, '/repo/tree'), ...(modules ? mount(modules.from, modules.to) : []),
     ...mount(resolve(import.meta.dirname, 'reporter.ts'), '/flakeledger/reporter.ts'), ...(scratch ? mount(scratch, '/out', '') : []),
     '--workdir', '/repo/tree', ...Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]), image,
     // Bounds the container even if FlakeLedger itself is killed.

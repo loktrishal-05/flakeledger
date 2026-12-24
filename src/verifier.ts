@@ -14,6 +14,7 @@ interface Verification {
   fixAttempt: { diff: string; diffHash: string; attempt: number };
   seeds: { failingSeeds: number[]; passingSeeds: number[]; freshCount?: number; maxSeed?: number };
   policy?: ReplayPolicy;
+  sandbox?: string;
   runner?: typeof runFile;
   remainingMs?: () => number;
   onGuardOk?: () => void;
@@ -40,7 +41,8 @@ async function sample(options: Verification, worktree: string, stage: 'base' | '
     row.sample.repeat === repeat);
   if (saved) return saved.sample;
   const { task, runner = runFile } = options;
-  const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs, framework: task.framework });
+  const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs, framework: task.framework,
+    sandbox: options.sandbox });
   budget(options);
   const row = rows.find(r => r.testId === task.testId && r.seed === seed);
   if (!row) throw new Error('Missing replay result');

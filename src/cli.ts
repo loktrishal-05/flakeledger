@@ -55,6 +55,8 @@ supervise restarts a crashed or hung shift with backoff, stops on a crash loop, 
 first deadline if you start it again. --detach keeps it running after this terminal closes.
 --detect-rate R sizes the replay to catch a remaining failure rate R (for example 0.05); --confidence C (default 0.95).
 --max-fresh-runs N caps fresh replay runs (default 300). A capped replay ends in NEEDS_REVIEW, never as fixed.
+--sandbox docker runs every test in a container (node:24-slim, or pass an image): no network, read-only source,
+non-root, 1 GB, 2 CPUs. The shift refuses to start without it. Tirion still runs on the host.
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
 --allow-dirty permits a dirty target checkout and records it in the report.
 --no-fix runs a Hunter-only shift without launching Tirion.
@@ -212,7 +214,7 @@ async function execute(command: string, args: string[]) {
       'max-tirion-calls': { type: 'string' }, 'heartbeat-sec': { type: 'string' }, 'fix-timeout-sec': { type: 'string' },
       'memory-dir': { type: 'string' },
       'allow-dirty': { type: 'boolean' }, 'no-fix': { type: 'boolean' }, 'slice-seeds': { type: 'string' },
-      confidence: { type: 'string' }, 'detect-rate': { type: 'string' }, 'max-fresh-runs': { type: 'string' },
+      sandbox: { type: 'string' }, confidence: { type: 'string' }, 'detect-rate': { type: 'string' }, 'max-fresh-runs': { type: 'string' },
       'chaos-kill-at': { type: 'string' }, 'chaos-kill-after': { type: 'string' },
     } });
     const input = values['run-dir'];
@@ -253,6 +255,7 @@ async function execute(command: string, args: string[]) {
     } else {
       // Reporting must not require the current fixture inventory or runner.
       const { runShift } = await import('./shift.ts');
+      const { defaultImage } = await import('./sandbox.ts');
       const minutes = values.minutes === undefined ? undefined : Number(values.minutes);
       const maxSeed = values['max-seed'] === undefined ? undefined : Number(values['max-seed']);
       const sliceSeeds = values['slice-seeds'] === undefined ? undefined : Number(values['slice-seeds']);
@@ -265,7 +268,7 @@ async function execute(command: string, args: string[]) {
       const number = (value?: string) => value === undefined ? undefined : Number(value.trim() || NaN);
       const replay = { confidence: number(values.confidence), detectRate: number(values['detect-rate']), maxFreshRuns: number(values['max-fresh-runs']) };
       const memoryDir = values['memory-dir'] === undefined ? undefined : safePath(cwd, values['memory-dir']);
-      await runShift({ ...replay, runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
+      await runShift({ ...replay, sandbox: values.sandbox === 'docker' ? defaultImage : values.sandbox, runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',
         chaosKillAfter, chaosKillAt: values['chaos-kill-at'], resume: command === 'resume' });
     }
     return 0;

@@ -166,7 +166,7 @@ const text = { type: 'string' } as const;
 const flag = { type: 'boolean' } as const;
 // Chaos and per-command flags stay out: a supervised shift must not be told to kill itself on every restart.
 const passThrough = { 'max-seed': text, 'slice-seeds': text, 'max-tirion-calls': text, 'fix-timeout-sec': text, 'heartbeat-sec': text,
-  confidence: text, 'detect-rate': text, 'max-fresh-runs': text, 'memory-dir': text, repo: text,
+  sandbox: text, confidence: text, 'detect-rate': text, 'max-fresh-runs': text, 'memory-dir': text, repo: text,
   'no-fix': flag, publish: flag, 'no-publish': flag, 'allow-dirty': flag };
 
 export async function superviseCommand(cwd: string, argv: string[], run = supervise) {

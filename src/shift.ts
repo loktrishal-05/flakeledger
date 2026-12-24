@@ -20,6 +20,7 @@ import { ist, readManifest, validateAttempts, writeManifest } from './run-data.t
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
 import { repairable } from './frameworks.ts';
+import { requireSandbox } from './sandbox.ts';
 
 export { readManifest };
 
@@ -31,6 +32,8 @@ interface ShiftOptions extends PublicationOptions, ReplayPolicy {
   allowDirty?: boolean;
   repoDir?: string;
   target?: boolean;
+  /** Docker image for every test run. A resumed shift keeps the recorded one. */
+  sandbox?: string;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
   maxSeed?: number;
@@ -113,6 +116,9 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const replay = { confidence: options.confidence ?? defaults?.confidence, detectRate: options.detectRate ?? defaults?.detectRate,
     maxFreshRuns: options.maxFreshRuns ?? defaults?.maxFreshRuns };
   checkPolicy(replay);
+  const sandbox = options.sandbox ?? defaults?.sandbox;
+  if (previous && sandbox !== defaults?.sandbox) throw new RangeError('A resumed shift cannot change its sandbox');
+  if (sandbox) requireSandbox(sandbox);
   const runId = previous?.runId ?? basename(resolve(runDir));
   const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
   function checkTarget(state: { commit: string; dirty: boolean }) {
@@ -126,7 +132,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   if (previous?.target) checkTarget(previous);
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
-  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: inventory?.timeoutMs ?? 10_000, ...replay };
+  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: inventory?.timeoutMs ?? 10_000, ...replay, sandbox };
   if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
       (previous.sonarProjectKey !== inventory.sonarProjectKey ||
        !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
@@ -214,7 +220,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
         if (entries.every(entry => done.has(entry.testId))) continue;
         const timeoutMs = Math.max(3_000, Math.min(config.timeoutMs, Math.floor(remaining)));
         recordRecovery(true);
-        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory), framework: inventory?.framework });
+        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory), framework: inventory?.framework, sandbox });
         for (const result of results) {
           // A crash may have persisted only part of a multi-test file.
           if (done.has(result.testId)) continue;
@@ -237,7 +243,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, inventory, replay, memoryDir: options.memoryDir, fixTimeoutSec, noFix,
+      fixer: { repoDir, inventory, replay, sandbox, memoryDir: options.memoryDir, fixTimeoutSec, noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

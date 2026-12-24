@@ -10,7 +10,7 @@ interface RunManifest {
   commit: string;
   dirty: boolean;
   config: { minutes: number; maxSeed?: number; sliceSeeds?: number; heartbeatSec: number; fixTimeoutSec?: number; maxTirionCalls?: number; timeoutMs: number;
-    confidence?: number; detectRate?: number; maxFreshRuns?: number };
+    confidence?: number; detectRate?: number; maxFreshRuns?: number; sandbox?: string };
   configHash: string;
   node: string;
   platform: string;

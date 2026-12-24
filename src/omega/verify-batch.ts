@@ -37,7 +37,7 @@ async function check(batch: Batch, fix: LedgerRecord, seeds: ReturnType<typeof c
   try {
     if (!/^[a-f0-9]{64}$/.test(diffHash)) throw new Error('Invalid candidate hash');
     const diff = readFileSync(safePath(repoDir, `.flakeledger/candidates/${diffHash}.patch`), 'utf8');
-    return await verify({ repoDir, runId, policy: fixer.replay, history, task, parentSha: fix.parentSha as string | undefined, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
+    return await verify({ repoDir, runId, policy: fixer.replay, sandbox: fixer.sandbox, history, task, parentSha: fix.parentSha as string | undefined, fixAttempt: { attempt, diff, diffHash }, seeds: { ...seeds, maxSeed },
       remainingMs: () => fixer.signal.aborted ? 0 : fixer.remainingMs(),
       onCandidate: candidateSha => event('verification_candidate', { ...fields, commit, candidateSha }),
       onSample: (stage, sample) => event('verification_sample', { ...fields, commit, candidateSha: sample.candidateSha, stage, sample }),

@@ -1,0 +1,74 @@
+[
+  {
+    "schema": "flakeledger-passport/1",
+    "runId": "blind-repair-node-cron-isbusy-2026-12-25",
+    "receiptId": "f8bde44a2ba8c40a5bde623b8268491c2ba957b2369eb41e5f6ac4d46c4c98a3",
+    "status": "NEEDS_REVIEW",
+    "test": {
+      "id": "src/tasks/introspection.test.ts",
+      "framework": "vitest",
+      "baseSha": "d97ce21037b4b8c97b1743896e8e3640fa2e4f03"
+    },
+    "observed": {
+      "failures": 11,
+      "runs": 40,
+      "rate": 0.275,
+      "interval95": {
+        "low": 0.16108016247667337,
+        "high": 0.42834955806210573
+      }
+    },
+    "patch": {
+      "diffHash": "95cface41fd953559492a5af436f2b8a835d8662667560fd2692b10eb84e344b",
+      "files": [
+        "src/tasks/introspection.test.ts"
+      ],
+      "additions": 15,
+      "deletions": 6,
+      "text": "diff --git a/src/tasks/introspection.test.ts b/src/tasks/introspection.test.ts\nindex 9772061..8ad5877 100644\n--- a/src/tasks/introspection.test.ts\n+++ b/src/tasks/introspection.test.ts\n@@ -1,8 +1,6 @@\n import { assert } from 'chai';\r\n import { InlineScheduledTask } from './inline-scheduled-task';\r\n \r\n-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));\r\n-\r\n describe('task introspection', function () {\r\n   describe('getPattern', function () {\r\n     it('returns the original cron expression', function () {\r\n@@ -60,11 +58,22 @@ describe('task introspection', function () {\n     });\r\n \r\n     it('is true while an execution is in progress', async function () {\r\n-      const task = new InlineScheduledTask('* * * * * *', async () => { await wait(700); });\r\n+      let started!: () => void;\r\n+      let finish!: () => void;\r\n+      const running = new Promise<void>(resolve => { started = resolve; });\r\n+      const release = new Promise<void>(resolve => { finish = resolve; });\r\n+      const task = new InlineScheduledTask('* * * * * *', () => {\r\n+        started();\r\n+        return release;\r\n+      });\r\n       task.start();\r\n-      await wait(1100); // let one run start\r\n-      assert.isTrue(task.isBusy());\r\n-      task.stop();\r\n+      try {\r\n+        await running;\r\n+        assert.isTrue(task.isBusy());\r\n+      } finally {\r\n+        finish();\r\n+        task.stop();\r\n+      }\r\n     });\r\n   });\r\n \r\n"
+    },
+    "guards": {
+      "assertionsAfter": 15,
+      "assertionsBefore": 15,
+      "result": "GUARD_OK",
+      "rulesHit": [],
+      "testsAfter": 10,
+      "testsBefore": 10
+    },
+    "proof": {
+      "baseFailedAgain": 1,
+      "baseRuns": 4,
+      "patchedPassed": 40,
+      "patchedFailed": 0,
+      "freshRuns": 36,
+      "assurance": {
+        "confidence": 0.95,
+        "maxRemainingRate": 0.07984650951989439,
+        "needed": 36,
+        "seeded": false,
+        "sufficient": true,
+        "target": 0.08065766257979806
+      }
+    },
+    "agent": {
+      "name": "Tirion",
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "shellSandboxed": null,
+      "estimatedCostUsd": null
+    },
+    "testsRanIn": "host",
+    "notVerified": [
+      "SonarQube Cloud gate",
+      "Tests outside the replay set",
+      "Remaining failure rates below 8.0% (95% confidence, assuming independent runs)"
+    ],
+    "revert": "git revert cc0cf54f5539002bc7cc625d5950517f08251415",
+    "ledgers": {
+      "attempts": "6ef6e752d374b3339707ed371a055f3519308971c19480fae0aab0896b0d5867",
+      "events": "b84b98a5647ed71f0a3677983ac4cd9eefadc38d2144932651cceb432c1bbb96",
+      "receipts": "023b65bbbcefaa119e8c99772dc3c4f012af18d3749fe1ff1603a5e05f0d2b0e"
+    },
+    "passportHash": "58166e0a7d63623102afbc5fa353f4aea0f1b4c772ad9e5badb576c207b0c967"
+  }
+]

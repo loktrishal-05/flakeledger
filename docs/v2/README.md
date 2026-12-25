@@ -43,21 +43,31 @@ Each case is the version just before the maintainers' own flaky-test fix, in a l
 
 ### Live repairs by Tirion
 
-On 25 December 2026 the full loop repaired two real node-cron flakes: hunt, repair, verification. Both runs were supervised,
-nothing was published, and both pass `verify-run`. Tirion worked on copies that did not contain the maintainers' fix.
+On 25 December 2026 the full loop repaired four real flakes from three open-source projects: hunt, repair, verification. Every run
+was supervised, nothing was published, and all four pass `verify-run`. Tirion worked on copies that did not contain the
+maintainers' fix.
 
 | Flaky test | Failed in the first 20 runs | Tirion calls | Original code, checked again | Tirion's patch | Evidence |
 | --- | ---: | ---: | --- | --- | --- |
-| node-cron `isBusy` | 4 | 1 | failed 1 of 4 | 40/40 replays passed | [run](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/tirion.patch) |
-| node-cron daemon events | 7 | 1 | failed 6 of 7 | 27/27 replays passed | [run](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/tirion.patch) |
+| node-cron `isBusy` (Vitest) | 4 | 1 | failed 1 of 4 | 40/40 replays passed | [run](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/tirion.patch) |
+| node-cron daemon events (Vitest) | 7 | 1 | failed 6 of 7 | 27/27 replays passed | [run](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/tirion.patch) |
+| es-toolkit `debounce` (Vitest) | 2 | 1 | failed 1 of 6 | 108/108 replays passed | [run](../../runs-v2/blind-repair-es-toolkit-debounce-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-es-toolkit-debounce-2026-12-25/tirion.patch) |
+| faker `test_optional` (pytest, in Docker) | 2 | 1 | failed 1 of 12 | 108/108 replays passed | [run](../../runs-v2/blind-repair-faker-optional-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-faker-optional-2026-12-25/tirion.patch), [passport](../../runs-v2/passports/faker-optional.json) |
 
-- **The patches:** `isBusy` waits for the task to start instead of sleeping, the same idea as the maintainers' fix. The daemon
-  patch uses a fake clock, where the maintainers relaxed the order check. Neither removes a test or an assertion.
-- **How sure:** at 95% confidence, clean replay rules out remaining failure rates above 8.0% (`isBusy`) and 13.9% (daemon).
-  Both ended as `NEEDS_REVIEW`: a person decides.
-- **Caution:** two cases from one project is not a success rate. The maintainers' fixes are public, so the model may have seen
-  them in training.
-- **Not counted:** an earlier [`isBusy` run](../../runs-v2/live-repair-node-cron-isbusy-2026-12-25/morning-report.md) also passed,
+- **The patches:** `isBusy` waits for the task to start instead of sleeping, the same idea as the maintainers' fix. The daemon and
+  `debounce` patches use a fake clock, where the maintainers relaxed an order check and added 10 ms of margin. No patch
+  removes a test or an assertion.
+- **Why a person still decides:** the faker patch fixes the random seed. The maintainers tried a seed for this test too, then chose
+  100 draws instead of 10, because a fixed seed no longer checks the randomness. Replay proves that a test stopped failing, not that it is
+  the best fix. All four ended as `NEEDS_REVIEW`.
+- **How sure:** at 95% confidence, clean replay rules out remaining failure rates above 8.0% (`isBusy`), 13.9% (daemon) and
+  2.8% (`debounce` and faker).
+- **Isolation:** faker ran with every V2 protection on: tests in Docker, Tirion confined to its worktree. Tirion's cost estimate for it was
+  $0.12. The three earlier runs predate both the confinement and the cost record.
+- **Caution:** four chosen cases are not a success rate. All fixes are public, so the model may have seen them in training.
+- **Not counted:** an [interrupted faker run](../../runs-v2/interrupted-repair-faker-optional-2026-12-25/README.md) that exposed a recovery bug, now fixed,
+  and a [reasoning-gym hunt](../../runs-v2/hunt-reasoning-gym-2026-12-25/morning-report.md) in which the flake never appeared.
+- **Also not counted:** an earlier [`isBusy` run](../../runs-v2/live-repair-node-cron-isbusy-2026-12-25/morning-report.md) also passed,
   31 of 31. An earlier Verifier check had left the maintainers' fix in that copy's Git objects. Tirion's log shows no sign that
   it looked, but it could have, so the repair was repeated on a clean copy.
 
@@ -69,7 +79,7 @@ confidence needs at the lowest failure rate each hunt supports.
 
 ## Limits
 
-- **Only two live Tirion repairs of real flakes**, both in node-cron. The six patches in the first table were supplied by hand.
+- **Only four live Tirion repairs of real flakes**, in three projects. The six patches in the first table were supplied by hand.
 - Tirion runs on the host. In a check on this Windows machine it could not write outside its worktree, by file tool or by shell. It can
   still read other files your account can read, and nothing here was checked on macOS or Linux.
 - The Python guards compare structure, not meaning. They cannot tell whether a rewritten assertion checks the same thing;

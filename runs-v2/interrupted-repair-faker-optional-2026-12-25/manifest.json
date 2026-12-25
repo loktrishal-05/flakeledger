@@ -1,0 +1,29 @@
+{
+  "runId": "blind-repair-faker-optional-2026-12-25",
+  "startUtc": "2026-12-25T06:32:33.327Z",
+  "startIst": "2026-12-25T12:02:33.327+05:30",
+  "commit": "545517d1e4407b80ad4dcb41e6d8d6d2008aedc3",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "tests/test_optional.py"
+    }
+  ],
+  "target": true,
+  "framework": "pytest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 89.9997,
+    "maxSeed": 60,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 120000,
+    "sandbox": "flakeledger-pytest:local"
+  },
+  "configHash": "844352cdd0cf03b5a7cd6c44b4fbd9c2ab87a1bcdb6a7db31d197d481920ebf8"
+}

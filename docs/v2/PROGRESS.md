@@ -13,7 +13,7 @@ Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `
 | Tirion confined to its worktree | Done; checked on Windows only |
 | Repair Passport, cost estimate | Done |
 | Reproduction, radar | Done |
-| Live Tirion repair of a real flake | Done for two node-cron flakes: [results](README.md#live-repairs-by-tirion) |
+| Live Tirion repair of a real flake | Done for four flakes in node-cron, es-toolkit and faker: [results](README.md#live-repairs-by-tirion) |
 
 ## Tried, not reproduced
 

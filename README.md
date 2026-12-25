@@ -41,6 +41,26 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 > [!NOTE]
 > **V2, built after the hackathon.** This branch adds a supervisor, Vitest/Jest/pytest hunting, a Docker sandbox, confidence-sized replay and tests on real open-source flakes. None of it is part of the submitted entry. See the [V2 guide](docs/v2/README.md).
 
+## V1 and V2 compared
+
+V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after the deadline, mostly with Claude Code.
+
+| | V1 (submitted) | V2 (this branch) |
+| --- | --- | --- |
+| Test frameworks it can hunt | 1: `node:test` | 4: `node:test`, Vitest, Jest, pytest |
+| Test frameworks it can repair | 1 | 3 (not pytest) |
+| After a crash or hang | Someone runs `resume` | `supervise` restarts it |
+| Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
+| Chance that a patch which changes nothing passes the fresh replays, for a test failing 12% of the time (calculated) | 7.8% | 5% or less |
+| Tests isolated from the host | No | Optional Docker sandbox |
+| Replay a recorded failure with one command | No | `flakeledger repro` |
+| Real open-source flakes repaired by Tirion and verified | 0 | 2, both in node-cron: [results](docs/v2/README.md#live-repairs-by-tirion) |
+| Automated tests | 940 | 984 |
+| Line coverage of `src/` | 98.23% | 98.25% |
+| Lines in `src/` | 18,028 | 18,817 |
+
+There is no single "percent better" figure, because nothing here measures one. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
+
 ## Quick start
 
 > [!TIP]
@@ -571,7 +591,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 | Non-claim | Why |
 | --- | --- |
-| No real-world flake has been fixed yet | All fixes so far are on the bundled synthetic fixture; the pino run reproduced 0 flakes |
+| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [two in node-cron](docs/v2/README.md#live-repairs-by-tirion) |
 | Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each, on base `21270bb` |
 | Not a claim about model quality | Live runs used one small hosted model |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |

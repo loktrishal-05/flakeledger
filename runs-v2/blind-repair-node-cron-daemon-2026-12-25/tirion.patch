@@ -1,0 +1,156 @@
+diff --git a/src/tasks/background-scheduled-task/daemon.test.ts b/src/tasks/background-scheduled-task/daemon.test.ts
+index a6e6279..4fb7f70 100644
+--- a/src/tasks/background-scheduled-task/daemon.test.ts
++++ b/src/tasks/background-scheduled-task/daemon.test.ts
+@@ -1,11 +1,19 @@
+ import { assert } from 'chai';
++import { vi } from 'vitest';
+ import { bind } from './daemon';
+ 
+ describe('daemon - register', function () {
+   let messages: any[] = [];
+   const listeners: any[] = [];
+ 
++  const originalOn = process.on;
++  const originalSend = process.send;
++
+   beforeEach(() => {
++    // Start midway between ticks so each advance includes the task callback.
++    vi.useFakeTimers({ now: new Date('2025-01-01T12:00:00.500Z') });
++    messages = [];
++    listeners.length = 0;
+     process.send = (message: any) => {
+       messages.push(message);
+       return true;
+@@ -16,6 +24,14 @@ describe('daemon - register', function () {
+     };
+   });
+ 
++  afterEach(() => {
++    process.on = originalOn;
++    if (originalSend) process.send = originalSend;
++    else delete process.send;
++    // Destroy stops scheduling but does not cancel in-flight task timers.
++    vi.useRealTimers();
++  });
++
+   it('should register a task', async function () {
+     const message = {
+       command: 'task:start',
+@@ -34,7 +50,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should send all events', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/dummy-task.js',
+@@ -47,7 +62,7 @@ describe('daemon - register', function () {
+     const task = await onMessge.fn(message);
+     task.start();
+     
+-    await new Promise(r => setTimeout(() => {r(true)}, 1000));
++    await vi.advanceTimersByTimeAsync(1000);
+ 
+     task.destroy();
+ 
+@@ -70,7 +85,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should send error event', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/failing-task.js',
+@@ -83,7 +97,7 @@ describe('daemon - register', function () {
+     const task = await onMessge.fn(message);
+     task.start();
+     
+-    await new Promise(r => setTimeout(() => {r(true)}, 1000));
++    await vi.advanceTimersByTimeAsync(1000);
+ 
+     task.destroy();
+ 
+@@ -94,7 +108,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should send overlap event', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/two-seconds-task.js',
+@@ -107,7 +120,7 @@ describe('daemon - register', function () {
+     const task = await onMessge.fn(message);
+     task.start();
+     
+-    await new Promise(r => setTimeout(() => {r(true)}, 2000));
++    await vi.advanceTimersByTimeAsync(2000);
+ 
+     task.destroy();
+ 
+@@ -118,7 +131,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should send missed event', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/dummy-task.js',
+@@ -131,9 +143,10 @@ describe('daemon - register', function () {
+     const task = await onMessge.fn(message);
+     task.start();
+     
+-    await new Promise(resolve => { setTimeout(resolve, 1000)});
+-    blockIO(2000);
+-    await new Promise(resolve => { setTimeout(resolve, 1200)});
++    await vi.advanceTimersByTimeAsync(1000);
++    // Simulate blocked IO by moving the clock without running heartbeats.
++    vi.setSystemTime(Date.now() + 2000);
++    await vi.advanceTimersByTimeAsync(1200);
+ 
+ 
+     task.destroy();
+@@ -143,7 +156,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should handle task:stop command', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/two-seconds-task.js',
+@@ -168,7 +180,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should handle task:destroy command', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/two-seconds-task.js',
+@@ -193,7 +204,6 @@ describe('daemon - register', function () {
+   });
+ 
+   it('should handle task:execute command', async function () {
+-    messages = [];
+     const message = {
+       command: 'task:start',
+       path: '../../../test-assets/two-seconds-task.js',
+@@ -208,7 +218,9 @@ describe('daemon - register', function () {
+     
+     const onMessage = listeners.find(l => l.event === 'message');
+     const executeMessage = { command: 'task:execute' };
+-    await onMessage.fn(executeMessage);
++    const execution = onMessage.fn(executeMessage);
++    await vi.advanceTimersByTimeAsync(2000);
++    await execution;
+     
+     const startedEvent = messages.find(m => m.event === 'execution:started');
+     assert.isDefined(startedEvent, 'execution:started event should be sent');
+@@ -243,8 +255,3 @@ describe('daemon - register', function () {
+     task.destroy();
+   });
+ });
+-
+-function blockIO(ms: number) {
+-  const start = Date.now();
+-  while (Date.now() - start < ms);
+-}

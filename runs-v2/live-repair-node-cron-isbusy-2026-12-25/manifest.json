@@ -1,0 +1,30 @@
+{
+  "runId": "live-repair-node-cron-isbusy-2026-12-25",
+  "startUtc": "2026-12-25T04:15:52.495Z",
+  "startIst": "2026-12-25T09:45:52.495+05:30",
+  "commit": "9a1594b4bd8bb6170a84f21153354ab611e588fe",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/tasks/introspection.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 29.99955,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 60000
+  },
+  "configHash": "84162a96ef512b5e9dfa191eb2e280490a0881e7953d59eb1930a5afd42829a5",
+  "endedAtUtc": "2026-12-25T04:20:52.517Z",
+  "endedAtIst": "2026-12-25T09:50:52.517+05:30"
+}

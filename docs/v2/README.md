@@ -31,11 +31,31 @@ Each case is the version just before the maintainers' own flaky-test fix, in a l
 
 - **What this shows:** the Hunter finds real flakes, and the Verifier told all three good patches from all three bad ones.
   Six patches is a small sample, and the bad ones were written for this test, so this is not an accuracy rate.
-- **What it does not show:** a repair by an agent. See the limits below.
+- **What it does not show:** repairs by an agent. Those are in the next section.
 - The `isBusy` flake was also hunted inside the Docker sandbox and failed there 8 times in 20.
 - Two more es-toolkit cases (`ebb1265d`, `783d6f16`) passed all 60 runs. The other attempts are listed under
   "Tried, not reproduced" in [PROGRESS.md](PROGRESS.md).
 - Rebuild this table with `node benchmarks-v2/table.ts`. Audit a run with `flakeledger verify-run --run-dir <dir>`.
+
+### Live repairs by Tirion
+
+On 25 December 2026 the full loop repaired two real node-cron flakes: hunt, repair, verification. Both runs were supervised,
+nothing was published, and both pass `verify-run`. Tirion worked on copies that did not contain the maintainers' fix.
+
+| Flaky test | Failed in the first 20 runs | Tirion calls | Original code, checked again | Tirion's patch | Evidence |
+| --- | ---: | ---: | --- | --- | --- |
+| node-cron `isBusy` | 4 | 1 | failed 1 of 4 | 40/40 replays passed | [run](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-isbusy-2026-12-25/tirion.patch) |
+| node-cron daemon events | 7 | 1 | failed 6 of 7 | 27/27 replays passed | [run](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/tirion.patch) |
+
+- **The patches:** `isBusy` waits for the task to start instead of sleeping, the same idea as the maintainers' fix. The daemon
+  patch uses a fake clock, where the maintainers relaxed the order check. Neither removes a test or an assertion.
+- **How sure:** at 95% confidence, clean replay rules out remaining failure rates above 8.0% (`isBusy`) and 13.9% (daemon).
+  Both ended as `NEEDS_REVIEW`: a person decides.
+- **Caution:** two cases from one project is not a success rate. The maintainers' fixes are public, so the model may have seen
+  them in training.
+- **Not counted:** an earlier [`isBusy` run](../../runs-v2/live-repair-node-cron-isbusy-2026-12-25/morning-report.md) also passed,
+  31 of 31. An earlier Verifier check had left the maintainers' fix in that copy's Git objects. Tirion's log shows no sign that
+  it looked, but it could have, so the repair was repeated on a clean copy.
 
 ### Why 20 clean replays were not enough
 
@@ -45,8 +65,7 @@ confidence needs at the lowest failure rate each hunt supports.
 
 ## Limits
 
-- **No live Tirion repair of a real flake yet.** The first attempt stopped before any model call because the ChatGPT
-  sign-in had been revoked. The Verifier results above use patches supplied by hand, not by an agent.
+- **Only two live Tirion repairs of real flakes**, both in node-cron. The six patches in the first table were supplied by hand.
 - The sandbox covers the tests, not Tirion, which still runs on the host with your permissions.
 - On Windows and macOS the container needs its own Linux dependencies. Put `package.json` in
   `.flakeledger/sandbox/` in the target, install there in a Linux container, and FlakeLedger will use them.

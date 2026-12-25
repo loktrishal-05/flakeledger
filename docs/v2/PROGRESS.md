@@ -1,6 +1,6 @@
 # V2 progress
 
-Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `32243ca`. Local commits only; nothing pushed.
+Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `32243ca`. Kept on its own branch, not merged into `main`.
 
 | Step | State |
 | --- | --- |
@@ -11,14 +11,7 @@ Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `
 | Real open-source flakes | 3 reproduced and used to test the Verifier: [results](README.md#tested-on-real-open-source-flakes) |
 | Docker sandbox | Done for Node, Vitest and Jest |
 | Reproduction, radar | Done |
-| Live Tirion repair of a real flake | **Blocked**: Tirion's ChatGPT sign-in was revoked. Sign in, then run the command below |
-
-## Finish the live repair
-
-```sh
-tirion auth login openai_codex --no-browser
-flakeledger supervise --repo <node-cron copy> --run-dir runs-v2/<new name> --minutes 30 --max-seed 40 --max-tirion-calls 3 --no-publish
-```
+| Live Tirion repair of a real flake | Done for two node-cron flakes: [results](README.md#live-repairs-by-tirion) |
 
 ## Tried, not reproduced
 

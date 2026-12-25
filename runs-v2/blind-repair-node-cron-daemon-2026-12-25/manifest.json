@@ -1,0 +1,30 @@
+{
+  "runId": "blind-repair-node-cron-daemon-2026-12-25",
+  "startUtc": "2026-12-25T04:33:21.398Z",
+  "startIst": "2026-12-25T10:03:21.398+05:30",
+  "commit": "755d4fa34f681ccff0f4b785581518603b5c453d",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/tasks/background-scheduled-task/daemon.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 19.999766666666666,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 1,
+    "timeoutMs": 60000
+  },
+  "configHash": "e8f34a622fc32ba5def59b8498efe1fb9707e64a079fdad84ab31a343b6effe8",
+  "endedAtUtc": "2026-12-25T04:45:15.954Z",
+  "endedAtIst": "2026-12-25T10:15:15.954+05:30"
+}

@@ -1,0 +1,40 @@
+diff --git a/src/tasks/introspection.test.ts b/src/tasks/introspection.test.ts
+index 9772061..926e438 100644
+--- a/src/tasks/introspection.test.ts
++++ b/src/tasks/introspection.test.ts
+@@ -1,8 +1,6 @@
+ import { assert } from 'chai';
+ import { InlineScheduledTask } from './inline-scheduled-task';
+ 
+-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+-
+ describe('task introspection', function () {
+   describe('getPattern', function () {
+     it('returns the original cron expression', function () {
+@@ -60,11 +58,22 @@ describe('task introspection', function () {
+     });
+ 
+     it('is true while an execution is in progress', async function () {
+-      const task = new InlineScheduledTask('* * * * * *', async () => { await wait(700); });
++      let signalStarted!: () => void;
++      let release!: () => void;
++      const started = new Promise<void>(resolve => { signalStarted = resolve; });
++      const pending = new Promise<void>(resolve => { release = resolve; });
++      const task = new InlineScheduledTask('* * * * * *', () => {
++        signalStarted();
++        return pending;
++      });
+       task.start();
+-      await wait(1100); // let one run start
+-      assert.isTrue(task.isBusy());
+-      task.stop();
++      try {
++        await started;
++        assert.isTrue(task.isBusy());
++      } finally {
++        task.stop();
++        release();
++      }
+     });
+   });
+ 

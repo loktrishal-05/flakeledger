@@ -149,3 +149,16 @@ test('the new commands report bad arguments with exit code 2', async t => {
   assert.equal(errors.mock.callCount(), 2);
   assert.equal(await main(['radar', 'missing-runs']), 0);
 });
+
+test('the default launcher finishes a real shift, and a torn event line is neither progress nor completion', { timeout: 120_000 }, async t => {
+  const { runDir, run, ledger } = setup(t);
+  const before = process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR;
+  process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR = '1';
+  t.after(() => { if (before === undefined) delete process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR; else process.env.FLAKELEDGER_ALLOW_ABSOLUTE_RUNDIR = before; });
+  assert.equal(await supervise({ runDir, minutes: 2, pollMs: 100, minFreeMb: 0, args: ['--max-seed', '1', '--no-fix'] }), 'complete');
+  assert.ok(ledger().some(e => e.action === 'shift_exited' && e.code === 0));
+  const path = join(runDir, 'events.jsonl');
+  writeFileSync(path, readFileSync(path, 'utf8').trimEnd().slice(0, -20));
+  // Not complete any more: the supervisor launches again, and a child that adds nothing is a crash loop.
+  assert.equal(await run(['process.exit(1)'], { maxCrashes: 2 }), 'crash_loop');
+});

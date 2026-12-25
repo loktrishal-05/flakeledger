@@ -24,7 +24,11 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
-      - run: npm test
+      - name: Real command line, with the system's own temporary folder
+        run: node --test test/action.test.ts
+      # On macOS the temporary folder is a symbolic link. Many tests pass it straight to internals that the
+      # command line always gives a resolved path.
+      - run: TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" npm test
 
   confinement:
     strategy:

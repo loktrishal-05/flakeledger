@@ -21,6 +21,8 @@ if (args.includes('--mode')) {
   assert.ok(Number(args[10]) > 0);
 }
 for (const key of Object.keys(process.env)) {
+  // macOS adds this to every process itself; no parent can filter it out.
+  if (process.platform === 'darwin' && key === '__CF_USER_TEXT_ENCODING') continue;
   assert.match(key, /^(PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TZ|TIRION_.*)$/i);
   assert.doesNotMatch(key, /_(TOKEN|KEY|PAT|SECRET)$/i);
 }

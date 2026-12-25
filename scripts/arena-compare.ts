@@ -1,6 +1,5 @@
 // Runs the same benchmark on two FlakeLedger versions, one cell at a time. Rules: benchmarks-v3/RULES.md
-// node scripts/arena-compare.ts --v1 <checkout> --work <dir> --out <dir> [--preflight | --summary-only]
-import { createHash } from 'node:crypto';
+// node scripts/arena-compare.ts --v1 <checkout> --work <dir> --out <dir> [--summary-only]
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -73,9 +72,8 @@ export async function compare({ v1, work, out, selected = [...agents], configure
   const head = async (dir: string) => (await git(dir, 'rev-parse', 'HEAD')).trim();
   const commits = { v1: await head(v1), v2: await head('.') };
   const products = { v1: await load(v1), v2: product, bare: product };
-  const preflightHash = createHash('sha256').update(requirePreflight(out, selected, commits.v2)).digest('hex');
   const { records } = recoverLedger(file);
-  const config = { action: 'protocol', name: 'arena-compare', version: 1, commits, selected, runs: repetitions, timeoutSec, preflightHash };
+  const config = { action: 'protocol', name: 'arena-compare', version: 1, commits, selected, runs: repetitions, timeoutSec };
   if (!records.length) appendLine(file, config);
   else for (const [key, value] of Object.entries(config)) {
     if (JSON.stringify(records[0]![key]) !== JSON.stringify(value)) throw new Error('Benchmark rules changed; choose a new --out');
@@ -95,22 +93,40 @@ export async function compare({ v1, work, out, selected = [...agents], configure
     if (!saved) appendLine(file, { action: 'version', agent, version: worker.version });
     workers.set(agent, worker);
   }
-  for (const plan of schedule(selected, repetitions)) {
+  const blocked = new Map<Agent, number>();
+  // Prove that an agent can edit a file before its first cell. A limited agent is asked again later.
+  const ready = async (agent: Agent) => {
+    const dir = join(out, 'preflight', agent);
+    try { return requirePreflight(dir, [agent], commits.v2); } catch { /* not proved yet */ }
+    try { await preflight([agent], dir, configure); return true; } catch { return false; }
+  };
+  let left = schedule(selected, repetitions);
+  while (left.length) {
+    // An agent at its usage limit is set aside. The others carry on in the planned order.
+    const plan = left.find(c => (blocked.get(c.agent) ?? 0) <= Date.now());
+    if (!plan) {
+      await wait(pauseMs);
+      blocked.clear();
+      continue;
+    }
+    if (!await ready(plan.agent)) { blocked.set(plan.agent, Date.now() + pauseMs); continue; }
     const { dir, baseCommit } = repos.get(plan.testId)!;
     const cell: Cell = { ...plan, baseCommit };
     const same = (r: LedgerRecord) => r.agent === cell.agent && r.arm === cell.arm && r.testId === cell.testId && r.run === cell.run;
-    const past = records.filter(same);
-    if (past.some(r => r.action === 'cell_finished')) continue;
-    // Cut off from outside before any result was known, so starting it again cannot favour either side.
-    if (past.length && past.at(-1)!.action !== 'cell_paused') appendLine(file, { action: 'cell_interrupted', ...cell });
-    for (;;) {
+    const past = loadLines(file).records.filter(same);
+    if (!past.some(r => r.action === 'cell_finished')) {
+      // Cut off from outside before any result was known, so starting it again cannot favour either side.
+      if (past.length && past.at(-1)!.action !== 'cell_paused') appendLine(file, { action: 'cell_interrupted', ...cell });
       appendLine(file, { action: 'cell_started', ...cell });
       const result = await play({ ...base, repoDir: dir, product: products[plan.arm] }, cell, evidence.get(cell.testId)!, workers.get(cell.agent)!, async () => {});
-      const last = loadLines(file).records.findLast(r => same(r) && r.action === 'attempt');
-      if (!last?.limited) { appendLine(file, { action: 'cell_finished', ...cell, ...result }); break; }
-      appendLine(file, { action: 'cell_paused', ...cell, reason: 'usage limit' });
-      await wait(pauseMs);
+      if (loadLines(file).records.findLast(r => same(r) && r.action === 'attempt')?.limited) {
+        appendLine(file, { action: 'cell_paused', ...cell, reason: 'usage limit' });
+        blocked.set(cell.agent, Date.now() + pauseMs);
+        continue;
+      }
+      appendLine(file, { action: 'cell_finished', ...cell, ...result });
     }
+    left = left.filter(c => c !== plan);
   }
   summarize(out);
 }
@@ -157,14 +173,13 @@ export function summarize(out: string) {
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: { v1: { type: 'string' }, work: { type: 'string' }, out: { type: 'string' },
-    preflight: { type: 'boolean' }, 'summary-only': { type: 'boolean' } } });
+    'summary-only': { type: 'boolean' } } });
   if (!values.out) throw new Error('--out is required');
   const out = resolve(values.out);
   mkdirSync(out, { recursive: true });
   const lock = await acquireLock(out);
   try {
-    if (values.preflight) await preflight([...agents], out);
-    else if (values['summary-only']) console.log(summarize(out));
+    if (values['summary-only']) console.log(summarize(out));
     else {
       if (!values.v1 || !values.work) throw new Error('--v1 and --work are required');
       await compare({ v1: values.v1, work: resolve(values.work), out });

@@ -30,7 +30,7 @@ Given the same flaky test and the same agent, does V2 get more fixes verified th
 
 - No cell runs again because of its result.
 - A cell cut off from outside before it had a result starts again, and that is counted in the summary.
-- If an agent reports a usage limit, the run waits 15 minutes and starts that cell again. That is counted too.
+- If an agent reports a usage limit, it is set aside for 15 minutes while the others carry on, then that cell starts again. That is counted too, and it can separate the three arms of one cell in time.
 - "Better" is claimed only if the 95% intervals of two arms do not overlap. Otherwise the result is "no difference shown".
 - All results are published, whatever they are. The V1 run of 21 December and the V2 run of 25 December stay as they are.
 

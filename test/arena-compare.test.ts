@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { arms, compare, interval, load, runs, sampleRepo, schedule, summarize } from '../scripts/arena-compare.ts';
-import { agents, prepare, preflight } from '../scripts/arena-agents.ts';
+import { agents, prepare } from '../scripts/arena-agents.ts';
 import { targets } from '../scripts/arena-protocol.ts';
 import { product } from '../scripts/arena.ts';
 import { loadLines, verifyChain } from '../src/ledger.ts';
@@ -50,7 +50,6 @@ test('both versions run on the same evidence, a usage limit pauses, and a resume
   const root = temp(t), out = join(root, 'out'), work = join(root, 'work');
   t.mock.method(console, 'log', () => {});
   const fake: typeof prepare = (agent, cwd, _, version, observe) => prepare(agent, cwd, `node ${resolve('test/fakes/arena-agent.ts')}`, version, observe);
-  await preflight(['tirion'], out, fake);
   const runner: typeof runFile = async ({ file, seed, worktree }) => {
     const repaired = readFileSync(join(worktree!, file.replace('.test.ts', '.ts')), 'utf8').includes('// repaired');
     return loadManifest().filter(e => e.testId.startsWith(file + '#')).map(({ testId, expectedVerdict }, order) => ({
@@ -59,9 +58,12 @@ test('both versions run on the same evidence, a usage limit pauses, and a resume
   };
   let calls = 0, waits = 0;
   const configure: typeof prepare = async (agent, cwd) => ({ ...await fake(agent, cwd), async invoke(prompt, _file, tree) {
-    calls++;
+    const preflighted = !prompt.includes('<untrusted-data>');
+    if (preflighted) appendFileSync(join(tree, 'note.txt'), 'b\n');
+    else calls++;
     const reply = { outcome: 'completed', finalText: 'Fixed', sessionId: 's', effectiveModel: 'fake', diagnostic: '', inputTokens: 1, outputTokens: 1,
       costUsd: null, subscription_covered: null, exitCode: 0, subagentSessionId: 's', workerMs: 1000, processStatus: 'done', timedOut: false, cancelled: false } as never as Awaited<ReturnType<Awaited<ReturnType<typeof prepare>>['invoke']>>;
+    if (preflighted) return reply;
     if (calls === 1) return { ...reply, exitCode: 1, outcome: 'error', finalText: '', diagnostic: 'You have hit your usage limit' };
     const data = JSON.parse(prompt.split('<untrusted-data>\n')[1]!.split('\n</untrusted-data>')[0]!);
     if (data.hypothesis === 'order') return { ...reply, finalText: 'I made no edits.' };

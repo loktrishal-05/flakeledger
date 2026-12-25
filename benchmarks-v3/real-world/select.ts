@@ -15,10 +15,16 @@ const hits: Hit[] = [];
 for (let day = new Date(`${to}T00:00:00Z`); day >= new Date(`${from}T00:00:00Z`); day.setUTCDate(day.getUTCDate() - 1)) {
   const date = day.toISOString().slice(0, 10);
   for (let page = 1; page <= 3; page++) {
-    let items: Hit[] = [];
-    try {
-      items = gh(`search/commits?q=${encodeURIComponent(`flaky test fix merge:false committer-date:${date}`)}&sort=committer-date&order=desc&per_page=100&page=${page}`).items;
-    } catch { console.error(`search failed: ${date} page ${page}`); }
+    let items: Hit[] | undefined;
+    // GitHub throttles bursts of searches. A missing day would change the list, so wait and ask again.
+    for (let tries = 1; !items; tries++) {
+      try {
+        items = gh(`search/commits?q=${encodeURIComponent(`flaky test fix merge:false committer-date:${date}`)}&sort=committer-date&order=desc&per_page=100&page=${page}`).items as Hit[];
+      } catch (error) {
+        if (tries === 10) throw error;
+        await delay(65_000);
+      }
+    }
     hits.push(...items);
     await delay(2200); // The search limit is 30 requests a minute.
     if (items.length < 100) break;

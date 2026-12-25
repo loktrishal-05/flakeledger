@@ -190,6 +190,8 @@ export function reportData(runDir: string) {
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
     ...(manifest.config?.sandbox ? [`Tests ran in Docker (${manifest.config.sandbox}): no network, read-only source, no host credentials. Tirion ran on the host.`, ''] : []),
+    // Older runs did not record this, and their reports must still match.
+    ...(history.events.some(event => event.shellSandboxed === true) ? ['Tirion\'s shell commands ran under its operating system sandbox.', ''] : []),
     ...(manifest.target ? [manifest.framework ? `Test framework: ${manifest.framework}. Seed reaches ${seedReach[manifest.framework]}.`
       : 'FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
       ...(manifest.dirty ? ['Target working tree was dirty (--allow-dirty).', ''] : []),

@@ -46,6 +46,22 @@ test('container arguments drop privileges, network and host environment, and bou
   assert.throws(() => sandboxCommand({ image: defaultImage, worktree: dir, file: 'a', seed: 1, timeoutMs: 1, framework: 'pytest', target: true }), RangeError);
 });
 
+test('Vitest and Jest run from the mounted dependencies, never from a host path', t => {
+  const vitest = 'node_modules/vitest/vitest.mjs', jest = 'node_modules/jest/bin/jest.js';
+  const dir = project(t, { 'a.test.js': '', [vitest]: '', [jest]: '', '.flakeledger/worktrees/w/a.test.js': '' });
+  for (const [framework, script] of [['vitest', vitest], ['jest', jest]] as const) {
+    for (const [worktree, root] of [[dir, '/repo/tree'], [join(dir, '.flakeledger/worktrees/w'), '/repo']]) {
+      const { args } = sandboxCommand({ image: defaultImage, worktree: worktree!, file: 'a.test.js', seed: 7, timeoutMs: 1000, framework, target: true });
+      const inner = args.slice(args.indexOf('timeout') + 3);
+      assert.deepEqual(inner.slice(0, 2), ['node', `${root}/${script}`]);
+      assert.ok(inner.includes('--outputFile=/out/report') && args.includes('CI=1'));
+      assert.ok(!inner.some(arg => arg.includes(dir)));
+      // Vite must be able to write its cache although the dependencies are read-only.
+      assert.equal(args.includes(`${root}/node_modules/.vite:rw,size=64m`), framework === 'vitest');
+    }
+  }
+});
+
 test('an unavailable sandbox stops the shift before any test runs', async t => {
   for (const bad of ['', '--privileged', 'a b', 'x;y']) assert.throws(() => checkImage(bad), RangeError);
   const image = 'flakeledger.invalid/missing:0';

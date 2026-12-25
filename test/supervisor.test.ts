@@ -64,6 +64,15 @@ test('invalid configuration is not retried and a finished run is not restarted',
   assert.equal(calls.length, 1);
 });
 
+test('a damaged event ledger is never read as a finished run', async t => {
+  const { runDir, run, calls } = setup(t);
+  const path = join(runDir, 'events.jsonl');
+  event(runDir, { action: 'shift_finished', capReached: true });
+  writeFileSync(path, `damaged\n${readFileSync(path, 'utf8')}`);
+  assert.equal(await run(['process.exit(2)']), 'invalid_run');
+  assert.equal(calls.length, 1);
+});
+
 test('a locked run waits without spending the crash budget; low memory delays the start', async t => {
   const { runDir, run, ledger, calls } = setup(t);
   let free = 1;

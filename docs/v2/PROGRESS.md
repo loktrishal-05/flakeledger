@@ -10,7 +10,7 @@ Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `
 | Vitest, Jest, pytest | Done, hunting and repair |
 | Real open-source flakes | 3 reproduced and used to test the Verifier: [results](README.md#tested-on-real-open-source-flakes) |
 | Docker sandbox | Done for Node, Vitest, Jest and pytest |
-| Tirion confined to its worktree | Done; checked on Windows only |
+| Tirion confined to its worktree | Done; checked on Windows and Ubuntu (WSL2), not macOS |
 | Repair Passport, cost estimate | Done |
 | All-runs dashboard | Done, as one offline page |
 | Reproduction, radar | Done |

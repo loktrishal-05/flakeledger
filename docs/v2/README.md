@@ -1,0 +1,59 @@
+# FlakeLedger V2 (post-hackathon)
+
+Everything on this page was built after the hackathon entry was submitted on 23 December 2026. It is not part of
+the entry. The submitted code is commit `32243ca`; its evidence in `runs/` is unchanged. New evidence is in
+[`runs-v2/`](../../runs-v2/). Progress and open work: [PROGRESS.md](PROGRESS.md).
+
+## What is new
+
+| Feature | What it does | How to use it |
+| --- | --- | --- |
+| Verification for unseeded flakes | A timing flake ignores its seed, so the Verifier repeats the original code until it fails again, then sizes the replay from the measured failure rate | Automatic for `--repo` runs |
+| Confidence target | Chooses the number of clean replays for the claim you want. If the run limit is too low, the verdict is `INSUFFICIENT_EVIDENCE` and a person decides | `--confidence 0.95 --detect-rate 0.05 --max-fresh-runs 300` |
+| Supervisor | Restarts a crashed or hung shift with growing waits, stops on a crash loop, waits when memory is low, and keeps the first deadline | `flakeledger supervise --run-dir runs/night --minutes 360 --detach` |
+| Vitest, Jest and pytest | Hunts all three. Vitest and Jest tests can also be repaired; pytest is hunt only, because the guards cannot check Python patches | `"framework": "vitest"` in `flakeledger.json` |
+| Docker sandbox | Runs each hunted and replayed test with no network, read-only source, no root, 1 GB of memory and 2 CPUs. The shift refuses to start without it | `--sandbox docker`, or an image name |
+| Reproduction | Replays one recorded failure in a clean worktree at the recorded commit and writes a bundle | `flakeledger repro --run-dir <dir> --out bundle.json` |
+| Radar | Groups the same failure across nights and shows which ones came back after a verified fix | `flakeledger radar runs` |
+| Signed-out Tirion | A revoked sign-in stops further calls, appears in the report, and leaves the test repairable on `resume` | Automatic |
+
+`flakeledger.json` also accepts `timeoutSec` (1 to 300) for slow tests.
+
+## Tested on real open-source flakes
+
+Each case is the version just before the maintainers' own flaky-test fix, in a local copy. Nothing was sent upstream.
+
+| Flaky test | Upstream fix | Failed in hunt | Maintainers' fix | Bad patch |
+| --- | --- | ---: | --- | --- |
+| node-cron `isBusy` | `8702f78` | 9 of 40 | accepted, 32/32 replays passed | waits 100 ms longer: `REPLAY_FAILED` on replay 3 |
+| node-cron daemon events | `0a5190b` | 11 of 30 | accepted, 31/31 replays passed | fixes one of the two tests: `REPLAY_FAILED` on replay 1 |
+| es-toolkit `debounce` | `a5611b0b` | 6 of 60 | accepted, 69/69 replays passed | widens the wrong margin: `REPLAY_FAILED` on replay 1 |
+
+- **What this shows:** the Hunter finds real flakes, and the Verifier told all three good patches from all three bad ones.
+  Six patches is a small sample, and the bad ones were written for this test, so this is not an accuracy rate.
+- **What it does not show:** a repair by an agent. See the limits below.
+- The `isBusy` flake was also hunted inside the Docker sandbox and failed there 8 times in 20.
+- Two more es-toolkit cases (`ebb1265d`, `783d6f16`) passed all 60 runs. The other attempts are listed under
+  "Tried, not reproduced" in [PROGRESS.md](PROGRESS.md).
+- Rebuild this table with `node benchmarks-v2/table.ts`. Audit a run with `flakeledger verify-run --run-dir <dir>`.
+
+### Why 20 clean replays were not enough
+
+If a test fails 12% of the time, a patch that changes nothing still passes 20 replays about 8 times in 100. Here the
+Verifier asked for 23 fresh runs on the first case and 63 on the third, plus the seeds that had failed. That is what 95%
+confidence needs at the lowest failure rate each hunt supports.
+
+## Limits
+
+- **No live Tirion repair of a real flake yet.** The first attempt stopped before any model call because the ChatGPT
+  sign-in had been revoked. The Verifier results above use patches supplied by hand, not by an agent.
+- The sandbox covers the tests, not Tirion, which still runs on the host with your permissions.
+- On Windows and macOS the container needs its own Linux dependencies. Put `package.json` in
+  `.flakeledger/sandbox/` in the target, install there in a Linux container, and FlakeLedger will use them.
+  Without them, native packages fail and the run is recorded as `error`, never as a pass.
+- Sandboxed tests on Windows are slow: about 13 seconds per run here, against about 2.5 on the host. Set `timeoutSec`.
+- pytest is not supported in the sandbox. Tests that write into the source folder fail there.
+- Jest has no live test in the sandbox. Vitest was tested live there on node-cron.
+- Supervision survives a killed shift and a closed terminal. It does not survive a reboot; start the same command again
+  and it continues with the first deadline.
+- Radar reports that a failure came back after a *verified* fix. It cannot know whether that fix was merged.

@@ -1,0 +1,398 @@
+{
+  "started": "2026-12-24T23:45:34.677Z",
+  "finished": "2026-12-24T23:47:49.668Z",
+  "testId": "src/tasks/introspection.test.ts",
+  "hunt": {
+    "pass": 31,
+    "fail": 9
+  },
+  "diff": "diff --git a/src/tasks/introspection.test.ts b/src/tasks/introspection.test.ts\nindex 9772061..821e2e1 100644\n--- a/src/tasks/introspection.test.ts\n+++ b/src/tasks/introspection.test.ts\n@@ -1,8 +1,6 @@\n import { assert } from 'chai';\r\n import { InlineScheduledTask } from './inline-scheduled-task';\r\n \r\n-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));\r\n-\r\n describe('task introspection', function () {\r\n   describe('getPattern', function () {\r\n     it('returns the original cron expression', function () {\r\n@@ -60,10 +58,19 @@ describe('task introspection', function () {\n     });\r\n \r\n     it('is true while an execution is in progress', async function () {\r\n-      const task = new InlineScheduledTask('* * * * * *', async () => { await wait(700); });\r\n+      // Gate the handler so the assertion is deterministic: wait for a run to\r\n+      // actually start (via the event), check, then release it — no reliance on\r\n+      // sampling at the right millisecond.\r\n+      let release!: () => void;\r\n+      const gate = new Promise<void>((r) => { release = r; });\r\n+      const task = new InlineScheduledTask('* * * * * *', async () => { await gate; });\r\n+      const started = new Promise<void>((r) => task.on('execution:started', () => r()));\r\n+\r\n       task.start();\r\n-      await wait(1100); // let one run start\r\n+      await started;\r\n       assert.isTrue(task.isBusy());\r\n+\r\n+      release();\r\n       task.stop();\r\n     });\r\n   });\r\n",
+  "verdict": "REPLAY_OK",
+  "evidence": {
+    "failingSeeds": [
+      4,
+      5,
+      6,
+      10,
+      18,
+      20,
+      24,
+      26,
+      35
+    ],
+    "passingSeeds": [
+      1,
+      2,
+      3,
+      7,
+      8,
+      9,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      19,
+      21,
+      22,
+      23,
+      25,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "freshSeeds": [
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63
+    ],
+    "base": [
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 4,
+        "order": 0,
+        "outcome": "fail",
+        "outputTail": "task introspection isBusy is true while an execution is in progress: AssertionError: expected false to be true\n    at ~/AppData/Local/Temp/claude/s/768372421529/scratchpad/real/cron-busy/.flakeledger/worktrees/verify-045779c18b1c86326faa/src/tasks/introspection.test.ts:66:14\n    at async file:///~/AppData/Local/Temp/claude/s/768372421529/scratchpad/real/cron-busy/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20"
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 5,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 6,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 10,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 18,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 20,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 24,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 26,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 35,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      }
+    ],
+    "replay": [
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 4,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 5,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 6,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 10,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 18,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 20,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 24,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 26,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 35,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 41,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 42,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 43,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 44,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 45,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 46,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 47,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 48,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 49,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 50,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 51,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 52,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 53,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 54,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 55,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 56,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 57,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 58,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 59,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 60,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 61,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 62,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      },
+      {
+        "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be",
+        "seed": 63,
+        "order": 0,
+        "outcome": "pass",
+        "outputTail": ""
+      }
+    ],
+    "p": 0.225,
+    "missProbability": 0.0028440626414364505,
+    "assurance": {
+      "confidence": 0.95,
+      "target": 0.12316091323540743,
+      "needed": 23,
+      "sufficient": true,
+      "seeded": false,
+      "maxRemainingRate": 0.12212338890652302
+    }
+  },
+  "change": {
+    "files": [
+      "src/tasks/introspection.test.ts"
+    ],
+    "additions": 11,
+    "deletions": 4,
+    "guards": {
+      "rulesHit": [],
+      "testsBefore": 10,
+      "testsAfter": 10,
+      "assertionsBefore": 15,
+      "assertionsAfter": 15
+    }
+  },
+  "candidateSha": "c5e731d5f9673539535cd1e80e72fbaf6cfe94be"
+}

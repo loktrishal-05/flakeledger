@@ -1,0 +1,30 @@
+{
+  "runId": "real-node-cron-isbusy-2026-12-25",
+  "startUtc": "2026-12-24T23:41:29.042Z",
+  "startIst": "2026-12-25T05:11:29.042+05:30",
+  "commit": "9a1594b4bd8bb6170a84f21153354ab611e588fe",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/tasks/introspection.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 29.999766666666666,
+    "maxSeed": 40,
+    "sliceSeeds": 40,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 60000
+  },
+  "configHash": "904f72ee0ebf5d6058b3c80cf988cdf938f2f6721b474a15dc98294486cf1441",
+  "endedAtUtc": "2026-12-24T23:43:26.100Z",
+  "endedAtIst": "2026-12-25T05:13:26.100+05:30"
+}

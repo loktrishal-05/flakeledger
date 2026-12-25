@@ -1,0 +1,30 @@
+{
+  "runId": "est-debounce",
+  "startUtc": "2026-12-25T00:04:40.256Z",
+  "startIst": "2026-12-25T05:34:40.256+05:30",
+  "commit": "82f5a280dffc268f25695a45f79d8d1499ad3b49",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/compat/function/debounce.spec.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 8,
+    "maxSeed": 60,
+    "sliceSeeds": 60,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 60000
+  },
+  "configHash": "da4d398742f9cd2442f66e4281f64709ee8cd8d81dbe11b6a0156d4a14732f9b",
+  "endedAtUtc": "2026-12-25T00:11:54.898Z",
+  "endedAtIst": "2026-12-25T05:41:54.898+05:30"
+}

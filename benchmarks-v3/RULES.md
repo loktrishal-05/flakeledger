@@ -31,6 +31,8 @@ Given the same flaky test and the same agent, does V2 get more fixes verified th
 - No cell runs again because of its result.
 - A cell cut off from outside before it had a result starts again, and that is counted in the summary.
 - If an agent reports a usage limit, it is set aside for 15 minutes while the others carry on, then that cell starts again. That is counted too, and it can separate the three arms of one cell in time.
+- *Added during the run, 26 December 01:15, after 57 of 144 cells:* if the benchmark's own setup fails before the agent starts, the cell starts again, at most twice, and that is
+  counted. It happened once: a repeat after a usage limit reused a folder that OpenCode's background server still held open. No agent had run, so there was no result to prefer.
 - "Better" is claimed only if the 95% intervals of two arms do not overlap. Otherwise the result is "no difference shown".
 - All results are published, whatever they are. The V1 run of 21 December and the V2 run of 25 December stay as they are.
 

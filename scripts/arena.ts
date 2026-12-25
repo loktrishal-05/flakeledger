@@ -16,7 +16,7 @@ import { agents, canonicalDir, prepare, preflight, requirePreflight, type Agent 
 const ledger = (out: string) => join(out, 'results.jsonl');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 type Worker = Awaited<ReturnType<typeof prepare>>;
-export type Cell = { agent: Agent; arm: string; testId: string; baseCommit: string; run?: number };
+export type Cell = { agent: Agent; arm: string; testId: string; baseCommit: string; run?: number; start?: number };
 // The code under test. A comparison loads these from another checkout.
 export const product = { proposeFix, rejection, retryEvidence, retryableExit, verify };
 export type Options = { product?: typeof product; repoDir: string; out: string; timeoutSec: number; selected: Agent[]; allowDirty?: boolean;
@@ -49,7 +49,7 @@ export async function baseline(options: Options, task: FixTask, records: LedgerR
 }
 
 const usageLimit = /usage limit|rate limit|limit reached|quota|too many requests/i;
-const cellScope = (out: string, cell: Cell) => JSON.stringify([out, cell.agent, cell.arm, ...(cell.run ? [cell.run] : [])]);
+const cellScope = (out: string, cell: Cell) => JSON.stringify([out, cell.agent, cell.arm, ...(cell.run ? [cell.run] : []), ...(cell.start ? [cell.start] : [])]);
 
 async function attemptFix(options: Options, task: FixTask, evidence: FixEvidence, worker: Worker, attempt: number, runId: string) {
   const { repoDir, timeoutSec } = options;

@@ -32,6 +32,9 @@ test('container arguments drop privileges, network and host environment, and bou
   assert.equal(mounts.length, 3);
   assert.ok(mounts.every(mount => mount.endsWith(',readonly')));
   assert.ok(mounts.some(mount => mount.includes('target=/repo/node_modules')));
+  const comma = project(t, { 'a,target=/etc/a.test.js': '' });
+  assert.throws(() => sandboxCommand({ image: defaultImage, worktree: join(comma, 'a,target=/etc'), file: 'a.test.js', seed: 1, timeoutMs: 1,
+    framework: 'node', target: true }), /comma/);
   // A Linux install beside the repository replaces dependencies built for the host, in the checkout and in worktrees.
   mkdirSync(join(dir, '.flakeledger/sandbox/node_modules'), { recursive: true });
   for (const [worktree, target] of [[dir, '/repo/tree/node_modules'], [join(dir, '.flakeledger/worktrees/w'), '/repo/node_modules']]) {

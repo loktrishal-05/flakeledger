@@ -54,6 +54,6 @@ confidence needs at the lowest failure rate each hunt supports.
 - Sandboxed tests on Windows are slow: about 13 seconds per run here, against about 2.5 on the host. Set `timeoutSec`.
 - pytest is not supported in the sandbox. Tests that write into the source folder fail there.
 - Jest has no live test in the sandbox. Vitest was tested live there on node-cron.
-- Supervision survives a killed shift and a closed terminal. It does not survive a reboot; start the same command again
+- Supervision survives a killed shift, and with `--detach` it outlives the command that started it. It does not survive a reboot; start the same command again
   and it continues with the first deadline.
 - Radar reports that a failure came back after a *verified* fix. It cannot know whether that fix was merged.

@@ -49,7 +49,11 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
   const tree = canonicalDir(options.worktree);
   const modules = dependencies(tree);
   const name = `flakeledger-${randomUUID()}`;
-  const mount = (from: string, to: string, mode = ',readonly') => ['--mount', `type=bind,source=${from},target=${to}${mode}`];
+  const mount = (from: string, to: string, mode = ',readonly') => {
+    // Docker splits this option on commas and quotes, so such a path could rewrite the mount.
+    if (/[,"\r\n]/.test(from)) throw new RangeError('The Docker sandbox cannot mount a path containing a comma or quote');
+    return ['--mount', `type=bind,source=${from},target=${to}${mode}`];
+  };
   const env: Record<string, string> = { FLAKE_SEED: String(seed), HOME: '/tmp', NO_COLOR: '1', ...(target && { FLAKELEDGER_FILE_MODE: '1' }) };
   let inner = ['node', '--test', '--test-reporter=file:///flakeledger/reporter.ts', `./${file}`];
   if (framework !== 'node') {

@@ -25,11 +25,9 @@ export function radar(cwd: string, roots: string[]) {
         if (typeof startUtc !== 'string' || typeof commit !== 'string') throw new Error('Invalid manifest');
         const attempts = readAttempts(dir);
         const events = readLedger(dir, 'events');
-        // The same path in two projects is not the same test.
-        const scope = (testId: string) => JSON.stringify([origin ?? '', testId]);
         for (const row of attempts) {
           if (row.outcome !== 'fail') continue;
-          const id = fingerprint(scope(row.testId), row.outputTail);
+          const id = fingerprint(row.testId, row.outputTail, origin);
           const item = failures.get(id) ?? { id, testId: row.testId, failure: normalizeFailure(row.outputTail).slice(0, 160), seen: [] };
           const last = item.seen.at(-1);
           if (last?.run === run) last.failures++;
@@ -41,7 +39,7 @@ export function radar(cwd: string, roots: string[]) {
           if (event.action !== 'verification_finished' || event.verdict !== 'REPLAY_OK') continue;
           const candidateSha = String((event.result as { candidateSha?: string } | undefined)?.candidateSha);
           const ids = new Set(attempts.filter(row => row.testId === event.testId && row.outcome === 'fail')
-            .map(row => fingerprint(scope(row.testId), row.outputTail)));
+            .map(row => fingerprint(row.testId, row.outputTail, origin)));
           for (const id of ids) fixes.get(id)!.push({ run, startUtc, candidateSha });
         }
         runs++;

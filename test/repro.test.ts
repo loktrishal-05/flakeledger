@@ -57,6 +57,8 @@ test('radar separates returned, recurring and single failures and names unreadab
   assert.deepEqual(result.failures.map(f => f.state), ['returned', 'recurring', 'seen_once']);
   assert.deepEqual([result.failures[0]!.verifiedIn, result.failures[0]!.returnedIn], ['runs/n1', ['runs/n2']]);
   assert.deepEqual([result.runs, result.unreadable], [5, ['runs/broken']]);
+  // Both commands name the same failure the same way.
+  assert.equal(result.failures.find(f => f.testId === 'third.test.ts')!.id, buildBundle(join(root, 'n5')).fingerprint);
   const lines = silence(t);
   assert.equal(radarCommand(cwd, []), 0);
   assert.ok(lines.some(line => /Check that the fix was merged/.test(line)) && lines.some(line => /Could not read: runs\/broken/.test(line)));

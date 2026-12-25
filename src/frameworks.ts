@@ -56,7 +56,8 @@ function verdict(ran: number, failure: string | undefined, code: number | null, 
 
 function jestReport(text: string, code: number | null) {
   const { testResults } = JSON.parse(text);
-  if (!Array.isArray(testResults) || testResults.length !== 1) return error('Expected results for exactly one test file');
+  // None usually means the runner's worker never started, for example on an overloaded machine.
+  if (!Array.isArray(testResults) || testResults.length !== 1) return error(`Expected results for exactly one test file, got ${testResults?.length ?? 'none'}`);
   const [file] = testResults;
   const tests: { status: string; fullName?: string; failureMessages?: string[] }[] = file.assertionResults;
   const ran = tests.filter(t => t.status === 'passed' || t.status === 'failed');

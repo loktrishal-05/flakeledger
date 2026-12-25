@@ -38,6 +38,9 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 
 </div>
 
+> [!NOTE]
+> **V2, built after the hackathon.** This branch adds a supervisor, Vitest/Jest/pytest hunting, a Docker sandbox, confidence-sized replay and tests on real open-source flakes. None of it is part of the submitted entry. See the [V2 guide](docs/v2/README.md).
+
 ## Quick start
 
 > [!TIP]
@@ -451,6 +454,9 @@ Counts reconcile with a fresh recount of the ledger.
 | `flakeledger resume --run-dir <dir>` | Continue after a stop or crash without repeating durable work |
 | `flakeledger report --run-dir <dir>` | Rebuild the morning report from the ledgers |
 | `flakeledger verify-run --run-dir <dir> [--official] [--online]` | Audit chains, completions, report, timing, redaction and PR heads |
+| `flakeledger supervise --run-dir <dir> --minutes N [--detach]` | Keep one shift alive: restart after a crash or hang until the deadline (V2) |
+| `flakeledger repro --run-dir <dir> [--out file]` | Replay one recorded failure and write a bundle (V2) |
+| `flakeledger radar [runs-dir ...]` | Link the same failure across runs (V2) |
 | `flakeledger watch <dir>` | Read-only live view of a running shift |
 | `flakeledger redteam [--out file]` | Run cheating patches against the guards |
 | `flakeledger mcp serve [--repo <dir>]` | Serve FlakeLedger tools to MCP clients |

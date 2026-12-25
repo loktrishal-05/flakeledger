@@ -13,7 +13,8 @@ export function normalizeFailure(output: string) {
     .replace(/\s+/g, ' ').trim().slice(0, 500);
 }
 
-/** Stable short id for "the same failure of the same test" across seeds, runs and commits. */
-export function fingerprint(testId: string, output: string) {
-  return createHash('sha256').update(JSON.stringify([testId, normalizeFailure(output)])).digest('hex').slice(0, 12);
+/** Stable short id for "the same failure of the same test" across seeds, runs and commits.
+ *  The origin separates two projects that use the same test path. */
+export function fingerprint(testId: string, output: string, origin?: unknown) {
+  return createHash('sha256').update(JSON.stringify([origin ?? '', testId, normalizeFailure(output)])).digest('hex').slice(0, 12);
 }

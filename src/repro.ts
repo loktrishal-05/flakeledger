@@ -35,7 +35,7 @@ export function buildBundle(runDir: string, testId?: string, seed?: number) {
     version: 1, commit: manifest.commit, dirty: manifest.dirty, origin: manifest.origin ?? null,
     testId: row.testId, framework: manifest.framework ?? 'node', target: Boolean(manifest.target), timeoutMs: manifest.config.timeoutMs,
     seed: row.seed, order: row.order, outcome: row.outcome, exitCode: row.exitCode ?? null, durationMs: row.durationMs,
-    fingerprint: fingerprint(row.testId, row.outputTail), outputTail: row.outputTail,
+    fingerprint: fingerprint(row.testId, row.outputTail, manifest.origin), outputTail: row.outputTail,
     recorded: { node: manifest.node, platform: manifest.platform, pass, fail },
   };
 }
@@ -62,7 +62,7 @@ export async function reproduce(repoDir: string, bundle: Bundle, runs: number, r
       const row = (await runner({ file, seed, timeoutMs: bundle.timeoutMs, worktree: tree, target, framework })).find(r => r.testId === testId);
       if (!row) throw new Error('Missing reproduction result');
       outcomes[row.outcome]++;
-      if (row.outcome === 'fail' && fingerprint(testId, row.outputTail) === bundle.fingerprint) sameFailure++;
+      if (row.outcome === 'fail' && fingerprint(testId, row.outputTail, bundle.origin) === bundle.fingerprint) sameFailure++;
     }
     return { environment, runs, outcomes, sameFailure };
   } finally {

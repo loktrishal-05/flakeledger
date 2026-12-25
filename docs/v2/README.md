@@ -85,8 +85,10 @@ confidence needs at the lowest failure rate each hunt supports.
 ## Limits
 
 - **Only five live Tirion repairs of real flakes**, in four projects. The six patches in the first table were supplied by hand.
-- Tirion runs on the host. In a check on this Windows machine it could not write outside its worktree, by file tool or by shell. It can
-  still read other files your account can read, and nothing here was checked on macOS or Linux.
+- Tirion runs on the host. In checks on Windows and on Ubuntu under WSL2 (Tirion 0.5.0.983, same flags as the fixer) it could not write outside its
+  worktree, by file tool or by shell. On Ubuntu, a test script that tried to write to a sibling folder, the home folder and the Windows drive, and to open
+  a network connection, was refused each time; run without Tirion, the same script did all four. It can still read other files your account can read.
+  macOS was not checked, and no full repair was run on Linux.
 - The Python guards compare structure, not meaning. They cannot tell whether a rewritten assertion checks the same thing;
   a person still reviews every patch.
 - On Windows and macOS the container needs its own Linux dependencies. Put `package.json` in

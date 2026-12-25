@@ -2,7 +2,7 @@ name: V2 checks
 
 on:
   push:
-    branches: [post-hackathon-v2]
+    branches: [post-hackathon-v2, real-world]
 
 permissions:
   contents: read

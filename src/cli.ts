@@ -276,7 +276,7 @@ async function execute(command: string, args: string[]) {
       const maxTirionCalls = cap === undefined ? undefined : Number(cap);
       const heartbeatSec = values['heartbeat-sec'] === undefined ? undefined : Number(values['heartbeat-sec']);
       const fixTimeoutSec = values['fix-timeout-sec'] === undefined ? undefined : Number(values['fix-timeout-sec']);
-      const number = (value?: string) => value === undefined ? undefined : Number(value.trim() || NaN);
+      const number = (value?: string) => value === undefined ? undefined : Number(value.trim() || Number.NaN);
       const replay = { confidence: number(values.confidence), detectRate: number(values['detect-rate']), maxFreshRuns: number(values['max-fresh-runs']) };
       const memoryDir = values['memory-dir'] === undefined ? undefined : safePath(cwd, values['memory-dir']);
       await runShift({ ...replay, sandbox: values.sandbox === 'docker' ? defaultImage : values.sandbox, runDir, repoDir, memoryDir, target: !!repoDir, allowDirty: values['allow-dirty'], maxTirionCalls, heartbeatSec, fixTimeoutSec, publish: values.publish, minutes, maxSeed, sliceSeeds, noFix: values['no-fix'], model: process.env.FLAKELEDGER_MODEL || 'echo',

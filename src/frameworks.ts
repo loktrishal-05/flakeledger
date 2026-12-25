@@ -67,7 +67,7 @@ const unescape = (text: string) => text.replace(/&(#?\w+);/g, (all, name: string
 
 function junitReport(text: string, code: number | null) {
   const suite = /<testsuite\b[^>]*>/.exec(text)?.[0];
-  const count = (name: string) => Number(new RegExp(`\\b${name}="(\\d+)"`).exec(suite ?? '')?.[1] ?? NaN);
+  const count = (name: string) => Number(new RegExp(`\\b${name}="(\\d+)"`).exec(suite ?? '')?.[1] ?? Number.NaN);
   const [tests, failures, errors, skipped] = ['tests', 'failures', 'errors', 'skipped'].map(count) as [number, number, number, number];
   if (![tests, failures, errors, skipped].every(Number.isSafeInteger)) return error('Invalid pytest report');
   if (errors) return error(unescape(/<error\b[^>]*message="([^"]*)"/.exec(text)?.[1] ?? 'pytest collection or fixture error'));

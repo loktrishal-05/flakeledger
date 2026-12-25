@@ -1,0 +1,348 @@
+{
+  "id": "workflow_checkpoint_a644c979-a39d-48ba-a1d6-aeee1b99b4b8",
+  "phase": "finished",
+  "superstep": 7,
+  "createdAt": "2026-12-25T06:30:42.735Z",
+  "completedNodeIds": [
+    "input",
+    "attempts",
+    "classify",
+    "fixer",
+    "verifier",
+    "reporter",
+    "report",
+    "final"
+  ],
+  "scheduledNodeIds": [
+    "input",
+    "attempts",
+    "classify",
+    "fixer",
+    "verifier",
+    "reporter",
+    "report",
+    "final"
+  ],
+  "matchedEdgeIds": [
+    "input-attempts",
+    "attempts-classify",
+    "classify-fixer",
+    "fixer-verifier",
+    "verifier-reporter",
+    "reporter-report",
+    "report-final"
+  ],
+  "nextNodeIds": [],
+  "state": {
+    "input": "37420646-efdd-42ed-98e2-415bfdad1ca0",
+    "nodes": {
+      "input": "37420646-efdd-42ed-98e2-415bfdad1ca0",
+      "attempts": {
+        "id": "tool_call_a7da2f21-8c4e-48bf-bd95-5d6bf842c2bb",
+        "name": "run_attempts",
+        "ok": true,
+        "content": "complete",
+        "metadata": {
+          "durationMs": 1112802
+        }
+      },
+      "classify": {
+        "id": "tool_call_cc635bd0-55d9-4293-a651-2135ced3ecb9",
+        "name": "classify",
+        "ok": true,
+        "content": {
+          "attempts": 60,
+          "verdicts": {
+            "not_reproduced": 1
+          },
+          "prose": "Review the ledger for details."
+        },
+        "metadata": {
+          "durationMs": 21
+        }
+      },
+      "fixer": {
+        "id": "tool_call_28933f74-67f5-49cb-968e-2a648fffdb35",
+        "name": "fixer",
+        "ok": true,
+        "content": {
+          "candidates": []
+        },
+        "metadata": {
+          "durationMs": 25
+        }
+      },
+      "verifier": {
+        "id": "tool_call_2da0e215-6ce7-49a1-98c9-ba9c0e28150d",
+        "name": "verifier",
+        "ok": true,
+        "content": {
+          "verdicts": []
+        },
+        "metadata": {
+          "durationMs": 8
+        }
+      },
+      "reporter": {
+        "id": "run_7713e3f4-39bb-45c6-80e1-b3933e5708da",
+        "agentId": "reporter",
+        "sessionId": "session_836ae83a-ec85-4705-a5e1-ae557fc1a743",
+        "traceId": "trace_9d0c6b5c-2a8c-499e-86f4-d7e5fa9c67f0",
+        "content": "Echo: Review the ledger for details.",
+        "toolResults": [],
+        "learningItems": 0,
+        "memoriesWritten": 0
+      },
+      "report": {
+        "id": "tool_call_265f2798-42f1-4da8-9a43-24b879a431f0",
+        "name": "write_report",
+        "ok": true,
+        "content": "morning-report.md",
+        "metadata": {
+          "durationMs": 29
+        }
+      },
+      "final": "morning-report.md"
+    },
+    "steps": [
+      {
+        "nodeId": "input",
+        "kind": "input",
+        "status": "succeeded",
+        "superstep": 0,
+        "startedAt": "2026-12-25T06:12:09.568Z",
+        "endedAt": "2026-12-25T06:12:09.575Z",
+        "input": "37420646-efdd-42ed-98e2-415bfdad1ca0",
+        "output": "37420646-efdd-42ed-98e2-415bfdad1ca0"
+      },
+      {
+        "nodeId": "attempts",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 1,
+        "startedAt": "2026-12-25T06:12:09.595Z",
+        "endedAt": "2026-12-25T06:30:42.413Z",
+        "input": "37420646-efdd-42ed-98e2-415bfdad1ca0",
+        "output": {
+          "id": "tool_call_a7da2f21-8c4e-48bf-bd95-5d6bf842c2bb",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 1112802
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_a7da2f21-8c4e-48bf-bd95-5d6bf842c2bb",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 1112802
+          }
+        }
+      },
+      {
+        "nodeId": "classify",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 2,
+        "startedAt": "2026-12-25T06:30:42.435Z",
+        "endedAt": "2026-12-25T06:30:42.461Z",
+        "input": {
+          "id": "tool_call_a7da2f21-8c4e-48bf-bd95-5d6bf842c2bb",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 1112802
+          }
+        },
+        "output": {
+          "id": "tool_call_cc635bd0-55d9-4293-a651-2135ced3ecb9",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 60,
+            "verdicts": {
+              "not_reproduced": 1
+            },
+            "prose": "Review the ledger for details."
+          },
+          "metadata": {
+            "durationMs": 21
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_cc635bd0-55d9-4293-a651-2135ced3ecb9",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 60,
+            "verdicts": {
+              "not_reproduced": 1
+            },
+            "prose": "Review the ledger for details."
+          },
+          "metadata": {
+            "durationMs": 21
+          }
+        }
+      },
+      {
+        "nodeId": "fixer",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 3,
+        "startedAt": "2026-12-25T06:30:42.481Z",
+        "endedAt": "2026-12-25T06:30:42.508Z",
+        "input": {
+          "id": "tool_call_cc635bd0-55d9-4293-a651-2135ced3ecb9",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 60,
+            "verdicts": {
+              "not_reproduced": 1
+            },
+            "prose": "Review the ledger for details."
+          },
+          "metadata": {
+            "durationMs": 21
+          }
+        },
+        "output": {
+          "id": "tool_call_28933f74-67f5-49cb-968e-2a648fffdb35",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 25
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_28933f74-67f5-49cb-968e-2a648fffdb35",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 25
+          }
+        }
+      },
+      {
+        "nodeId": "verifier",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 4,
+        "startedAt": "2026-12-25T06:30:42.522Z",
+        "endedAt": "2026-12-25T06:30:42.531Z",
+        "input": {
+          "id": "tool_call_28933f74-67f5-49cb-968e-2a648fffdb35",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 25
+          }
+        },
+        "output": {
+          "id": "tool_call_2da0e215-6ce7-49a1-98c9-ba9c0e28150d",
+          "name": "verifier",
+          "ok": true,
+          "content": {
+            "verdicts": []
+          },
+          "metadata": {
+            "durationMs": 8
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_2da0e215-6ce7-49a1-98c9-ba9c0e28150d",
+          "name": "verifier",
+          "ok": true,
+          "content": {
+            "verdicts": []
+          },
+          "metadata": {
+            "durationMs": 8
+          }
+        }
+      },
+      {
+        "nodeId": "reporter",
+        "kind": "agent",
+        "status": "succeeded",
+        "superstep": 5,
+        "startedAt": "2026-12-25T06:30:42.549Z",
+        "endedAt": "2026-12-25T06:30:42.652Z",
+        "input": "Review the ledger for details.",
+        "output": {
+          "id": "run_7713e3f4-39bb-45c6-80e1-b3933e5708da",
+          "agentId": "reporter",
+          "sessionId": "session_836ae83a-ec85-4705-a5e1-ae557fc1a743",
+          "traceId": "trace_9d0c6b5c-2a8c-499e-86f4-d7e5fa9c67f0",
+          "content": "Echo: Review the ledger for details.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "runtimeRunId": "run_7713e3f4-39bb-45c6-80e1-b3933e5708da",
+        "runtimeTraceId": "trace_9d0c6b5c-2a8c-499e-86f4-d7e5fa9c67f0"
+      },
+      {
+        "nodeId": "report",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 6,
+        "startedAt": "2026-12-25T06:30:42.672Z",
+        "endedAt": "2026-12-25T06:30:42.704Z",
+        "input": {
+          "id": "run_7713e3f4-39bb-45c6-80e1-b3933e5708da",
+          "agentId": "reporter",
+          "sessionId": "session_836ae83a-ec85-4705-a5e1-ae557fc1a743",
+          "traceId": "trace_9d0c6b5c-2a8c-499e-86f4-d7e5fa9c67f0",
+          "content": "Echo: Review the ledger for details.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "output": {
+          "id": "tool_call_265f2798-42f1-4da8-9a43-24b879a431f0",
+          "name": "write_report",
+          "ok": true,
+          "content": "morning-report.md",
+          "metadata": {
+            "durationMs": 29
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_265f2798-42f1-4da8-9a43-24b879a431f0",
+          "name": "write_report",
+          "ok": true,
+          "content": "morning-report.md",
+          "metadata": {
+            "durationMs": 29
+          }
+        }
+      },
+      {
+        "nodeId": "final",
+        "kind": "output",
+        "status": "succeeded",
+        "superstep": 7,
+        "startedAt": "2026-12-25T06:30:42.720Z",
+        "endedAt": "2026-12-25T06:30:42.720Z",
+        "input": "morning-report.md",
+        "output": "morning-report.md"
+      }
+    ]
+  },
+  "graphFingerprint": "85f1406b0cf058c262859065e833ed79440bca885b07076f208603cc014658a0"
+}

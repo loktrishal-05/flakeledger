@@ -37,9 +37,10 @@ function budget(options: Verification) {
 async function sample(options: Verification, worktree: string, stage: 'base' | 'replay', seed: number, candidateSha: string, repeat?: number): Promise<Sample> {
   const full = options.task.timeoutMs ?? 10_000;
   const timeoutMs = Math.min(full, budget(options));
-  const saved = options.history?.find(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha &&
+  const saved = options.history?.findLast(row => row.stage === stage && row.sample.seed === seed && row.sample.candidateSha === candidateSha &&
     row.sample.repeat === repeat);
-  if (saved) return saved.sample;
+  // A crash can leave the run it interrupted recorded as an error. That proves nothing about the patch, so run it again.
+  if (saved && saved.sample.outcome !== 'error') return saved.sample;
   const { task, runner = runFile } = options;
   const rows = await runner({ worktree: canonicalDir(worktree), target: !task.module, file: task.file, seed, timeoutMs, framework: task.framework,
     sandbox: options.sandbox });

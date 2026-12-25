@@ -1,0 +1,74 @@
+[
+  {
+    "schema": "flakeledger-passport/1",
+    "runId": "blind-repair-remeda-funnel-2026-12-25",
+    "receiptId": "de8be83c0bab8d7509821d69217ca4230f19d3528e95de68cd5222c6ff74a24b",
+    "status": "NEEDS_REVIEW",
+    "test": {
+      "id": "src/funnel.test.ts",
+      "framework": "vitest",
+      "baseSha": "dc52692bab50f96e7bda85eadca28eb88cbe27ac"
+    },
+    "observed": {
+      "failures": 14,
+      "runs": 40,
+      "rate": 0.35,
+      "interval95": {
+        "low": 0.2213452887317629,
+        "high": 0.5049411916274231
+      }
+    },
+    "patch": {
+      "diffHash": "d5e665900355ce01c05b9983683bf889f9a5a8f57b9b389e08af6d2a37273f70",
+      "files": [
+        "src/funnel.test.ts"
+      ],
+      "additions": 18,
+      "deletions": 7,
+      "text": "diff --git a/src/funnel.test.ts b/src/funnel.test.ts\nindex 6851fab..cf36011 100644\n--- a/src/funnel.test.ts\n+++ b/src/funnel.test.ts\n@@ -1,13 +1,22 @@\n-import { describe, expect, test, vi } from \"vitest\";\r\n-import { sleep } from \"../test/sleep\";\r\n+import { afterEach, beforeEach, describe, expect, test, vi } from \"vitest\";\r\n import { constant } from \"./constant\";\r\n import { doNothing } from \"./doNothing\";\r\n import { funnel } from \"./funnel\";\r\n \r\n-// We need some non-trivial duration to use in all our tests, to abstract the\r\n-// actual chosen value we use this UnitOfTime (UT) constant. As long as it is a\r\n-// positive integer, the actual value doesn't matter (but the larger it is,\r\n-// the longer the tests would take to run). The number is in milliseconds.\r\n+beforeEach(() => {\r\n+  vi.useFakeTimers();\r\n+});\r\n+\r\n+afterEach(() => {\r\n+  vi.useRealTimers();\r\n+});\r\n+\r\n+// Advance the timers and Date.now() together, independent of scheduler delays.\r\n+async function sleep(ms: number): Promise<void> {\r\n+  await vi.advanceTimersByTimeAsync(ms);\r\n+}\r\n+\r\n+// Unit of time in milliseconds.\r\n const UT = 16;\r\n \r\n // We use this reducer to collect arguments from each invocation so we can test\r\n@@ -547,7 +556,9 @@ describe(\"immediate (===0) timer durations\", () => {\n       expect(mockFn).toHaveBeenCalledTimes(2);\r\n       expect(mockFn).toHaveBeenLastCalledWith([\"b\", \"c\"]);\r\n \r\n-      await sleep(0);\r\n+      // The previous callback scheduled another zero-delay timer. Fake timers\r\n+      // put nested timers on the next tick, not the current one.\r\n+      await vi.advanceTimersToNextTimerAsync();\r\n \r\n       expect(mockFn).toHaveBeenCalledTimes(3);\r\n       expect(mockFn).toHaveBeenLastCalledWith([\"d\", \"e\", \"f\"]);\r\n"
+    },
+    "guards": {
+      "assertionsAfter": 181,
+      "assertionsBefore": 181,
+      "result": "GUARD_OK",
+      "rulesHit": [],
+      "testsAfter": 42,
+      "testsBefore": 42
+    },
+    "proof": {
+      "baseFailedAgain": 2,
+      "baseRuns": 7,
+      "patchedPassed": 27,
+      "patchedFailed": 0,
+      "freshRuns": 20,
+      "assurance": {
+        "confidence": 0.95,
+        "maxRemainingRate": 0.13910834066826516,
+        "needed": 20,
+        "seeded": false,
+        "sufficient": true,
+        "target": 0.18119182410108206
+      }
+    },
+    "agent": {
+      "name": "Tirion",
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "shellSandboxed": true,
+      "estimatedCostUsd": 0.314794
+    },
+    "testsRanIn": "host",
+    "notVerified": [
+      "SonarQube Cloud gate",
+      "Tests outside the replay set",
+      "Remaining failure rates below 13.9% (95% confidence, assuming independent runs)"
+    ],
+    "revert": "git revert fe4b6ea6306e0c8e0be1ef7d81d238086b84d52b",
+    "ledgers": {
+      "attempts": "6a9a67193125b50810ab54968ef923f686ac02cccf92bea4255ce976cbfdbea9",
+      "events": "f35d5dcfc290f271952a8af44e5bfbcbe3bfbc6c3d69122a6e2af396599b946a",
+      "receipts": "9fed9d430a6bd341397be8cf9a388017621d293db4ef20087f2a71077e162139"
+    },
+    "passportHash": "9c6bc21f3e05597e02a38ec84b6ee99a6b339180aa910bd8d6d263648f35514e"
+  }
+]

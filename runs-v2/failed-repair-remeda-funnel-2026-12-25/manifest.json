@@ -1,0 +1,30 @@
+{
+  "runId": "blind-repair-remeda-funnel-2026-12-25",
+  "startUtc": "2026-12-25T09:33:18.919Z",
+  "startIst": "2026-12-25T15:03:18.919+05:30",
+  "commit": "823a86ddd0921f54b7d1802d4c708e4c6171458c",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/funnel.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 44.997733333333336,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 60000
+  },
+  "configHash": "a571c5251d8a7bc551d9cd0da464bf4915cf131db6695b49fef85c5c67b5bc89",
+  "endedAtUtc": "2026-12-25T09:38:48.610Z",
+  "endedAtIst": "2026-12-25T15:08:48.610+05:30"
+}

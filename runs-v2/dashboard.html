@@ -12,18 +12,21 @@ li{display:flex;gap:1rem;padding:.5rem 0}time,code{font: .9rem/1.7 monospace}tim
 div{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.65rem;border-bottom:1px solid var(--line);min-width:4rem}th:first-child{min-width:12rem}footer{margin-top:2rem}
 @media(max-width:700px){li{display:grid;gap:.1rem}}</style>
 <header><b>FlakeLedger</b><h1>All runs</h1><p>Built from the ledgers in runs-v2. Models propose; code and execution decide.</p></header>
-<section><article><strong>Runs</strong>10 of 11 pass their audit</article>
-<article><strong>Verified repairs</strong>5, all waiting for a person to review and merge</article>
-<article><strong>Clean replays</strong>314 passed after repair</article>
-<article><strong>Tirion estimate</strong>$0.12 at list prices, recorded for 1 of 5 repairs</article></section>
+<section><article><strong>Runs</strong>12 of 13 pass their audit</article>
+<article><strong>Verified repairs</strong>6, covering 5 different tests. A person reviews and merges.</article>
+<article><strong>Clean replays</strong>341 passed, across all of these repairs</article>
+<article><strong>Tirion estimate</strong>$0.44 at list prices, recorded for 2 of 6 repairs</article></section>
 <h2>Verified repairs</h2><div><table><thead><tr><th>Test</th><th>Run</th><th>Failed before</th><th>Original, checked again</th><th>Replays after repair</th><th>Failure rates ruled out</th><th>Tests ran in</th><th>Status</th></tr></thead>
-<tbody><tr><th>tests/test_optional.py</th><td>blind-repair-faker-optional-2026-12-25</td><td>7 of 60</td><td>failed 1 of 12</td><td>108 passed, 0 failed</td><td>above 2.8%</td><td>Docker flakeledger-pytest:local</td><td>NEEDS_REVIEW</td></tr>
+<tbody><tr><th>src/funnel.test.ts</th><td>blind-repair-remeda-funnel-2026-12-25</td><td>14 of 40</td><td>failed 2 of 7</td><td>27 passed, 0 failed</td><td>above 13.9%</td><td>host</td><td>NEEDS_REVIEW</td></tr>
+<tr><th>tests/test_optional.py</th><td>blind-repair-faker-optional-2026-12-25</td><td>7 of 60</td><td>failed 1 of 12</td><td>108 passed, 0 failed</td><td>above 2.8%</td><td>Docker flakeledger-pytest:local</td><td>NEEDS_REVIEW</td></tr>
 <tr><th>src/compat/function/debounce.spec.ts</th><td>blind-repair-es-toolkit-debounce-2026-12-25</td><td>8 of 60</td><td>failed 1 of 6</td><td>108 passed, 0 failed</td><td>above 2.8%</td><td>host</td><td>NEEDS_REVIEW</td></tr>
 <tr><th>src/tasks/background-scheduled-task/daemon.test.ts</th><td>blind-repair-node-cron-daemon-2026-12-25</td><td>12 of 40</td><td>failed 6 of 7</td><td>27 passed, 0 failed</td><td>above 13.9%</td><td>host</td><td>NEEDS_REVIEW</td></tr>
 <tr><th>src/tasks/introspection.test.ts</th><td>blind-repair-node-cron-isbusy-2026-12-25</td><td>11 of 40</td><td>failed 1 of 4</td><td>40 passed, 0 failed</td><td>above 8.0%</td><td>host</td><td>NEEDS_REVIEW</td></tr>
 <tr><th>src/tasks/introspection.test.ts</th><td>live-repair-node-cron-isbusy-2026-12-25</td><td>11 of 40</td><td>failed 1 of 5</td><td>31 passed, 0 failed</td><td>above 10.9%</td><td>host</td><td>NEEDS_REVIEW</td></tr></tbody></table></div>
 <h2>Runs</h2><div><table><thead><tr><th>Run</th><th>Started (IST)</th><th>Framework</th><th>Pass</th><th>Fail</th><th>Error</th><th>Audit</th></tr></thead>
-<tbody><tr><th>blind-repair-faker-optional-2026-12-25</th><td>2026-12-25T12:31:29.613+05:30</td><td>pytest in Docker</td><td>53</td><td>7</td><td>0</td><td>PASS</td></tr>
+<tbody><tr><th>blind-repair-remeda-funnel-2026-12-25</th><td>2026-12-25T15:13:38.011+05:30</td><td>vitest</td><td>26</td><td>14</td><td>0</td><td>PASS</td></tr>
+<tr><th>failed-repair-remeda-funnel-2026-12-25</th><td>2026-12-25T15:03:18.919+05:30</td><td>vitest</td><td>24</td><td>16</td><td>0</td><td>PASS</td></tr>
+<tr><th>blind-repair-faker-optional-2026-12-25</th><td>2026-12-25T12:31:29.613+05:30</td><td>pytest in Docker</td><td>53</td><td>7</td><td>0</td><td>PASS</td></tr>
 <tr><th>interrupted-repair-faker-optional-2026-12-25</th><td>2026-12-25T12:02:33.327+05:30</td><td>pytest in Docker</td><td>22</td><td>2</td><td>0</td><td>FAIL</td></tr>
 <tr><th>hunt-reasoning-gym-2026-12-25</th><td>2026-12-25T11:42:09.371+05:30</td><td>pytest in Docker</td><td>60</td><td>0</td><td>0</td><td>PASS</td></tr>
 <tr><th>blind-repair-es-toolkit-debounce-2026-12-25</th><td>2026-12-25T11:21:26.642+05:30</td><td>vitest</td><td>52</td><td>8</td><td>0</td><td>PASS</td></tr>

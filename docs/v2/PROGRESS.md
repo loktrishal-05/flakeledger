@@ -12,8 +12,9 @@ Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `
 | Docker sandbox | Done for Node, Vitest, Jest and pytest |
 | Tirion confined to its worktree | Done; checked on Windows only |
 | Repair Passport, cost estimate | Done |
+| All-runs dashboard | Done, as one offline page |
 | Reproduction, radar | Done |
-| Live Tirion repair of a real flake | Done for four flakes in node-cron, es-toolkit and faker: [results](README.md#live-repairs-by-tirion) |
+| Live Tirion repair of a real flake | Done for five flakes in node-cron, es-toolkit, faker and remeda: [results](README.md#live-repairs-by-tirion) |
 
 ## Tried, not reproduced
 

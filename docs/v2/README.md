@@ -44,8 +44,8 @@ Each case is the version just before the maintainers' own flaky-test fix, in a l
 
 ### Live repairs by Tirion
 
-On 25 December 2026 the full loop repaired four real flakes from three open-source projects: hunt, repair, verification. Every run
-was supervised, nothing was published, and all four pass `verify-run`. Tirion worked on copies that did not contain the
+On 25 December 2026 the full loop repaired five real flakes from four open-source projects: hunt, repair, verification. Every run
+was supervised, nothing was published, and all five pass `verify-run`. Tirion worked on copies that did not contain the
 maintainers' fix.
 
 | Flaky test | Failed in the first 20 runs | Tirion calls | Original code, checked again | Tirion's patch | Evidence |
@@ -54,18 +54,22 @@ maintainers' fix.
 | node-cron daemon events (Vitest) | 7 | 1 | failed 6 of 7 | 27/27 replays passed | [run](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-node-cron-daemon-2026-12-25/tirion.patch) |
 | es-toolkit `debounce` (Vitest) | 2 | 1 | failed 1 of 6 | 108/108 replays passed | [run](../../runs-v2/blind-repair-es-toolkit-debounce-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-es-toolkit-debounce-2026-12-25/tirion.patch) |
 | faker `test_optional` (pytest, in Docker) | 2 | 1 | failed 1 of 12 | 108/108 replays passed | [run](../../runs-v2/blind-repair-faker-optional-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-faker-optional-2026-12-25/tirion.patch), [passport](../../runs-v2/passports/faker-optional.json) |
+| remeda `funnel` (Vitest), second run | 8 | 1 | failed 2 of 7 | 27/27 replays passed | [run](../../runs-v2/blind-repair-remeda-funnel-2026-12-25/morning-report.md), [patch](../../runs-v2/blind-repair-remeda-funnel-2026-12-25/tirion.patch), [passport](../../runs-v2/passports/remeda-funnel.json) |
 
 - **The patches:** `isBusy` waits for the task to start instead of sleeping, the same idea as the maintainers' fix. The daemon and
   `debounce` patches use a fake clock, where the maintainers relaxed an order check and added 10 ms of margin. No patch
   removes a test or an assertion.
+- **remeda needed two runs:** in the [first](../../runs-v2/failed-repair-remeda-funnel-2026-12-25/morning-report.md), Tirion's patch left another test in the file flaky, so replay
+  rejected it. The next attempt stopped when Tirion asked for a command approval. The repair instructions now cover both cases, and a new run on a
+  clean copy passed. That patch uses a fake clock, the same idea as the maintainers' fix.
 - **Why a person still decides:** the faker patch fixes the random seed. The maintainers tried a seed for this test too, then chose
   100 draws instead of 10, because a fixed seed no longer checks the randomness. Replay proves that a test stopped failing, not that it is
-  the best fix. All four ended as `NEEDS_REVIEW`.
-- **How sure:** at 95% confidence, clean replay rules out remaining failure rates above 8.0% (`isBusy`), 13.9% (daemon) and
+  the best fix. All five ended as `NEEDS_REVIEW`.
+- **How sure:** at 95% confidence, clean replay rules out remaining failure rates above 8.0% (`isBusy`), 13.9% (daemon and remeda) and
   2.8% (`debounce` and faker).
-- **Isolation:** faker ran with every V2 protection on: tests in Docker, Tirion confined to its worktree. Tirion's cost estimate for it was
-  $0.12. The three earlier runs predate both the confinement and the cost record.
-- **Caution:** four chosen cases are not a success rate. All fixes are public, so the model may have seen them in training.
+- **Isolation:** faker ran with every V2 protection on: tests in Docker, Tirion confined to its worktree. For remeda, Tirion was confined and the tests
+  ran on the host. Tirion's cost estimate was $0.12 for faker and $0.31 for the accepted remeda run. The three earlier runs predate both the confinement and the cost record.
+- **Caution:** five chosen cases are not a success rate. All fixes are public, so the model may have seen them in training.
 - **Not counted:** an [interrupted faker run](../../runs-v2/interrupted-repair-faker-optional-2026-12-25/README.md) that exposed a recovery bug, now fixed,
   and a [reasoning-gym hunt](../../runs-v2/hunt-reasoning-gym-2026-12-25/morning-report.md) in which the flake never appeared.
 - **Also not counted:** an earlier [`isBusy` run](../../runs-v2/live-repair-node-cron-isbusy-2026-12-25/morning-report.md) also passed,
@@ -80,7 +84,7 @@ confidence needs at the lowest failure rate each hunt supports.
 
 ## Limits
 
-- **Only four live Tirion repairs of real flakes**, in three projects. The six patches in the first table were supplied by hand.
+- **Only five live Tirion repairs of real flakes**, in four projects. The six patches in the first table were supplied by hand.
 - Tirion runs on the host. In a check on this Windows machine it could not write outside its worktree, by file tool or by shell. It can
   still read other files your account can read, and nothing here was checked on macOS or Linux.
 - The Python guards compare structure, not meaning. They cannot tell whether a rewritten assertion checks the same thing;

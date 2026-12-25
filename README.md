@@ -54,14 +54,15 @@ V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after
 | Tests isolated from the host | No | Optional Docker sandbox |
 | Tirion blocked from writing outside its worktree | No | Yes, checked on Windows |
 | Replay a recorded failure with one command | No | `flakeledger repro` |
-| Real open-source flakes repaired by Tirion and verified | 0 | 4, in node-cron, es-toolkit and faker: [results](docs/v2/README.md#live-repairs-by-tirion) |
-| Clean replays of those four patches | None | 283 of 283 |
+| Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
+| Clean replays of those five patches | None | 310 of 310 |
 | Automated tests | 940 | 992 |
 | Line coverage of `src/` | 98.23% | 98.24% |
 | Lines in `src/` | 18,028 | 19,223 |
 
 V2 was measured on one Windows laptop on 25 December 2026. Four of the 992 tests are skipped there because they need zsh, fish, PowerShell 7 or
-a Linux-style `python3`. The four repairs are chosen cases, not a success rate. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
+a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
+second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 
 ## Quick start
 
@@ -595,7 +596,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 | Non-claim | Why |
 | --- | --- |
-| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [four, in node-cron, es-toolkit and faker](docs/v2/README.md#live-repairs-by-tirion) |
+| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [five, in node-cron, es-toolkit, faker and remeda](docs/v2/README.md#live-repairs-by-tirion) |
 | Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each, on base `21270bb` |
 | Not a claim about model quality | Live runs used one small hosted model |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |

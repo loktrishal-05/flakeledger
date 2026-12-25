@@ -1,0 +1,129 @@
+{
+  "change": {
+    "additions": 18,
+    "baseSha": "dc52692bab50f96e7bda85eadca28eb88cbe27ac",
+    "branch": "fix/funnel-e69e68c24316",
+    "candidateSha": "fe4b6ea6306e0c8e0be1ef7d81d238086b84d52b",
+    "deletions": 7,
+    "diffHash": "d5e665900355ce01c05b9983683bf889f9a5a8f57b9b389e08af6d2a37273f70",
+    "files": [
+      "src/funnel.test.ts"
+    ]
+  },
+  "guards": {
+    "assertionsAfter": 181,
+    "assertionsBefore": 181,
+    "result": "GUARD_OK",
+    "rulesHit": [],
+    "testsAfter": 42,
+    "testsBefore": 42
+  },
+  "hash": "19a27b21532d57ef67263fdeef672295a641b88406d8d20ab155bdab99680664",
+  "notVerified": [
+    "SonarQube Cloud gate",
+    "Tests outside the replay set",
+    "Remaining failure rates below 13.9% (95% confidence, assuming independent runs)"
+  ],
+  "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "receiptId": "de8be83c0bab8d7509821d69217ca4230f19d3528e95de68cd5222c6ff74a24b",
+  "replay": {
+    "assurance": {
+      "confidence": 0.95,
+      "maxRemainingRate": 0.13910834066826516,
+      "needed": 20,
+      "seeded": false,
+      "sufficient": true,
+      "target": 0.18119182410108206
+    },
+    "failingSeedsNowPass": 7,
+    "freshPassed": 20,
+    "freshSeeds": [
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "missProbability": 0.00018124545836335003,
+    "p": 0.35
+  },
+  "revert": "git revert fe4b6ea6306e0c8e0be1ef7d81d238086b84d52b",
+  "roles": [
+    "hunter",
+    "fixer",
+    "verifier",
+    "reporter"
+  ],
+  "runId": "blind-repair-remeda-funnel-2026-12-25",
+  "seq": 1,
+  "sonar": {
+    "analysisId": null,
+    "gate": "unknown",
+    "issues": [],
+    "link": null,
+    "newIssues": null,
+    "repairRounds": 0
+  },
+  "status": "NEEDS_REVIEW",
+  "taskId": "funnel-e69e68c24316",
+  "test": {
+    "causeHypothesis": "unknown",
+    "failedSeeds": [
+      1,
+      6,
+      8,
+      9,
+      10,
+      11,
+      13
+    ],
+    "file": "src/funnel.test.ts",
+    "id": "src/funnel.test.ts",
+    "passedSeeds": [
+      2,
+      3,
+      4,
+      5,
+      7,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "verdict": "intermittent"
+  },
+  "tirion": {
+    "attempts": 1,
+    "durationMs": 94838,
+    "exit": 0,
+    "model": "gpt-6.3-astra",
+    "usage": {
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 119708,
+      "estimated_cost_usd": 0.314794,
+      "input_tokens": 148588,
+      "output_tokens": 1566,
+      "reasoning_output_tokens": 119
+    },
+    "version": null
+  }
+}

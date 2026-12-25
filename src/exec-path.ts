@@ -48,3 +48,12 @@ export function resolveExecutable(nameOrPath: string): string {
   }
   throw new Error(`Executable not found on PATH: ${nameOrPath}`);
 }
+
+/** Many Linux and macOS machines install only `python3`. */
+export function pythonCommand(): string {
+  try {
+    return resolveExecutable('python');
+  } catch {
+    return resolveExecutable('python3');
+  }
+}

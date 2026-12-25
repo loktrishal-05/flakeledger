@@ -149,3 +149,12 @@ test('a Python repair may edit the test and the local modules it imports, never 
     ['app/cache.py', 'app/db.py', 'src/pool.py', file, 'tests/util.py'].sort());
   assert.deepEqual(pythonImports('test_a.py', 'def ('), []);
 });
+
+test('python3 is used when there is no python', { skip: process.platform === 'win32' ? 'needs a POSIX executable bit' : false }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'python3-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'python3'), '#!/bin/sh\n', { mode: 0o755 });
+  const source = `import { pythonCommand } from ${JSON.stringify(new URL('../src/exec-path.ts', import.meta.url).href)}; console.log(pythonCommand());`;
+  const { stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8', env: { PATH: dir } });
+  assert.equal(stdout.trim(), join(dir, 'python3'));
+});

@@ -11,8 +11,12 @@ the entry. The submitted code is commit `32243ca`; its evidence in `runs/` is un
 | Verification for unseeded flakes | A timing flake ignores its seed, so the Verifier repeats the original code until it fails again, then sizes the replay from the measured failure rate | Automatic for `--repo` runs |
 | Confidence target | Chooses the number of clean replays for the claim you want. If the run limit is too low, the verdict is `INSUFFICIENT_EVIDENCE` and a person decides | `--confidence 0.95 --detect-rate 0.05 --max-fresh-runs 300` |
 | Supervisor | Restarts a crashed or hung shift with growing waits, stops on a crash loop, waits when memory is low, and keeps the first deadline | `flakeledger supervise --run-dir runs/night --minutes 360 --detach` |
-| Vitest, Jest and pytest | Hunts all three. Vitest and Jest tests can also be repaired; pytest is hunt only, because the guards cannot check Python patches | `"framework": "vitest"` in `flakeledger.json` |
-| Docker sandbox | Runs each hunted and replayed test with no network, read-only source, no root, 1 GB of memory and 2 CPUs. The shift refuses to start without it | `--sandbox docker`, or an image name |
+| Vitest, Jest and pytest | Hunts and repairs all three | `"framework": "vitest"` in `flakeledger.json` |
+| Python guards | Python's own parser reads each patch without running it. Blocks skips, `xfail`, retries, swallowed or unreachable assertions, looser `approx`, pytest hooks and `conftest.py` edits, among others | Automatic for pytest |
+| Tirion confined to its worktree | Tirion's file tool may only edit inside its throwaway worktree, and its shell commands run only under its operating system sandbox: no writes outside, no network | Automatic |
+| Repair Passport | One JSON file per verified repair: failure rate, patch hash, guards, replay proof, cost and what was not proven. Refuses a run that fails its audit; `--check` compares a passport with the ledgers | `flakeledger passport --run-dir <dir> --out passport.json` |
+| Cost | Each report shows Tirion's own cost estimate at list prices. A ChatGPT plan is not billed per call | Automatic |
+| Docker sandbox | Runs each hunted and replayed test with no network, read-only source, no root, 1 GB of memory and 2 CPUs. The shift refuses to start without it | `--sandbox docker`, or an image name. pytest needs an image that has pytest |
 | Reproduction | Replays one recorded failure in a clean worktree at the recorded commit and writes a bundle | `flakeledger repro --run-dir <dir> --out bundle.json` |
 | Radar | Groups the same failure across nights and shows which ones came back after a verified fix | `flakeledger radar runs` |
 | Signed-out Tirion | A revoked sign-in stops further calls, appears in the report, and leaves the test repairable on `resume` | Automatic |
@@ -66,12 +70,15 @@ confidence needs at the lowest failure rate each hunt supports.
 ## Limits
 
 - **Only two live Tirion repairs of real flakes**, both in node-cron. The six patches in the first table were supplied by hand.
-- The sandbox covers the tests, not Tirion, which still runs on the host with your permissions.
+- Tirion runs on the host. In a check on this Windows machine it could not write outside its worktree, by file tool or by shell. It can
+  still read other files your account can read, and nothing here was checked on macOS or Linux.
+- The Python guards compare structure, not meaning. They cannot tell whether a rewritten assertion checks the same thing;
+  a person still reviews every patch.
 - On Windows and macOS the container needs its own Linux dependencies. Put `package.json` in
   `.flakeledger/sandbox/` in the target, install there in a Linux container, and FlakeLedger will use them.
   Without them, native packages fail and the run is recorded as `error`, never as a pass.
 - Sandboxed tests on Windows are slow: about 13 seconds per run here, against about 2.5 on the host. Set `timeoutSec`.
-- pytest is not supported in the sandbox. Tests that write into the source folder fail there.
+- Tests that write into the source folder fail in the sandbox. For pytest, the image must also hold the project's dependencies.
 - Jest has no live test in the sandbox. Vitest was tested live there on node-cron.
 - Supervision survives a killed shift, and with `--detach` it outlives the command that started it. It does not survive a reboot; start the same command again
   and it continues with the first deadline.

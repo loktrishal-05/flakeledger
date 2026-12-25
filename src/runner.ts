@@ -2,7 +2,7 @@ import { canonicalDir } from './cleanup.ts';
 import { safeChildEnv } from './security/env.ts';
 import { spawn } from 'node:child_process';
 import { addAbortListener } from 'node:events';
-import { resolveExecutable } from './exec-path.ts';
+import { pythonCommand, resolveExecutable } from './exec-path.ts';
 import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
 import { testPath } from './target.ts';
@@ -136,7 +136,7 @@ export async function runFile({
     const run = framework === 'node' ? { command: execPath, env: {},
       args: ['--test', `--test-reporter=${new URL('./reporter.ts', import.meta.url).href}`, target ? `./${file}` : path] }
       : frameworkCommand(framework, { cwd: worktree, file, seed, report: reportPath! });
-    return spawn(resolveExecutable(run.command), run.args, {
+    return spawn(run.command === 'python' ? pythonCommand() : resolveExecutable(run.command), run.args, {
       cwd: canonicalDir(worktree),
       detached: process.platform !== 'win32',
       windowsHide: true,

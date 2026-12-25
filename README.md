@@ -39,7 +39,7 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 </div>
 
 > [!NOTE]
-> **V2, built after the hackathon.** This branch adds a supervisor, Vitest/Jest/pytest hunting, a Docker sandbox, confidence-sized replay and tests on real open-source flakes. None of it is part of the submitted entry. See the [V2 guide](docs/v2/README.md).
+> **V2, built after the hackathon.** This branch adds a supervisor, Vitest/Jest/pytest support, a Docker sandbox, confidence-sized replay and tests on real open-source flakes. None of it is part of the submitted entry. See the [V2 guide](docs/v2/README.md).
 
 ## V1 and V2 compared
 
@@ -48,7 +48,7 @@ V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after
 | | V1 (submitted) | V2 (this branch) |
 | --- | --- | --- |
 | Test frameworks it can hunt | 1: `node:test` | 4: `node:test`, Vitest, Jest, pytest |
-| Test frameworks it can repair | 1 | 3 (not pytest) |
+| Test frameworks it can repair | 1 | 4 |
 | After a crash or hang | Someone runs `resume` | `supervise` restarts it |
 | Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
 | Chance that a patch which changes nothing passes the fresh replays, for a test failing 12% of the time (calculated) | 7.8% | 5% or less |
@@ -477,6 +477,7 @@ Counts reconcile with a fresh recount of the ledger.
 | `flakeledger supervise --run-dir <dir> --minutes N [--detach]` | Keep one shift alive: restart after a crash or hang until the deadline (V2) |
 | `flakeledger repro --run-dir <dir> [--out file]` | Replay one recorded failure and write a bundle (V2) |
 | `flakeledger radar [runs-dir ...]` | Link the same failure across runs (V2) |
+| `flakeledger passport --run-dir <dir>` | Export one checkable file per verified repair (V2) |
 | `flakeledger watch <dir>` | Read-only live view of a running shift |
 | `flakeledger redteam [--out file]` | Run cheating patches against the guards |
 | `flakeledger mcp serve [--repo <dir>]` | Serve FlakeLedger tools to MCP clients |

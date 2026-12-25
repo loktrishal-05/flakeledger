@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { resolveExecutable } from './exec-path.ts';
+import { pythonCommand } from './exec-path.ts';
 import { safeChildEnv } from './security/env.ts';
 
 interface Timeout { value: number | null; text: string }
@@ -13,7 +13,7 @@ type Reject = (rule: string, detail: string) => void;
 
 /** Python's own parser reads the source, isolated from the target's modules and environment. Nothing in it is executed. */
 function measure(sources: string[]): (Measured | { error: string })[] {
-  const { status, stdout } = spawnSync(resolveExecutable('python'), ['-I', join(import.meta.dirname, 'python-measure.py')],
+  const { status, stdout } = spawnSync(pythonCommand(), ['-I', join(import.meta.dirname, 'python-measure.py')],
     { input: JSON.stringify(sources), encoding: 'utf8', env: safeChildEnv(), timeout: 20_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   if (status !== 0) throw new Error('Python could not measure the patch');
   return JSON.parse(stdout);

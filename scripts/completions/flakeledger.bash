@@ -13,7 +13,7 @@ _flakeledger() {
         esac
     done
     case $cmd in
-        '') choices+=' exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion' ;;
+        '') choices+=' exec watch sessions models config mcp stats run resume supervise repro radar doctor verify-run report redteam completion' ;;
         sessions) choices+=' list show export import delete verify' ;;
         mcp) choices+=' list test' ;;
         completion) choices+=' bash zsh fish powershell' ;;

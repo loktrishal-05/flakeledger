@@ -4,7 +4,7 @@ import test from "node:test";
 import { completionScript } from "../src/completion.ts";
 import { resolveExecutable } from "../src/exec-path.ts";
 
-const commands = "exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion".split(" ");
+const commands = "exec watch sessions models config mcp stats run resume supervise repro radar doctor verify-run report redteam completion".split(" ");
 for (const shell of ["bash", "zsh", "fish", "powershell"] as const) {
   const script = completionScript(shell);
   test(shell + " covers the CLI vocabulary", () => {

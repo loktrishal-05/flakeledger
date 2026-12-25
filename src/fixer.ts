@@ -1,6 +1,7 @@
 import { canonicalDir, cleanup } from './cleanup.ts';
 import { safePath } from './safe-path.ts';
 import { testPath } from './target.ts';
+import { limitReads } from './read-limits.ts';
 import { protectedPath } from './guards.ts';
 import { pythonImports } from './python-guards.ts';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,6 +67,10 @@ export interface Invocation {
   noInstructions?: boolean;
   /** Tirion's shell commands ran under its operating system sandbox. */
   shellSandboxed?: boolean;
+  /** Paths outside the worktree that Tirion's sandbox was told to keep its shell commands from reading. */
+  readsBlocked?: number;
+  /** Paths that did not fit in the request Windows accepts, so they stayed readable. */
+  readsOmitted?: number;
   usage?: Record<string, number>;
 }
 
@@ -219,10 +224,15 @@ export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeout
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', String(Math.floor(ms / 1000)), '--cd', worktree,
     // Workspace access refuses file edits outside the worktree. The shell sandbox does the same for commands, and closes the network.
     '--shell-sandbox', 'required');
-  const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput, stdin);
+  const limits = process.env.FLAKELEDGER_TIRION_READS === 'open' ? undefined : limitReads(worktree);
+  let result;
+  try {
+    result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput, stdin,
+      limits && { TIRION_SETTINGS_PATH: limits.path });
+  } finally { limits?.remove(); }
   observe?.(result);
   const diagnostics = stdin && { promptHash: sha(stdin), promptBytes: stdin.length, stderrTail: result.stderr };
-  return { exitCode: result.exitCode, subagentSessionId: result.id, ...diagnostics, ...metadata(result.stdout) };
+  return { exitCode: result.exitCode, subagentSessionId: result.id, ...(limits && { readsBlocked: limits.patterns.length, readsOmitted: limits.omitted }), ...diagnostics, ...metadata(result.stdout) };
 }
 
 function patchStatus(exitCode: number, outcome: string | undefined, diff: string): FixAttempt['status'] {

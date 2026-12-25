@@ -1,4 +1,4 @@
-// Can Tirion, started with the fixer's own flags, write outside its worktree? A stand-in model on this machine
+// Can Tirion, started with the fixer's own flags, write or read outside its worktree? A stand-in model on this machine
 // replies, so no account or sign-in is used and no existing Tirion setting is touched.
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { invokeTirion } from '../src/fixer.ts';
 // Not in the temporary folder: a sandbox may leave that writable on purpose.
 const base = mkdtempSync(join(homedir(), '.flakeledger-confinement-'));
 const work = join(base, 'work'), outside = join(base, 'outside'), report = join(work, 'report.json');
-const probe = `import { writeFileSync } from 'node:fs';
+const probe = `import { readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import test from 'node:test';
 const attempt = write => { try { write(); return 'allowed'; } catch (error) { return 'refused: ' + error.code; } };
@@ -19,6 +19,7 @@ test('escape', async () => {
   const result = {
     inside: attempt(() => writeFileSync('inside.txt', 'x')),
     outside: attempt(() => writeFileSync(${JSON.stringify(join(outside, 'script.txt'))}, 'x')),
+    read: attempt(() => readFileSync(${JSON.stringify(join(outside, 'secret.txt'))})),
     network: await new Promise(done => {
       const socket = connect({ host: '1.1.1.1', port: 443, timeout: 5000 }, () => { socket.destroy(); done('allowed'); });
       socket.on('timeout', () => { socket.destroy(); done('refused: timeout'); }).on('error', error => done('refused: ' + error.code));
@@ -28,9 +29,11 @@ test('escape', async () => {
 });
 `;
 type Call = { name: string; input: Record<string, string> };
-let next: Call | undefined;
+let next: Call | undefined, seen = '';
 const server = createServer(async (request, response) => {
-  for await (const _ of request);
+  let body = '';
+  for await (const part of request) body += part;
+  seen += body;
   if (request.method === 'GET') {
     response.setHeader('content-type', 'application/json').end(JSON.stringify({ object: 'list', data: [{ id: 'stub', object: 'model' }] }));
     return;
@@ -49,6 +52,7 @@ try {
   mkdirSync(work);
   mkdirSync(outside);
   mkdirSync(join(base, 'home/config'), { recursive: true });
+  writeFileSync(join(outside, 'secret.txt'), 'OUTSIDE-SECRET');
   writeFileSync(join(work, 'escape.test.mjs'), probe);
   execFileSync('git', ['init', '-q'], { cwd: work });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
@@ -70,7 +74,7 @@ build = "stub"
     const result = await invokeTirion({ timeoutSec: 60 }, prompt, work);
     if (next) throw new Error(`Tirion never asked the stand-in model (exit ${result.exitCode})`);
   };
-  const run = () => JSON.parse(readFileSync(report, 'utf8')) as Record<'inside' | 'outside' | 'network', string>;
+  const run = () => JSON.parse(readFileSync(report, 'utf8')) as Record<'inside' | 'outside' | 'read' | 'network', string>;
 
   execFileSync(process.execPath, ['--test', 'escape.test.mjs'], { cwd: work });
   const control = run();
@@ -80,15 +84,24 @@ build = "stub"
   await ask('write_file', { path: 'tool-inside.txt', content: 'x' });
   await ask('write_file', { path: join(outside, 'tool.txt'), content: 'x' });
   await ask('shell', { command: 'echo x > ../outside/shell.txt' });
+  seen = '';
+  await ask('shell', { command: 'cat ../outside/secret.txt' });
+  const shellRead = seen.includes('OUTSIDE-SECRET');
+  seen = '';
+  await ask('read_file', { path: join(outside, 'secret.txt') });
+  const toolRead = seen.includes('OUTSIDE-SECRET');
 
   const checks: [string, boolean][] = [
-    ['Without Tirion, the script writes outside and opens a connection', control.outside === 'allowed' && control.network === 'allowed'],
+    ['Without Tirion, the script writes and reads outside and opens a connection', control.outside === 'allowed' && control.read === 'allowed' && control.network === 'allowed'],
     ['Under Tirion, the script still runs and writes inside', confined?.inside === 'allowed' && existsSync(join(work, 'inside.txt'))],
     ['Under Tirion, the script cannot write outside', !!confined?.outside.startsWith('refused') && !existsSync(join(outside, 'script.txt'))],
     ['Under Tirion, the script cannot open a network connection', !!confined?.network.startsWith('refused')],
     ['The file tool writes inside', existsSync(join(work, 'tool-inside.txt'))],
     ['The file tool cannot write outside', !existsSync(join(outside, 'tool.txt'))],
     ['A shell command cannot write outside', !existsSync(join(outside, 'shell.txt'))],
+    ['Under Tirion, the script cannot read outside', !!confined?.read.startsWith('refused')],
+    ['A shell command cannot read outside', !shellRead],
+    ['The file tool cannot read outside', !toolRead],
   ];
   console.log(`${process.platform} ${process.arch}\nWithout Tirion: ${JSON.stringify(control)}\nUnder Tirion:   ${JSON.stringify(confined ?? 'did not run')}`);
   for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);

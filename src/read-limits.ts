@@ -1,0 +1,95 @@
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
+
+const windows = process.platform === 'win32';
+// One folder can have several names: Windows short names (JOHNSM~1), or /tmp on macOS.
+const real = (path: string) => { try { return realpathSync.native(path); } catch { return resolve(path); } };
+const same = (path: string) => windows ? resolve(path).toLowerCase() : resolve(path);
+const within = (path: string, dir: string) => `${same(path)}/`.replaceAll('\\', '/').startsWith(`${same(dir)}/`.replaceAll('\\', '/'));
+
+// Windows refuses to start the sandbox if a listed path cannot be opened: registry files held by the system, or the old
+// compatibility links in a home folder. Commands cannot read those either.
+function closed(path: string, entry: Dirent) {
+  if (entry.isSymbolicLink()) return true;
+  try {
+    if (entry.isDirectory()) readdirSync(path);
+    else closeSync(openSync(path, 'r'));
+    return false;
+  } catch { return true; }
+}
+
+/** Everything in `top` except the paths that must stay readable and the folders that lead to them. */
+export function neighbours(top: string, keep: string[]): string[] {
+  let entries;
+  try { entries = readdirSync(top, { withFileTypes: true }); } catch { return []; }
+  return entries.flatMap(entry => {
+    const path = join(top, entry.name);
+    if (keep.some(k => within(path, k))) return [];
+    if (keep.some(k => within(k, path))) return neighbours(path, keep);
+    // The setting takes globs, so a special character in a real name becomes "any one character".
+    if (windows && closed(path, entry)) return [];
+    // The bare folder name is enough: the sandbox refuses everything below it, without listing it first.
+    return [path.replaceAll('\\', '/').replace(/[*?[\]{}]/g, '?')];
+  });
+}
+
+// Windows accepts a sandbox request of at most 32,766 characters. Paths take about twice their length in it.
+const windowsBudget = 14_000;
+const personal = /chrome|edge|brave|firefox|mozilla|opera|vivaldi|credential|vault|password|bitwarden|keepass|dashlane|slack|discord|telegram|signal|whatsapp|outlook|thunderbird|claude|codex|cursor|github|docker|postman/i;
+
+/** Most important first: closest to the top, then applications that hold sign-ins, then other folders, then files. */
+export function fit(patterns: string[], budget = windows ? windowsBudget : Infinity) {
+  const rank = (path: string) => path.split('/').length * 4 + (personal.test(path.split('/').at(-1)!) ? 0 : /\.\w+$/.test(path) ? 2 : 1);
+  const blocked: string[] = [];
+  for (const path of [...patterns].sort((a, b) => rank(a) - rank(b))) {
+    if ((budget -= path.length + 3) < 0) break;
+    blocked.push(path);
+  }
+  return { patterns: blocked, omitted: patterns.length - blocked.length };
+}
+
+/** Tools on PATH and the system's own folders must stay readable, or no test could run. */
+export function toolFolders(env = process.env) {
+  const path = Object.entries(env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? '';
+  return [dirname(process.execPath), ...path.split(delimiter).filter(Boolean)].flatMap(dir =>
+    basename(dir) === 'bin' ? [dir, join(dirname(dir), 'lib')] : [dir]);
+}
+
+export function settingsFile(env = process.env, home = homedir()) {
+  if (env.TIRION_SETTINGS_PATH) return env.TIRION_SETTINGS_PATH;
+  const roots = env.TIRION_HOME ? [env.TIRION_HOME] : windows ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'Tirion')] : [join(home, '.tirion')];
+  return roots.map(root => join(root, 'config', 'user-settings.toml')).find(file => existsSync(file));
+}
+
+/** Add the limits to a copy of the person's settings. Settings that already decide this are left alone. */
+export function withLimits(settings: string, patterns: string[], platform = process.platform) {
+  const header = /^[ \t]*\[permissions\.shell_sandbox\][ \t]*(?:#.*)?$/m;
+  const code = settings.replace(/^[ \t]*#.*$/gm, '');
+  if (/sensitive_read_path_patterns|macos_strict_read_roots/.test(code) || (/shell_sandbox/.test(code) && !header.test(code))) return;
+  const keys = `sensitive_read_path_patterns = ${JSON.stringify(patterns)}${platform === 'darwin' ? '\nmacos_strict_read_roots = true' : ''}`;
+  return header.test(settings) ? settings.replace(header, line => `${line}\n${keys}`) : `${settings.trimEnd()}\n\n[permissions.shell_sandbox]\n${keys}\n`;
+}
+
+/**
+ * Keep Tirion's shell commands from reading the person's other files: their home folder and the repository's neighbours.
+ * A temporary settings file is used for this one run. Returns undefined when that is not possible.
+ */
+export function limitReads(worktree: string, env = process.env, home = homedir(), temp = tmpdir()) {
+  const source = settingsFile(env, home);
+  if (!source) return;
+  const repo = real(resolve(worktree).split(/[\\/]\.flakeledger[\\/]/)[0]!);
+  const tools = toolFolders(env);
+  // A tool can be a link into a folder elsewhere, so both its names stay readable.
+  const keep = [repo, ...[temp, dirname(dirname(source)), ...tools].map(real), ...tools];
+  // A repository directly under the drive or file system root has the system itself as its neighbours.
+  const parent = dirname(repo);
+  const tops = dirname(parent) === parent ? [real(home)] : [real(home), parent];
+  const { patterns, omitted } = fit([...new Set(tops.flatMap(top => neighbours(top, keep)))]);
+  const settings = withLimits(readFileSync(source, 'utf8'), patterns);
+  if (settings === undefined) return;
+  const dir = mkdtempSync(join(tmpdir(), 'flakeledger-tirion-'));
+  const path = join(dir, 'user-settings.toml');
+  writeFileSync(path, settings, { mode: 0o600 });
+  return { path, patterns, omitted, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}

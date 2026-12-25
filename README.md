@@ -56,11 +56,11 @@ V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after
 | Replay a recorded failure with one command | No | `flakeledger repro` |
 | Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
 | Clean replays of those five patches | None | 310 of 310 |
-| Automated tests | 940 | 992 |
+| Automated tests | 940 | 993 |
 | Line coverage of `src/` | 98.23% | 98.24% |
-| Lines in `src/` | 18,028 | 19,223 |
+| Lines in `src/` | 18,028 | 19,288 |
 
-V2 was measured on one Windows laptop on 25 December 2026. Four of the 992 tests are skipped there because they need zsh, fish, PowerShell 7 or
+V2 was measured on one Windows laptop on 25 December 2026. Four of the 993 tests are skipped there because they need zsh, fish, PowerShell 7 or
 a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
 second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 

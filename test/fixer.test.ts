@@ -113,6 +113,8 @@ test('fresh branch, confined argv, filtered environment, bounded prompt and real
   const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
   assert.ok(prompt.includes('actual failure' + ' [REDACTED]'.repeat(4)));
   assert.doesNotMatch(prompt, /OTHER/);
+  assert.match(prompt, /fix every test that can fail this way/);
+  assert.match(prompt, /asking ends this run/);
   assert.equal(prompt.split('</untrusted-data>').length, 2);
   assert.match(prompt, /"passingSeeds":\[3\]/);
   assert.match(prompt, /"seed":7/);

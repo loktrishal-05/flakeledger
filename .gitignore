@@ -19,6 +19,8 @@ coverage/
 
 # scratch logs and media. runs/ is NOT ignored: the run log is a submission requirement
 /runs/demo-local-*/
+# lock files name the machine and hold a random run token
+/runs-v2/**/.lock
 npm-debug.log*
 tmp/
 *.mp4

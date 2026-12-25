@@ -39,13 +39,13 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 </div>
 
 > [!NOTE]
-> **V2, built after the hackathon.** This branch adds a supervisor, Vitest/Jest/pytest support, a Docker sandbox, confidence-sized replay and tests on real open-source flakes. None of it is part of the submitted entry. See the [V2 guide](docs/v2/README.md).
+> **Judging the hackathon entry? Use the [submitted version](https://github.com/loktrishal-05/flakeledger/tree/32243cab0e23c493c983c4a4768a28ebadb094be) (`32243ca`, 23 December 2026).** V2 was built after the deadline and merged into `main` on 25 December 2026. It adds a supervisor, Vitest/Jest/pytest support, a Docker sandbox, confidence-sized replay, a GitHub Action and tests on real open-source flakes. None of it is part of the submitted entry, and the official run's evidence is unchanged. See the [V2 guide](docs/v2/README.md).
 
 ## V1 and V2 compared
 
-V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after the deadline, mostly with Claude Code.
+V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeledger/tree/32243cab0e23c493c983c4a4768a28ebadb094be)). V2 is the current code, built after the deadline, mostly with Claude Code.
 
-| | V1 (submitted) | V2 (this branch) |
+| | V1 (submitted) | V2 (current) |
 | --- | --- | --- |
 | Test frameworks it can hunt | 1: `node:test` | 4: `node:test`, Vitest, Jest, pytest |
 | Test frameworks it can repair | 1 | 4 |

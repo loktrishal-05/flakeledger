@@ -1,6 +1,6 @@
 # V2 progress
 
-Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `32243ca`. Kept on its own branch, not merged into `main`.
+Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `32243ca`. Merged into `main` on 25 December 2026, after the deadline.
 
 | Step | State |
 | --- | --- |

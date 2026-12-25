@@ -17,7 +17,7 @@ Register-ArgumentCompleter -Native -CommandName flakeledger -ScriptBlock {
         }
     }
     switch ($commandName) {
-        '' { $choices += ' exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion' }
+        '' { $choices += ' exec watch sessions models config mcp stats run resume supervise repro radar passport dashboard doctor verify-run report redteam completion' }
         sessions { $choices += ' list show export import delete verify' }
         mcp { $choices += ' list test' }
         completion { $choices += ' bash zsh fish powershell' }

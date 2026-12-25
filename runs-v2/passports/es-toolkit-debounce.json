@@ -1,0 +1,74 @@
+[
+  {
+    "schema": "flakeledger-passport/1",
+    "runId": "blind-repair-es-toolkit-debounce-2026-12-25",
+    "receiptId": "1859a4dc47408935385f7428088b5d988fb4d07cc2dffb7146be92589aced02f",
+    "status": "NEEDS_REVIEW",
+    "test": {
+      "id": "src/compat/function/debounce.spec.ts",
+      "framework": "vitest",
+      "baseSha": "9e45eff80cc9a48f32d1c8ee3c699094bd9b7acf"
+    },
+    "observed": {
+      "failures": 8,
+      "runs": 60,
+      "rate": 0.13333333333333333,
+      "interval95": {
+        "low": 0.06914109480586972,
+        "high": 0.24165159676499615
+      }
+    },
+    "patch": {
+      "diffHash": "7f5d6b7f001b42e2bb120727d2ac02755c6a6b86e62e199d66db63886a3e44d5",
+      "files": [
+        "src/compat/function/debounce.spec.ts"
+      ],
+      "additions": 12,
+      "deletions": 5,
+      "text": "diff --git a/src/compat/function/debounce.spec.ts b/src/compat/function/debounce.spec.ts\nindex 5e30dc2..1dac0d9 100644\n--- a/src/compat/function/debounce.spec.ts\n+++ b/src/compat/function/debounce.spec.ts\n@@ -32,22 +32,29 @@ describe('debounce', () => {\n     expect(func).toHaveBeenCalledTimes(1);\r\n   });\r\n \r\n-  it('should reset the wait time if called again before wait time ends', async () => {\r\n+  it('should reset the wait time if called again before wait time ends', () => {\r\n+    vi.useFakeTimers({ now: 0 });\r\n+    onTestFinished(() => {\r\n+      vi.useRealTimers();\r\n+    });\r\n+\r\n     const func = vi.fn();\r\n     const debounceMs = 50;\r\n     const debouncedFunc = debounce(func, debounceMs);\r\n \r\n     debouncedFunc();\r\n-    await delay(debounceMs / 2);\r\n+    vi.advanceTimersByTime(debounceMs / 2);\r\n     debouncedFunc();\r\n-    await delay(debounceMs / 2);\r\n+    vi.advanceTimersByTime(debounceMs / 2);\r\n     debouncedFunc();\r\n-    await delay(debounceMs / 2);\r\n+    vi.advanceTimersByTime(debounceMs / 2);\r\n     debouncedFunc();\r\n \r\n     expect(func).not.toHaveBeenCalled();\r\n \r\n-    await delay(debounceMs + 1);\r\n+    vi.advanceTimersByTime(debounceMs - 1);\r\n+    expect(func).not.toHaveBeenCalled();\r\n+    vi.advanceTimersByTime(1);\r\n     expect(func).toHaveBeenCalledTimes(1);\r\n   });\r\n \r\n"
+    },
+    "guards": {
+      "assertionsAfter": 72,
+      "assertionsBefore": 71,
+      "result": "GUARD_OK",
+      "rulesHit": [],
+      "testsAfter": 39,
+      "testsBefore": 39
+    },
+    "proof": {
+      "baseFailedAgain": 1,
+      "baseRuns": 6,
+      "patchedPassed": 108,
+      "patchedFailed": 0,
+      "freshRuns": 106,
+      "assurance": {
+        "confidence": 0.95,
+        "maxRemainingRate": 0.027866001245290168,
+        "needed": 106,
+        "seeded": false,
+        "sufficient": true,
+        "target": 0.027866481213768224
+      }
+    },
+    "agent": {
+      "name": "Tirion",
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "shellSandboxed": null,
+      "estimatedCostUsd": null
+    },
+    "testsRanIn": "host",
+    "notVerified": [
+      "SonarQube Cloud gate",
+      "Tests outside the replay set",
+      "Remaining failure rates below 2.8% (95% confidence, assuming independent runs)"
+    ],
+    "revert": "git revert 8789f1a7069873fa1f69b246b2c11084a326a155",
+    "ledgers": {
+      "attempts": "0976f878b198a0f534cca11d1f0fdeeaf2089992118b2cce12c79cad93a4fbb6",
+      "events": "0fe36692d432ff805328cdedc73ccc533b48942b2d0eaca51451d6f749e67916",
+      "receipts": "af387752ea873dc1024ecbb96f7cdf48bd9ff3cd3e9bfbf93dbf1f271bc0c2f0"
+    },
+    "passportHash": "b3002d246ab83a6b51403fa424659cac09e6a74aaf8abac9927fb83b068b206c"
+  }
+]

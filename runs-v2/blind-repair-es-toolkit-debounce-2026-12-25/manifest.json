@@ -1,0 +1,30 @@
+{
+  "runId": "blind-repair-es-toolkit-debounce-2026-12-25",
+  "startUtc": "2026-12-25T05:51:26.642Z",
+  "startIst": "2026-12-25T11:21:26.642+05:30",
+  "commit": "9e45eff80cc9a48f32d1c8ee3c699094bd9b7acf",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/compat/function/debounce.spec.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 39.999766666666666,
+    "maxSeed": 60,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 60000
+  },
+  "configHash": "c4b8b6e376ac6a660ea687d9b23d2d0bd8ea5416eaa26e2ae59dcc4f61ec661c",
+  "endedAtUtc": "2026-12-25T06:16:15.406Z",
+  "endedAtIst": "2026-12-25T11:46:15.406+05:30"
+}

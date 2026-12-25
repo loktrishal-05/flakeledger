@@ -1,0 +1,44 @@
+diff --git a/src/funnel.test.ts b/src/funnel.test.ts
+index 6851fab..cf36011 100644
+--- a/src/funnel.test.ts
++++ b/src/funnel.test.ts
+@@ -1,13 +1,22 @@
+-import { describe, expect, test, vi } from "vitest";
+-import { sleep } from "../test/sleep";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+ import { constant } from "./constant";
+ import { doNothing } from "./doNothing";
+ import { funnel } from "./funnel";
+ 
+-// We need some non-trivial duration to use in all our tests, to abstract the
+-// actual chosen value we use this UnitOfTime (UT) constant. As long as it is a
+-// positive integer, the actual value doesn't matter (but the larger it is,
+-// the longer the tests would take to run). The number is in milliseconds.
++beforeEach(() => {
++  vi.useFakeTimers();
++});
++
++afterEach(() => {
++  vi.useRealTimers();
++});
++
++// Advance the timers and Date.now() together, independent of scheduler delays.
++async function sleep(ms: number): Promise<void> {
++  await vi.advanceTimersByTimeAsync(ms);
++}
++
++// Unit of time in milliseconds.
+ const UT = 16;
+ 
+ // We use this reducer to collect arguments from each invocation so we can test
+@@ -547,7 +556,9 @@ describe("immediate (===0) timer durations", () => {
+       expect(mockFn).toHaveBeenCalledTimes(2);
+       expect(mockFn).toHaveBeenLastCalledWith(["b", "c"]);
+ 
+-      await sleep(0);
++      // The previous callback scheduled another zero-delay timer. Fake timers
++      // put nested timers on the next tick, not the current one.
++      await vi.advanceTimersToNextTimerAsync();
+ 
+       expect(mockFn).toHaveBeenCalledTimes(3);
+       expect(mockFn).toHaveBeenLastCalledWith(["d", "e", "f"]);

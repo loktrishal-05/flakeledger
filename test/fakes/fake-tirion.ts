@@ -16,11 +16,13 @@ if (args.includes('--mode')) {
     '--prompt-permission-mode', 'auto-approve-ask', '--no-subagents', '--timeout', '2', '-C', process.cwd()]);
 } else {
   assert.ok(path === '-' || path.startsWith('@'));
-  assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
-    '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd()]);
+  assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'workspace',
+    '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd(), '--shell-sandbox', 'required']);
   assert.ok(Number(args[10]) > 0);
 }
 for (const key of Object.keys(process.env)) {
+  // macOS adds this to every process itself; no parent can filter it out.
+  if (process.platform === 'darwin' && key === '__CF_USER_TEXT_ENCODING') continue;
   assert.match(key, /^(PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TZ|TIRION_.*)$/i);
   assert.doesNotMatch(key, /_(TOKEN|KEY|PAT|SECRET)$/i);
 }
@@ -83,6 +85,9 @@ if (mode === 'missing') {
   const attempt = Number(prompt.match(/attempt (\d)/)?.[1]);
   if (attempt > 1) assert.equal(data.previous.guardRule, attempt === 2 ? 'skip' : 'retry');
   appendFileSync(data.file, `\n${patches[attempt - 1]}\n`);
+} else if (mode === 'signed-out') {
+  console.error('error: Your sign-in was revoked · sign in again (refresh_token_invalidated)');
+  process.exitCode = 1;
 } else if (mode && mode !== 'retry' && mode !== 'empty' && mode !== 'incomplete') {
   process.exitCode = Number(mode);
 } else if (mode !== 'empty') {

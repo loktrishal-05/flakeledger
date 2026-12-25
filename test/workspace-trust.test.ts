@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import test, { type TestContext } from 'node:test';
 import { loadConfig } from '../src/config/load.ts';
-import { isTrusted, recordTrust, trustPath, workspaceIdentity } from '../src/config/trust.ts';
+import { isTrusted, recordTrust, trustCommand, trustPath, workspaceIdentity } from '../src/config/trust.ts';
 import { listModels, resolveModel } from '../src/agent/providers.ts';
 import { McpManager } from '../src/agent/mcp.ts';
 import { evaluate } from '../src/agent/permissions.ts';
@@ -47,6 +47,27 @@ test('trust binds the canonical root and config digest; corruption fails closed'
   appendFileSync(path, 'broken');
   assert.equal(isTrusted(workspaceIdentity(cwd), path), false);
   await assert.rejects(recordTrust(identity, path, 'add'), /Invalid workspace trust store/);
+});
+
+test('the trust command adds, lists, reports and removes trust, and a config edit revokes it', async t => {
+  const { cwd, env, project } = workspace(t);
+  const before = process.env.FLAKELEDGER_DATA_DIR;
+  process.env.FLAKELEDGER_DATA_DIR = env.FLAKELEDGER_DATA_DIR;
+  t.after(() => { if (before === undefined) delete process.env.FLAKELEDGER_DATA_DIR; else process.env.FLAKELEDGER_DATA_DIR = before; });
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { lines.push(line); });
+  const run = async (action: string) => { await trustCommand(cwd, [action]); return lines.at(-1); };
+  project({ theme: 'daybook' });
+  assert.equal(await run('status'), 'inspection-only');
+  await run('add');
+  assert.equal(await run('status'), 'trusted');
+  assert.equal(JSON.parse((await run('list'))!).length, 1);
+  project({ theme: 'other' });
+  assert.equal(await run('status'), 'inspection-only');
+  await run('remove');
+  assert.deepEqual(JSON.parse((await run('list'))!), []);
+  await assert.rejects(trustCommand(cwd, ['grant']), RangeError);
+  await assert.rejects(trustCommand(cwd, []), RangeError);
 });
 
 test('untrusted project servers and credentials are absent; trust cannot grant project permissions or redirect keys', async t => {

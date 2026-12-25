@@ -1,0 +1,74 @@
+[
+  {
+    "schema": "flakeledger-passport/1",
+    "runId": "blind-repair-faker-optional-2026-12-25",
+    "receiptId": "7d5b51568c3e5432b84787f5899cf7c610e0afe400863078052c4d1193f8b037",
+    "status": "NEEDS_REVIEW",
+    "test": {
+      "id": "tests/test_optional.py",
+      "framework": "pytest",
+      "baseSha": "cd17687fdb94252676677b985c17cf4fbda6d394"
+    },
+    "observed": {
+      "failures": 7,
+      "runs": 60,
+      "rate": 0.11666666666666667,
+      "interval95": {
+        "low": 0.0576772064005603,
+        "high": 0.2217878802417086
+      }
+    },
+    "patch": {
+      "diffHash": "743ec247843dceec7f97bfd08b1c4fcdc1d43031541d7228a7471c5ef8974f77",
+      "files": [
+        "tests/test_optional.py"
+      ],
+      "additions": 1,
+      "deletions": 0,
+      "text": "diff --git a/tests/test_optional.py b/tests/test_optional.py\nindex 8725521..b0b3666 100644\n--- a/tests/test_optional.py\n+++ b/tests/test_optional.py\n@@ -6,6 +6,7 @@ from faker import Faker\n class TestOptionalClass:\r\n     def test_optional(self) -> None:\r\n         fake = Faker()\r\n+        fake.seed_instance(0)\r\n \r\n         assert {fake.optional.boolean() for _ in range(10)} == {True, False, None}\r\n \r\n"
+    },
+    "guards": {
+      "assertionsAfter": 5,
+      "assertionsBefore": 5,
+      "result": "GUARD_OK",
+      "rulesHit": [],
+      "testsAfter": 5,
+      "testsBefore": 5
+    },
+    "proof": {
+      "baseFailedAgain": 1,
+      "baseRuns": 12,
+      "patchedPassed": 108,
+      "patchedFailed": 0,
+      "freshRuns": 106,
+      "assurance": {
+        "confidence": 0.95,
+        "maxRemainingRate": 0.027866001245290168,
+        "needed": 106,
+        "seeded": false,
+        "sufficient": true,
+        "target": 0.027866481213768224
+      }
+    },
+    "agent": {
+      "name": "Tirion",
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "shellSandboxed": true,
+      "estimatedCostUsd": 0.124453
+    },
+    "testsRanIn": "Docker flakeledger-pytest:local",
+    "notVerified": [
+      "SonarQube Cloud gate",
+      "Tests outside the replay set",
+      "Remaining failure rates below 2.8% (95% confidence, assuming independent runs)"
+    ],
+    "revert": "git revert 7600b1e1c7950c03ca19184a6ed2c31f0ddc8156",
+    "ledgers": {
+      "attempts": "a1fed6fca67e8aa9b1a7270315936ec7c14ec0b78bdfb417e0eee0eb3bec9714",
+      "events": "6fc5358599d5806ddc4fafc9e029aa42190a80e231dd7f30c2a0f3712bedb917",
+      "receipts": "648a66f0dd5caa67a6ccd3af5aba8e70d5d7a072a321b21c7c3999e9813014a4"
+    },
+    "passportHash": "0eb3790c9eecc8d366c183f0f3d081329d379d2b38a2f68f6c8981c3972f8dd4"
+  }
+]

@@ -3,6 +3,7 @@ import { renderDashboard } from './dashboard.ts';
 import { safePath } from './safe-path.ts';
 import { budgetTotals } from './budget.ts';
 import { classify } from './classify.ts';
+import { seedReach } from './frameworks.ts';
 import { scrub, type LedgerRecord } from './ledger.ts';
 import type { Verified } from './verifier.ts';
 import { ist, readAttempts, readLedger, readManifest } from './run-data.ts';
@@ -25,6 +26,14 @@ function verificationSummary(records: LedgerRecord[], events: LedgerRecord[]) {
     summaries.push(`- ${testId}: replay seeds: ${samples.map(s => s.seed).join(', ') || 'none'}; ` +
       `passes: ${passed}/${samples.length}; missProbability: ${evidence?.missProbability ?? 'N/A'}; ` +
       `${check.verdict}; final: ${last.finalState ?? last.state}`);
+    // Older ledgers have no assurance, and their reports must still match byte for byte.
+    const assurance = evidence?.assurance;
+    if (assurance && check.verdict === 'REPLAY_OK') {
+      summaries.push(`  - Clean replay rules out remaining failure rates above ${(100 * assurance.maxRemainingRate).toFixed(1)}% ` +
+        `(${100 * assurance.confidence}% confidence, assuming independent runs); seed controls the failure: ${assurance.seeded ? 'yes' : 'no'}`);
+    } else if (assurance && check.verdict === 'INSUFFICIENT_EVIDENCE') {
+      summaries.push(`  - Needed ${assurance.needed} fresh runs, but the limit allowed ${evidence.freshSeeds!.length}`);
+    }
     const repair = events.find(e => e.testId === testId && e.action === 'sonar_repair_requested');
     if (Array.isArray(repair?.sonarIssues)) {
       summaries.push(`  - SonarQube issues sent back to Tirion: ${repair.sonarIssues.length}; round result: ${last.finalState ?? last.state}`);
@@ -89,7 +98,7 @@ function timeline(runDir: string) {
   const fixes = fixGroups.map(([id, records]) => {
     const last = records.at(-1)!;
     const attempts = records.filter(e => e.action === 'fix_finished').map(e =>
-      `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}`);
+      `  - Attempt ${e.attempt}: ${e.state}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}; Tirion: ${e.sessionId ?? 'unavailable'}${e.reason === 'sign_in_required' ? '; Tirion needs you to sign in again, then resume this run' : ''}`);
     return [`- ${id}: ${last.attempt} attempt(s), final: ${last.finalState ?? last.state}`,
       ...attempts, ...records.filter(e => e.action === 'verification_finished').map(e =>
         `  - Verification ${e.attempt}: ${e.verdict}${e.guardRule ? ` (guard: ${e.guardRule})` : ''}`),
@@ -180,7 +189,11 @@ export function reportData(runDir: string) {
     '## Verdicts', '', [...verdicts].map(([name, count]) => `${name}: ${count}`).join(', '), '',
     '| Test | Verdict | Pass | Fail | Error | Failing seeds | Observed fail rate |',
     '| --- | --- | ---: | ---: | ---: | --- | ---: |', ...table, '',
-    ...(manifest.target ? ['FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
+    ...(manifest.config?.sandbox ? [`Tests ran in Docker (${manifest.config.sandbox}): no network, read-only source, no host credentials. Tirion ran on the host.`, ''] : []),
+    // Older runs did not record this, and their reports must still match.
+    ...(history.events.some(event => event.shellSandboxed === true) ? ['Tirion\'s shell commands ran under its operating system sandbox.', ''] : []),
+    ...(manifest.target ? [manifest.framework ? `Test framework: ${manifest.framework}. Seed reaches ${seedReach[manifest.framework]}.`
+      : 'FLAKE_SEED supplied; seeded: unknown. Tests ignoring it are plain repetitions.', '',
       ...(manifest.dirty ? ['Target working tree was dirty (--allow-dirty).', ''] : []),
       ...(!manifest.sonarProjectKey ? ['Sonar gate: unknown (no sonarProjectKey configured).', ''] : [])] : []),
     `## Comparison with ${manifest.target ? 'flakeledger.json' : 'fixture/MANIFEST.json'}`, '',

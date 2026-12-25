@@ -1,0 +1,89 @@
+name: V2 checks
+
+on:
+  push:
+    branches: [post-hackathon-v2]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - name: Real command line, with the system's own temporary folder
+        run: node --test test/action.test.ts
+      # On macOS the temporary folder is a symbolic link. Many tests pass it straight to internals that the
+      # command line always gives a resolved path.
+      - run: TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" npm test
+
+  confinement:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            file: tirion-aarch64-apple-darwin.tar.gz
+            sha256: f676d328a5c9e4a0054b3cdfdf7a56d7a76915e25f72ec80609666584e7d7ab2
+          - os: ubuntu-latest
+            file: tirion-x86_64-unknown-linux-musl.tar.gz
+            sha256: 1f6485f557e6669a2d766d57c0500490cc8fe2ecbd40a606ba7b7773d5b0529e
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Install Tirion and verify its checksum
+        env:
+          FILE: ${{ matrix.file }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$FILE" "https://github.com/tirioncode/tirion/releases/download/v0.5.0.983/$FILE"
+          echo "$SHA256  $FILE" | shasum -a 256 -c -
+          mkdir -p tirion-bin && tar -xzf "$FILE" -C tirion-bin
+          echo "$RUNNER_TEMP/tirion-bin" >> "$GITHUB_PATH"
+      - name: Try to escape Tirion's sandbox
+        run: node scripts/check-confinement.ts
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Make a small project with known flaky tests
+        run: |
+          mkdir sample && cp -r fixture sample/ && cd sample
+          echo '{"type":"module"}' > package.json
+          echo '{"tests":["fixture/flaky/random.test.ts","fixture/stable/control.test.ts"],"allowedEdit":"test-and-imports"}' > flakeledger.json
+          git init -q && git add . && git -c user.name=sample -c user.email=sample@example.invalid commit -qm sample
+      - id: hunt
+        uses: loktrishal-05/flakeledger@92c899edb8e47461cc4b02c8461395aea81452a3 # post-hackathon-v2
+        with:
+          path: sample
+          minutes: '3'
+          max-seed: '20'
+      - name: Exactly one of the two tests is flaky
+        env:
+          FLAKY: ${{ steps.hunt.outputs.flaky }}
+        run: test "$FLAKY" = 1

@@ -1,0 +1,12 @@
+diff --git a/tests/test_optional.py b/tests/test_optional.py
+index 8725521..b0b3666 100644
+--- a/tests/test_optional.py
++++ b/tests/test_optional.py
+@@ -6,6 +6,7 @@ from faker import Faker
+ class TestOptionalClass:
+     def test_optional(self) -> None:
+         fake = Faker()
++        fake.seed_instance(0)
+ 
+         assert {fake.optional.boolean() for _ in range(10)} == {True, False, None}
+ 

@@ -1,0 +1,31 @@
+{
+  "runId": "blind-repair-reasoning-gym-2026-12-25",
+  "startUtc": "2026-12-25T06:12:09.371Z",
+  "startIst": "2026-12-25T11:42:09.371+05:30",
+  "commit": "f82e9c103928673be999d2d0b69e6c63f4d98818",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "tests/test_knight_swap.py"
+    }
+  ],
+  "target": true,
+  "framework": "pytest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 179.99963333333332,
+    "maxSeed": 60,
+    "sliceSeeds": 60,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 3,
+    "timeoutMs": 120000,
+    "sandbox": "flakeledger-rgym:local"
+  },
+  "configHash": "6c6e993ca1b599fe0e90b88a156a2862806534e0834cc51adf5567f6266e3650",
+  "endedAtUtc": "2026-12-25T06:30:42.752Z",
+  "endedAtIst": "2026-12-25T12:00:42.752+05:30"
+}

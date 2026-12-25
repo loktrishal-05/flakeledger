@@ -1,0 +1,348 @@
+{
+  "id": "workflow_checkpoint_6dd2211c-c21e-4f7b-b284-bf482852f9b6",
+  "phase": "finished",
+  "superstep": 7,
+  "createdAt": "2026-12-25T04:45:15.942Z",
+  "completedNodeIds": [
+    "input",
+    "attempts",
+    "classify",
+    "fixer",
+    "verifier",
+    "reporter",
+    "report",
+    "final"
+  ],
+  "scheduledNodeIds": [
+    "input",
+    "attempts",
+    "classify",
+    "fixer",
+    "verifier",
+    "reporter",
+    "report",
+    "final"
+  ],
+  "matchedEdgeIds": [
+    "input-attempts",
+    "attempts-classify",
+    "classify-fixer",
+    "fixer-verifier",
+    "verifier-reporter",
+    "reporter-report",
+    "report-final"
+  ],
+  "nextNodeIds": [],
+  "state": {
+    "input": "57d24b36-fffc-4e73-af02-0b9ceeecc3c4",
+    "nodes": {
+      "input": "57d24b36-fffc-4e73-af02-0b9ceeecc3c4",
+      "attempts": {
+        "id": "tool_call_0d8d3ea9-d111-4dad-9f43-ee025eb74729",
+        "name": "run_attempts",
+        "ok": true,
+        "content": "complete",
+        "metadata": {
+          "durationMs": 231451
+        }
+      },
+      "classify": {
+        "id": "tool_call_18d2feb1-2f83-4614-80d2-81a9dd97e060",
+        "name": "classify",
+        "ok": true,
+        "content": {
+          "attempts": 40,
+          "verdicts": {
+            "intermittent": 1
+          },
+          "prose": "Review the failing seeds for details."
+        },
+        "metadata": {
+          "durationMs": 10
+        }
+      },
+      "fixer": {
+        "id": "tool_call_d9a510a2-3efd-44ce-aa05-54e089bae1c6",
+        "name": "fixer",
+        "ok": true,
+        "content": {
+          "candidates": []
+        },
+        "metadata": {
+          "durationMs": 18
+        }
+      },
+      "verifier": {
+        "id": "tool_call_b1cbda68-8c25-4bc9-b64c-cffd49fbc45a",
+        "name": "verifier",
+        "ok": true,
+        "content": {
+          "verdicts": []
+        },
+        "metadata": {
+          "durationMs": 12
+        }
+      },
+      "reporter": {
+        "id": "run_4cd24c2d-9e17-45b0-8f28-58aecbf35f51",
+        "agentId": "reporter",
+        "sessionId": "session_64cbabc3-3cd2-4f47-ad4b-b365ff1937f6",
+        "traceId": "trace_f149c0cd-a54b-4795-8d23-dccc992f298c",
+        "content": "Echo: Review the failing seeds for details.",
+        "toolResults": [],
+        "learningItems": 0,
+        "memoriesWritten": 0
+      },
+      "report": {
+        "id": "tool_call_5d6edd30-68d4-4286-9dda-93a9ef75a6fb",
+        "name": "write_report",
+        "ok": true,
+        "content": "morning-report.md",
+        "metadata": {
+          "durationMs": 25
+        }
+      },
+      "final": "morning-report.md"
+    },
+    "steps": [
+      {
+        "nodeId": "input",
+        "kind": "input",
+        "status": "succeeded",
+        "superstep": 0,
+        "startedAt": "2026-12-25T04:41:24.316Z",
+        "endedAt": "2026-12-25T04:41:24.317Z",
+        "input": "57d24b36-fffc-4e73-af02-0b9ceeecc3c4",
+        "output": "57d24b36-fffc-4e73-af02-0b9ceeecc3c4"
+      },
+      {
+        "nodeId": "attempts",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 1,
+        "startedAt": "2026-12-25T04:41:24.329Z",
+        "endedAt": "2026-12-25T04:45:15.781Z",
+        "input": "57d24b36-fffc-4e73-af02-0b9ceeecc3c4",
+        "output": {
+          "id": "tool_call_0d8d3ea9-d111-4dad-9f43-ee025eb74729",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 231451
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_0d8d3ea9-d111-4dad-9f43-ee025eb74729",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 231451
+          }
+        }
+      },
+      {
+        "nodeId": "classify",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 2,
+        "startedAt": "2026-12-25T04:45:15.796Z",
+        "endedAt": "2026-12-25T04:45:15.807Z",
+        "input": {
+          "id": "tool_call_0d8d3ea9-d111-4dad-9f43-ee025eb74729",
+          "name": "run_attempts",
+          "ok": true,
+          "content": "complete",
+          "metadata": {
+            "durationMs": 231451
+          }
+        },
+        "output": {
+          "id": "tool_call_18d2feb1-2f83-4614-80d2-81a9dd97e060",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 40,
+            "verdicts": {
+              "intermittent": 1
+            },
+            "prose": "Review the failing seeds for details."
+          },
+          "metadata": {
+            "durationMs": 10
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_18d2feb1-2f83-4614-80d2-81a9dd97e060",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 40,
+            "verdicts": {
+              "intermittent": 1
+            },
+            "prose": "Review the failing seeds for details."
+          },
+          "metadata": {
+            "durationMs": 10
+          }
+        }
+      },
+      {
+        "nodeId": "fixer",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 3,
+        "startedAt": "2026-12-25T04:45:15.821Z",
+        "endedAt": "2026-12-25T04:45:15.840Z",
+        "input": {
+          "id": "tool_call_18d2feb1-2f83-4614-80d2-81a9dd97e060",
+          "name": "classify",
+          "ok": true,
+          "content": {
+            "attempts": 40,
+            "verdicts": {
+              "intermittent": 1
+            },
+            "prose": "Review the failing seeds for details."
+          },
+          "metadata": {
+            "durationMs": 10
+          }
+        },
+        "output": {
+          "id": "tool_call_d9a510a2-3efd-44ce-aa05-54e089bae1c6",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 18
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_d9a510a2-3efd-44ce-aa05-54e089bae1c6",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 18
+          }
+        }
+      },
+      {
+        "nodeId": "verifier",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 4,
+        "startedAt": "2026-12-25T04:45:15.849Z",
+        "endedAt": "2026-12-25T04:45:15.862Z",
+        "input": {
+          "id": "tool_call_d9a510a2-3efd-44ce-aa05-54e089bae1c6",
+          "name": "fixer",
+          "ok": true,
+          "content": {
+            "candidates": []
+          },
+          "metadata": {
+            "durationMs": 18
+          }
+        },
+        "output": {
+          "id": "tool_call_b1cbda68-8c25-4bc9-b64c-cffd49fbc45a",
+          "name": "verifier",
+          "ok": true,
+          "content": {
+            "verdicts": []
+          },
+          "metadata": {
+            "durationMs": 12
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_b1cbda68-8c25-4bc9-b64c-cffd49fbc45a",
+          "name": "verifier",
+          "ok": true,
+          "content": {
+            "verdicts": []
+          },
+          "metadata": {
+            "durationMs": 12
+          }
+        }
+      },
+      {
+        "nodeId": "reporter",
+        "kind": "agent",
+        "status": "succeeded",
+        "superstep": 5,
+        "startedAt": "2026-12-25T04:45:15.873Z",
+        "endedAt": "2026-12-25T04:45:15.877Z",
+        "input": "Review the failing seeds for details.",
+        "output": {
+          "id": "run_4cd24c2d-9e17-45b0-8f28-58aecbf35f51",
+          "agentId": "reporter",
+          "sessionId": "session_64cbabc3-3cd2-4f47-ad4b-b365ff1937f6",
+          "traceId": "trace_f149c0cd-a54b-4795-8d23-dccc992f298c",
+          "content": "Echo: Review the failing seeds for details.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "runtimeRunId": "run_4cd24c2d-9e17-45b0-8f28-58aecbf35f51",
+        "runtimeTraceId": "trace_f149c0cd-a54b-4795-8d23-dccc992f298c"
+      },
+      {
+        "nodeId": "report",
+        "kind": "tool",
+        "status": "succeeded",
+        "superstep": 6,
+        "startedAt": "2026-12-25T04:45:15.890Z",
+        "endedAt": "2026-12-25T04:45:15.917Z",
+        "input": {
+          "id": "run_4cd24c2d-9e17-45b0-8f28-58aecbf35f51",
+          "agentId": "reporter",
+          "sessionId": "session_64cbabc3-3cd2-4f47-ad4b-b365ff1937f6",
+          "traceId": "trace_f149c0cd-a54b-4795-8d23-dccc992f298c",
+          "content": "Echo: Review the failing seeds for details.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "output": {
+          "id": "tool_call_5d6edd30-68d4-4286-9dda-93a9ef75a6fb",
+          "name": "write_report",
+          "ok": true,
+          "content": "morning-report.md",
+          "metadata": {
+            "durationMs": 25
+          }
+        },
+        "toolResult": {
+          "id": "tool_call_5d6edd30-68d4-4286-9dda-93a9ef75a6fb",
+          "name": "write_report",
+          "ok": true,
+          "content": "morning-report.md",
+          "metadata": {
+            "durationMs": 25
+          }
+        }
+      },
+      {
+        "nodeId": "final",
+        "kind": "output",
+        "status": "succeeded",
+        "superstep": 7,
+        "startedAt": "2026-12-25T04:45:15.930Z",
+        "endedAt": "2026-12-25T04:45:15.930Z",
+        "input": "morning-report.md",
+        "output": "morning-report.md"
+      }
+    ]
+  },
+  "graphFingerprint": "85f1406b0cf058c262859065e833ed79440bca885b07076f208603cc014658a0"
+}

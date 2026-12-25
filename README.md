@@ -38,6 +38,35 @@ FlakeLedger is an overnight agent crew for flaky tests. It hunts intermittent te
 
 </div>
 
+> [!NOTE]
+> **Judging the hackathon entry? Use the [submitted version](https://github.com/loktrishal-05/flakeledger/tree/32243cab0e23c493c983c4a4768a28ebadb094be) (`32243ca`, 23 December 2026).** V2 was built after the deadline and merged into `main` on 25 December 2026. It adds a supervisor, Vitest/Jest/pytest support, a Docker sandbox, confidence-sized replay, a GitHub Action and tests on real open-source flakes. None of it is part of the submitted entry, and the official run's evidence is unchanged. See the [V2 guide](docs/v2/README.md).
+
+## V1 and V2 compared
+
+V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeledger/tree/32243cab0e23c493c983c4a4768a28ebadb094be)). V2 is the current code, built after the deadline, mostly with Claude Code.
+
+| | V1 (submitted) | V2 (current) |
+| --- | --- | --- |
+| Test frameworks it can hunt | 1: `node:test` | 4: `node:test`, Vitest, Jest, pytest |
+| Test frameworks it can repair | 1 | 4 |
+| After a crash or hang | Someone runs `resume` | `supervise` restarts it |
+| Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
+| Tests isolated from the host | No | Optional Docker sandbox |
+| Tirion blocked from writing outside its worktree | No | Yes, checked on Windows, Linux and macOS |
+| Test suite passes on | Windows, Linux | Windows, Linux, macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808) |
+| Hunt flaky tests from GitHub Actions | No | [Yes](docs/v2/README.md#github-action), finding only |
+| Replay a recorded failure with one command | No | `flakeledger repro` |
+| Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
+| Clean replays of those five patches | None | 310 of 310 |
+| Automated tests | 940 | 996 |
+| Line coverage of `src/` | 98.23% | 98.24% |
+| [Agent benchmark](#agent-benchmark): verified with FlakeLedger | 14 of 16 | 12 of 16 |
+| Lines in `src/` | 18,028 | 19,288 |
+
+V2 was measured on one Windows laptop on 25 December 2026; the Linux and macOS results come from GitHub's runners. Four of the 996 tests are skipped on the laptop because they need zsh, fish, PowerShell 7 or
+a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
+second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
+
 ## Quick start
 
 > [!TIP]
@@ -372,21 +401,25 @@ stateDiagram-v2
 
 <div align="center">
 
-<img src="docs/img/benchmark.svg" alt="Agent Arena: verified fixes per agent, bare vs with FlakeLedger" width="88%">
+<img src="docs/img/benchmark-v2.svg" alt="Agent Arena on V2: verified fixes per agent, bare vs with FlakeLedger" width="88%">
 
 </div>
 
-| Agent | Model | Bare: verified | Bare: false "fixed" claims | With FlakeLedger: verified |
-| --- | --- | :---: | :---: | :---: |
-| Tirion | `gpt-6.3-astra` (its default) | 3/3 <sub>(1 cell interrupted)</sub> | 0 | **4/4** |
-| Codex CLI | `gpt-6.2-sol` | 3/4 | **1** | 3/4 |
-| OpenCode | `deepseek-v4.1-flash-free` | 2/4 | **1** | 3/4 |
-| Claude Code | `claude-opus-5-5` | 4/4 | 0 | **4/4** |
-| **Total** | | **12/15** | **2** | **14/16** |
+| Agent | V1 bare | V1 with FlakeLedger | V2 bare | V2 with FlakeLedger |
+| --- | :---: | :---: | :---: | :---: |
+| Tirion | 3/3 <sub>(1 cell interrupted)</sub> | 4/4 | 2/4 | 3/4 |
+| Codex CLI | 3/4 | 3/4 | 2/4 | 1/4 |
+| OpenCode | 2/4 | 3/4 | 3/4 | 4/4 |
+| Claude Code | 4/4 | 4/4 | 4/4 | 4/4 |
+| **Total verified** | **12/15** | **14/16** | **11/16** | **12/16** |
+| False "fixed" claims | 1 | n/a | 0 | n/a |
+
+[V1 run](runs/arena-2026-12-21-r2/README.md), 21 December 2026 ([chart](docs/img/benchmark.svg)). [V2 run](benchmarks-v2/arena-2026-12-25/README.md), 25 December 2026.
 
 > [!IMPORTANT]
-> **What it shows:** two bare agents said "fixed" when replay showed the flake was still there. With FlakeLedger a claim never becomes a fix; only replay can.<br>
-> **What it does not show:** that one agent is better than another, or a large accuracy gain. On the 15 paired cells the arms differ by one cell (12/15 bare vs 13/15 with FlakeLedger).
+> **V2 did not score higher here.** Both runs have one try per cell, and the gap between the arms is one paired cell each time, so neither shows an accuracy gain from FlakeLedger or from V2.<br>
+> **What it does show:** in V1, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.<br>
+> **Why some V2 cells failed:** agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid. [Details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong).
 
 <details>
 <summary><b>Method and disclosures</b></summary>
@@ -394,9 +427,11 @@ stateDiagram-v2
 <br>
 
 - **Scope:** 4 synthetic flaky tests (clock, random, order, timing) × 4 agents × 2 arms, one run each. Not a general coding benchmark.
-- **Base commit:** the run measured `21270bb` (tag `arena-r2-base`). Later features, including flake memory, the stdin prompt and the MCP server, are not part of this measurement.
+- **Base commits:** V1 measured `21270bb` (tag `arena-r2-base`), before flake memory, the stdin prompt and the MCP server. V2 measured `2cb0ee1`.
+- **Models:** Tirion `gpt-6.3-astra`, Codex `gpt-6.2-sol`, OpenCode `deepseek-v4.1-flash-free`. Claude Code used `claude-opus-5-5` in V1 and `claude-opus-5-6` in V2.
+- **Correction, 25 December 2026:** this page used to say 2 false claims for V1. The harness had counted Codex's "No edits made" as a claim. The raw files are unchanged.
 - **Tools:** Claude Code and OpenCode ran without shell or web tools; Codex ran with `workspace-write` and the Windows MXC sandbox; Tirion ran with workspace access. Models are the ones each preflight recorded.
-- **Run once:** it is the only valid run and will not be rerun. One Tirion bare cell was killed when memory was freed mid-cell; it is recorded `interrupted` and was not retried.
+- **V1 ran once:** it is the only valid V1 run. One Tirion bare cell was killed when memory was freed mid-cell; it is recorded `interrupted` and was not retried.
 - **Invalid first run:** an earlier run had harness defects. It is [kept as evidence](runs/arena-2026-12-21-harness-invalid/README.md).
 
 [Run README](runs/arena-2026-12-21-r2/README.md) · [summary](runs/arena-2026-12-21-r2/summary.md) · [harness](scripts/arena.ts)
@@ -451,6 +486,11 @@ Counts reconcile with a fresh recount of the ledger.
 | `flakeledger resume --run-dir <dir>` | Continue after a stop or crash without repeating durable work |
 | `flakeledger report --run-dir <dir>` | Rebuild the morning report from the ledgers |
 | `flakeledger verify-run --run-dir <dir> [--official] [--online]` | Audit chains, completions, report, timing, redaction and PR heads |
+| `flakeledger supervise --run-dir <dir> --minutes N [--detach]` | Keep one shift alive: restart after a crash or hang until the deadline (V2) |
+| `flakeledger repro --run-dir <dir> [--out file]` | Replay one recorded failure and write a bundle (V2) |
+| `flakeledger radar [runs-dir ...]` | Link the same failure across runs (V2) |
+| `flakeledger dashboard <runs-dir> --out <file>` | Put every run and verified repair in a folder on one offline page (V2) |
+| `flakeledger passport --run-dir <dir>` | Export one checkable file per verified repair (V2), such as [these](runs-v2/passports) |
 | `flakeledger watch <dir>` | Read-only live view of a running shift |
 | `flakeledger redteam [--out file]` | Run cheating patches against the guards |
 | `flakeledger mcp serve [--repo <dir>]` | Serve FlakeLedger tools to MCP clients |
@@ -539,7 +579,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
 | Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
 | Duplication | 0.0% of 16,119 lines |
-| Tests | 940 `node:test` tests in 85 files; CI on Ubuntu and Windows, CodeQL, pinned actions |
+| Tests | 996 `node:test` tests in 95 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
 - **Draft PRs start `UNVERIFIED`.** Only a passing gate for the candidate SHA makes one `READY_FOR_REVIEW`. **No auto-merge: a human reviews and merges.**
@@ -561,12 +601,12 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Cheating patches are rejected | Red team: 14/14 blocked; the legitimate fix passed |
 | A crash does not repeat finished work | Real kill in the official run; every completed `runKey` kept, 0 duplicates |
 | The six-hour run is auditable | `verify-run --official` PASS |
-| Replay catches false "fixed" claims | Agent Arena: 2 bare claims rejected by replay; the Arena results predate flake memory |
+| Replay catches false "fixed" claims | Agent Arena: 1 bare claim not confirmed by replay in the V1 run |
 
 | Non-claim | Why |
 | --- | --- |
-| No real-world flake has been fixed yet | All fixes so far are on the bundled synthetic fixture; the pino run reproduced 0 flakes |
-| Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each, on base `21270bb` |
+| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [five, in node-cron, es-toolkit, faker and remeda](docs/v2/README.md#live-repairs-by-tirion) |
+| Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each for V1 and V2 |
 | Not a claim about model quality | Live runs used one small hosted model |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |
 

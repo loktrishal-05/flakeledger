@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlakeLedger · Morning report</title><style>
+:root{color-scheme:light dark;--bg:#f4f6f8;--paper:white;--ink:#172942;--line:#cbd5df;--accent:#00685d;--warn:#af3a19;--review:#6749ab}
+@media(prefers-color-scheme:dark){:root{--bg:#101823;--paper:#182536;--ink:#edf4ff;--line:#41536a;--accent:#72e6cb;--warn:#ffac8b;--review:#c6afff}}
+body{margin:auto;padding:3vw;max-width:1150px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;overflow-wrap:anywhere}
+h1{font-size:2.5rem;margin:0}h2{margin:2rem 0 .6rem}a,time,strong{color:var(--accent)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:1rem}
+article,div,ol,footer{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:1rem}
+strong{display:block;font-size:1.6rem}article:nth-child(2) strong{color:var(--warn)}article:last-child strong{color:var(--review)}
+li{display:flex;gap:1rem;padding:.5rem 0}time,code{font: .9rem/1.7 monospace}time{flex:none}
+div{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:.65rem;border-bottom:1px solid var(--line);min-width:4rem}th:first-child{min-width:12rem}footer{margin-top:2rem}
+@media(max-width:700px){li{display:grid;gap:.1rem}}</style>
+<header><b>FlakeLedger</b><h1>Morning report</h1>
+<p>IST · 2026-12-25T09:58:24.669+05:30 to 2026-12-25T10:03:13.740+05:30<br>Commit <code>d97ce21037b4b8c97b1743896e8e3640fa2e4f03</code></p>
+<p>Models propose; code and execution decide.</p></header>
+<section><article><strong>Fixed</strong>1 test(s) verified by replay; 0 draft PR(s) opened.</article>
+<article><strong>Failed</strong>11 failed attempt(s) and 0 error(s); 1 test(s) still intermittent or consistently failing; 0 fixer run(s) without a verified patch.</article>
+<article><strong>Needs a human</strong>1 test(s) awaiting review; 0 draft PR(s) to review and merge (nothing is auto-merged).</article></section>
+<h2>Night timeline · IST</h2><ol><li><time>2026-12-25T09:58:24.669+05:30</time><span>Hunt started</span></li>
+<li><time>2026-12-25T09:58:40.925+05:30</time><span>First flake · src/tasks/introspection.test.ts</span></li>
+<li><time>2026-12-25T10:00:47.529+05:30</time><span>Fix 1 · src/tasks/introspection.test.ts · PATCHED</span></li>
+<li><time>2026-12-25T10:02:19.355+05:30</time><span>Replay 1 · src/tasks/introspection.test.ts · REPLAY_OK</span></li>
+<li><time>2026-12-25T10:02:19.478+05:30</time><span>Publication · src/tasks/introspection.test.ts · NEEDS_REVIEW · SonarQube gate: not recorded</span></li>
+<li><time>2026-12-25T10:03:13.667+05:30</time><span>Report summary recorded</span></li></ol>
+<h2>Per-test results</h2><div><table><thead><tr><th>Test</th><th>Verdict</th><th>Pass</th><th>Fail</th><th>Error</th><th>Fail rate</th><th>Fix state</th><th>Receipt</th><th>Draft PR</th></tr></thead>
+<tbody><tr><th>src/tasks/introspection.test.ts</th><td>intermittent</td><td>29</td><td>11</td><td>0</td><td>27.50%</td><td>NEEDS_REVIEW</td><td><a href="receipts/introspection-0c6d6c733663.md">Receipt</a></td><td>—</td></tr></tbody></table></div>
+<h2>Tirion usage</h2><div><table><thead><tr><th>Test · attempt</th><th>Model</th><th>Tokens</th><th>Estimated cost (USD)</th></tr></thead>
+<tbody><tr><th>src/tasks/introspection.test.ts · 1</th><td>gpt-6.3-astra</td><td>98171</td><td>—</td></tr><tr><th colspan="2">Total recorded</th><td>98171 (1 of 1)</td><td>—</td></tr></tbody></table></div>
+<footer><b>Integrity</b><p>Last ledger hash: <code>6a9c8278182a3dd5b4522b0776bd009e9fd5d4bf4473f5b351c11db82c3f2453</code></p>Counts reconcile with a fresh recount of the ledger.<br>Duplicate effects: 0</footer>
+</html>

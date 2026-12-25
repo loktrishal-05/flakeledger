@@ -9,6 +9,7 @@ import { basename, relative, resolve, sep } from 'node:path';
 import { safePath } from './safe-path.ts';
 import { chaosHook } from './chaos.ts';
 import { callBudget } from './budget.ts';
+import { checkPolicy, type ReplayPolicy } from './evidence.ts';
 import { appendLine, recoverLedger, runKey } from './ledger.ts';
 import { loadManifest } from './manifest.ts';
 import { awaitingFix, fixerBudgetSec, minimumFixSec } from './omega/fix-batch.ts';
@@ -18,10 +19,11 @@ import { buildReport } from './report.ts';
 import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
+import { requireSandbox } from './sandbox.ts';
 
 export { readManifest };
 
-interface ShiftOptions extends PublicationOptions {
+interface ShiftOptions extends PublicationOptions, ReplayPolicy {
   memoryDir?: string;
   runDir: string;
   resume?: boolean;
@@ -29,6 +31,8 @@ interface ShiftOptions extends PublicationOptions {
   allowDirty?: boolean;
   repoDir?: string;
   target?: boolean;
+  /** Docker image for every test run. A resumed shift keeps the recorded one. */
+  sandbox?: string;
   model?: string | import('@future-agi/omega-core').ModelProvider;
   minutes?: number;
   maxSeed?: number;
@@ -108,6 +112,12 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
       (maxSeed !== undefined && (!Number.isSafeInteger(maxSeed) || maxSeed < 1))) {
     throw new RangeError('Invalid shift configuration');
   }
+  const replay = { confidence: options.confidence ?? defaults?.confidence, detectRate: options.detectRate ?? defaults?.detectRate,
+    maxFreshRuns: options.maxFreshRuns ?? defaults?.maxFreshRuns };
+  checkPolicy(replay);
+  const sandbox = options.sandbox ?? defaults?.sandbox;
+  if (previous && sandbox !== defaults?.sandbox) throw new RangeError('A resumed shift cannot change its sandbox');
+  if (sandbox) requireSandbox(sandbox);
   const runId = previous?.runId ?? basename(resolve(runDir));
   const events = resume ? recoverLedger(safePath(runDir, 'events.jsonl')) : undefined;
   function checkTarget(state: { commit: string; dirty: boolean }) {
@@ -121,7 +131,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   }
   if (previous?.target) checkTarget(previous);
   if (previous && previous.commit !== commit) throw new Error('Commit changed; start a new run directory');
-  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: 10_000 };
+  const config = { minutes, maxSeed, sliceSeeds, heartbeatSec, fixTimeoutSec, maxTirionCalls, timeoutMs: inventory?.timeoutMs ?? 10_000, ...replay, sandbox };
   if (previous && (Boolean(previous.target) !== Boolean(inventory) || (inventory &&
       (previous.sonarProjectKey !== inventory.sonarProjectKey ||
        !isDeepStrictEqual(previous.expectedVerdicts, inventory.entries))))) {
@@ -147,7 +157,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const deadline = now() + minutes * 60_000;
   const startUtc = new Date().toISOString();
   const manifest = previous ?? { runId, startUtc, startIst: ist(startUtc), commit, dirty, origin, originFingerprint, expectedVerdicts,
-    target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey,
+    target: Boolean(inventory), sonarProjectKey: inventory?.sonarProjectKey, framework: inventory && inventory.framework !== 'node' ? inventory.framework : undefined,
     node: process.version, platform: process.platform, config,
     configHash: createHash('sha256').update(JSON.stringify(config)).digest('hex') };
   writeManifest(runDir, { ...manifest, endedAtUtc: undefined, endedAtIst: undefined });
@@ -189,7 +199,8 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
   let nextSeed = 1;
   while (completed.has(nextSeed) && expectedVerdicts.every(entry => completed.get(nextSeed)!.has(entry.testId))) nextSeed++;
-  const pending = () => !options.noFix && budget.available() && awaitingFix(runDir);
+  const { noFix } = options;
+  const pending = () => !noFix && budget.available() && awaitingFix(runDir);
   const minimumFixMs = minimumFixSec * 1000;
   async function runAttempts(firstSeed: number, limit?: number) {
     // A resumed shift can already have work for the Fixer. Leave the cursor
@@ -207,7 +218,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
         if (entries.every(entry => done.has(entry.testId))) continue;
         const timeoutMs = Math.max(3_000, Math.min(config.timeoutMs, Math.floor(remaining)));
         recordRecovery(true);
-        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory) });
+        const results = await runner({ file, seed, timeoutMs, worktree: repoDir, target: Boolean(inventory), framework: inventory?.framework, sandbox });
         for (const result of results) {
           // A crash may have persisted only part of a multi-test file.
           if (done.has(result.testId)) continue;
@@ -230,7 +241,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   try {
     const publisher = { publish: options.publish, gitRemote: options.gitRemote, sonarFetch: options.sonarFetch, suspended: false };
     const slice = { runDir, publisher, chaos, model: options.model ?? 'echo', event,
-      fixer: { repoDir, inventory, memoryDir: options.memoryDir, fixTimeoutSec, noFix: options.noFix,
+      fixer: { repoDir, inventory, replay, sandbox, memoryDir: options.memoryDir, fixTimeoutSec, noFix,
         budget, stopRequested, signal: controller.signal, remainingMs: () => deadline - now(), onReady: () => chaos('fix-started') },
       attempts: runAttempts, afterCheckpoint: () => chaos('omega-checkpoint') };
     const end = maxSeed ?? Number.MAX_SAFE_INTEGER;

@@ -9,7 +9,8 @@ interface RunManifest {
   runId: string;
   commit: string;
   dirty: boolean;
-  config: { minutes: number; maxSeed?: number; sliceSeeds?: number; heartbeatSec: number; fixTimeoutSec?: number; maxTirionCalls?: number; timeoutMs: number };
+  config: { minutes: number; maxSeed?: number; sliceSeeds?: number; heartbeatSec: number; fixTimeoutSec?: number; maxTirionCalls?: number; timeoutMs: number;
+    confidence?: number; detectRate?: number; maxFreshRuns?: number; sandbox?: string };
   configHash: string;
   node: string;
   platform: string;
@@ -17,6 +18,8 @@ interface RunManifest {
   origin?: string | null;
   originFingerprint?: string | null;
   sonarProjectKey?: string;
+  /** Set only when the target uses something other than node:test. */
+  framework?: import('./frameworks.ts').Framework;
   expectedVerdicts: { testId: string; expectedVerdict?: ManifestEntry['expectedVerdict'] }[];
   startUtc: string;
   startIst: string;

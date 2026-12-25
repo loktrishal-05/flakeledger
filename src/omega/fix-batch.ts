@@ -22,6 +22,8 @@ export interface FixControls {
   onReady(): void;
   noFix?: boolean;
   fixTimeoutSec?: number;
+  replay?: import('../evidence.ts').ReplayPolicy;
+  sandbox?: string;
   stopRequested?: () => boolean;
   budget?: ReturnType<typeof import('../budget.ts').callBudget>;
 }
@@ -59,6 +61,7 @@ export function retryEvidence(previous: FixAttempt | LedgerRecord) {
   return `the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`;
 }
 
+const signInRequired = /refresh_token_invalidated|sign[ -]in again/i;
 export const fixerBudgetSec = 600;
 export const minimumFixSec = 60;
 // Time left for the Verifier per patch that still waits for replay.
@@ -123,7 +126,8 @@ export async function recoverFixes(runDir: string, repoDir: string, history: Led
 export function repairTask(testId: string, baseCommit: string, inventory?: FixControls['inventory']) {
   if (inventory) {
     if (!inventory.entries.some(entry => entry.testId === testId)) throw new Error('Unknown target test');
-    return { testId, file: testId, hypothesis: 'unknown', baseCommit };
+    const { framework, timeoutMs } = inventory;
+    return { testId, file: testId, hypothesis: 'unknown', baseCommit, framework, timeoutMs };
   }
   const entry = loadManifest().find(item => item.testId === testId);
   if (!entry) throw new Error('Unknown fixture for repair');
@@ -213,6 +217,12 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
         guardRule = undefined;
         failure = retryEvidence(result);
         continue;
+      }
+      if (status === 'failed' && signInRequired.test(invocation?.stderrTail ?? '')) {
+        // Every further call would fail the same way. Keep the test eligible for a resume after sign-in.
+        event('fix_finished', { ...details, ...interrupted(attempt), reason: 'sign_in_required' });
+        controls.budget?.suspend();
+        break;
       }
       if (status !== 'ok' && status !== 'incomplete') {
         event('fix_finished', { ...details, state: 'ERROR' });

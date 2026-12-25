@@ -1,0 +1,30 @@
+{
+  "runId": "blind-repair-node-cron-isbusy-2026-12-25",
+  "startUtc": "2026-12-25T04:28:24.669Z",
+  "startIst": "2026-12-25T09:58:24.669+05:30",
+  "commit": "d97ce21037b4b8c97b1743896e8e3640fa2e4f03",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/tasks/introspection.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 19.999866666666666,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 1,
+    "timeoutMs": 60000
+  },
+  "configHash": "2ca215a4fac5e6caced773200e886e836f02b45ab44b0b48e8471e16d14429bb",
+  "endedAtUtc": "2026-12-25T04:33:13.740Z",
+  "endedAtIst": "2026-12-25T10:03:13.740+05:30"
+}

@@ -1,7 +1,7 @@
 #compdef flakeledger
 
 local -a commands options actions
-commands=(exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion)
+commands=(exec watch sessions models config mcp stats run resume supervise repro radar passport dashboard doctor verify-run report redteam completion)
 options=(
   '--help' '--version' '--plain' '--no-color'
   '--model:model:' '--agent:agent:' '--theme:theme:'

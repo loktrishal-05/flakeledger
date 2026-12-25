@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { code, moduleRequests, tokens } from './imports.ts';
+import { checkPython, pythonInventory } from './python-guards.ts';
 
 export interface GuardPolicy {
   maxTimeoutMs?: number;
@@ -26,7 +27,9 @@ type Reject = (rule: string, file: string, detail: string, line?: number) => voi
 export function protectedPath(file: string) {
   return /(?:^|\/)(?:\.github|node_modules|runs|ledger)(?:\/|$)/i.test(file)
     || /(?:^|\/)(?:src\/(?:guards|imports)\.ts|flakeledger\.json|fixture\/manifest\.json|sonar-project\.properties|\.sonarcloud\.properties|\.npmrc|npm-shrinkwrap\.json|[^/]*\.lockb?|[^/]*-lock\.(?:json|yaml|yml))$/i.test(file)
-    || /(?:^|\/)(?:\.?(?:mocha|jest|ava|tap|nyc)rc|(?:jest|vitest|mocha|playwright|cypress|karma|ava|node[-.]test|test(?:-runner)?)\.config|\.tap|\.node-test)(?:\.[^/]*)?$/i.test(file);
+    || /(?:^|\/)(?:\.?(?:mocha|jest|ava|tap|nyc)rc|(?:jest|vitest|mocha|playwright|cypress|karma|ava|node[-.]test|test(?:-runner)?)\.config|\.tap|\.node-test)(?:\.[^/]*)?$/i.test(file)
+    // Files that configure pytest or load before a test does.
+    || /(?:^|\/)(?:(?:conftest|sitecustomize|usercustomize)\.pyi?|pytest\.ini|\.pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|\.coveragerc|[^/]*\.pth)$/i.test(file);
 }
 
 function parseDiff(diff: string, reject: Reject) {
@@ -102,7 +105,8 @@ function parseDiff(diff: string, reject: Reject) {
   return { files, changed };
 }
 
-export function testInventory(source: string) {
+export function testInventory(source: string, file = '') {
+  if (file.endsWith('.py')) return pythonInventory(source);
   const text = code(source);
   const names = new Set(['assert']);
   const parts = tokens(source, text);
@@ -117,10 +121,15 @@ export function testInventory(source: string) {
   return counts;
 }
 
+const contextAssertion = /(?<![\w$.])(?:t|tap|ctx|p|plan)\s*\.\s*(?:ok|notOk|equal|notEqual|strictEqual|notStrictEqual|same|notSame|deepEqual|deepStrictEqual|match|doesNotMatch|throws|rejects|doesNotThrow|doesNotReject|ifError|fail)\s*\(/g;
+
 function inventory(text: string) {
   return {
     tests: text.match(/\b(?:test|it)\s*\(/g)?.length ?? 0,
-    assertions: text.match(/\bassert\s*\.\s*\w+\s*\(/g)?.length ?? 0,
+    assertions: (text.match(/\bassert\s*\.\s*\w+\s*\(/g)?.length ?? 0) +
+      // Jest and Vitest expect(...), then tap-style contexts such as t.equal(...).
+      (text.match(/(?<![\w$.])expect\s*(?:\.\s*soft\s*)?\(/g)?.length ?? 0) +
+      (text.match(contextAssertion)?.length ?? 0),
   };
 }
 
@@ -214,7 +223,7 @@ function retryWrappers(text: string) {
 }
 
 function assertionCount(body: string) {
-  return body.match(/\bassert\s*[.(]/g)?.length ?? 0;
+  return body.match(/\b(?:assert|expect)\s*[.(]/g)?.length ?? 0;
 }
 
 const forbidden: [string, RegExp, string][] = [
@@ -276,6 +285,12 @@ export function checkPatch({ diff, baseFiles, candidateFiles, policy = {} }: Pat
         const fullLine = newTokenLine(pattern, scan(base ?? ''), scan(candidate));
         if (fullLine !== undefined) reject(rule, file, detail, fullLine);
       }
+    }
+    if (/\.pyi?$/i.test(file)) {
+      if ((!edit.created && base === undefined) || candidate === undefined) reject('inventory', file, 'Missing source snapshots');
+      const isTest = /(?:^|\/)(?:test_[^/]*|[^/]*_test|tests?\/.*)\.py$/i.test(file);
+      checkPython(base ?? '', candidate ?? '', isTest, policy.maxTimeoutMs, (rule, detail) => reject(rule, file, detail));
+      continue;
     }
     const before = code(base ?? removed);
     const after = code(candidate ?? added);

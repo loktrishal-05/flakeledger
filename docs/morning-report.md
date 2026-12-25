@@ -27,3 +27,7 @@ flakeledger verify-run --run-dir runs/official-6h-2026-12-17 --official
 ```
 
 The unedited files: [run log](../runs/official-6h-2026-12-17/README.md), [full report](../runs/official-6h-2026-12-17/morning-report.md) (long, with every seed) and [dashboard HTML](../runs/official-6h-2026-12-17/morning-report.html) (download it to open offline).
+
+## After the hackathon
+
+This report describes the submitted version. V2, built after the deadline, repaired five flaky tests in four real open-source projects: [V2 results](v2/README.md#live-repairs-by-tirion).

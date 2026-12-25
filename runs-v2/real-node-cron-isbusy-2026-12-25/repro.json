@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit": "9a1594b4bd8bb6170a84f21153354ab611e588fe",
+  "dirty": false,
+  "origin": null,
+  "testId": "src/tasks/introspection.test.ts",
+  "framework": "vitest",
+  "target": true,
+  "timeoutMs": 60000,
+  "seed": 4,
+  "order": 0,
+  "outcome": "fail",
+  "exitCode": 1,
+  "durationMs": 3259,
+  "fingerprint": "56966c4aa8be",
+  "outputTail": "task introspection isBusy is true while an execution is in progress: AssertionError: expected false to be true\n    at ~/AppData/Local/Temp/claude/s/768372421529/scratchpad/real/cron-busy/src/tasks/introspection.test.ts:66:14\n    at async file:///~/AppData/Local/Temp/claude/s/768372421529/scratchpad/real/cron-busy/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+  "recorded": {
+    "node": "v24.18.0",
+    "platform": "win32",
+    "pass": 31,
+    "fail": 9
+  },
+  "reproduction": {
+    "environment": {
+      "node": "v24.18.0",
+      "platform": "win32",
+      "arch": "x64",
+      "timezone": "Asia/Calcutta",
+      "locale": "en-IN",
+      "lockfiles": {
+        "package-lock.json": "97f067879b013fdfbeb2df91d8bf812e5df9e4c73731547dc946deb19e48f92b"
+      }
+    },
+    "runs": 12,
+    "outcomes": {
+      "pass": 7,
+      "fail": 5,
+      "error": 0
+    },
+    "sameFailure": 5
+  }
+}

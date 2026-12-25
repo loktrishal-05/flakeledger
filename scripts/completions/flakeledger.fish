@@ -1,5 +1,5 @@
 complete -c flakeledger -f
-complete -c flakeledger -n '__fish_use_subcommand' -a 'exec watch sessions models config mcp stats run resume doctor verify-run report redteam completion'
+complete -c flakeledger -n '__fish_use_subcommand' -a 'exec watch sessions models config mcp stats run resume supervise repro radar passport dashboard doctor verify-run report redteam completion'
 complete -c flakeledger -n '__fish_seen_subcommand_from sessions; and not __fish_seen_subcommand_from list show export import delete verify' -a 'list show export import delete verify'
 complete -c flakeledger -n '__fish_seen_subcommand_from mcp; and not __fish_seen_subcommand_from list test' -a 'list test'
 complete -c flakeledger -n '__fish_seen_subcommand_from completion; and not __fish_seen_subcommand_from bash zsh fish powershell' -a 'bash zsh fish powershell'

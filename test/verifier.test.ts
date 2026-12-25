@@ -81,6 +81,12 @@ test('interruption resumes only samples bound to the deterministic candidate', a
   assert.equal(resumed.verdict, 'REPLAY_OK');
   assert.equal(resumed.candidateSha, candidate);
   assert.deepEqual(executed, [5, 6]);
+  // A crash recorded seed 5 as an error. It runs again, but a recorded failure still counts.
+  const again: number[] = [];
+  const own = (outcome: 'error' | 'fail') => [...history, { stage: 'replay' as const, sample: { ...history[1]!.sample, seed: 5, outcome } }];
+  assert.equal((await verify({ ...args, history: own('error'), onSample: (_, sample) => again.push(sample.seed) })).verdict, 'REPLAY_OK');
+  assert.deepEqual(again, [5, 6]);
+  assert.equal((await verify({ ...args, history: own('fail') })).verdict, 'REPLAY_FAILED');
 });
 
 test('Omega verifies PATCHED once, runs 20 fresh seeds and resumes without repeating work', async t => {

@@ -59,6 +59,8 @@ test('real result-json takes the last nonempty line, session tokens and at most 
     effectiveModel: 'model', finalText: '€'.repeat(341), usage: sample.usage.session });
   assert.equal(metadata(`${JSON.stringify(sample)}\nnot JSON`), undefined);
   assert.equal(metadata(JSON.stringify({ ...sample, final_text: '€'.repeat(500) + ' No instructions' }))?.noInstructions, true);
+  const priced = metadata(JSON.stringify({ ...sample, sandbox_degraded: false, usage: { session: { input_tokens: 1, estimated_usd_micros: 87480 } } }));
+  assert.deepEqual([priced?.usage, priced?.shellSandboxed], [{ input_tokens: 1, estimated_cost_usd: 0.08748 }, true]);
   const prefix = 'x'.repeat(1012) + ' ';
   const final_text = prefix + 'sk-' + 'y'.repeat(30);
   assert.equal(metadata(JSON.stringify({ ...sample, final_text }))?.finalText, prefix + '[REDACTED]');
@@ -111,6 +113,8 @@ test('fresh branch, confined argv, filtered environment, bounded prompt and real
   const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
   assert.ok(prompt.includes('actual failure' + ' [REDACTED]'.repeat(4)));
   assert.doesNotMatch(prompt, /OTHER/);
+  assert.match(prompt, /fix every test that can fail this way/);
+  assert.match(prompt, /asking ends this run/);
   assert.equal(prompt.split('</untrusted-data>').length, 2);
   assert.match(prompt, /"passingSeeds":\[3\]/);
   assert.match(prompt, /"seed":7/);
@@ -275,6 +279,19 @@ test('an empty first attempt supplies scrubbed evidence and a fresh 600-second a
   assert.ok(prompt.startsWith(instruction) && prompt.endsWith(instruction));
   const message = 'Awaiting confirmation. [REDACTED] '.padEnd(500, 'x');
   assert.ok(prompt.includes(`the previous attempt made no file changes; its final message was: ${message}. You must edit files this time.`));
+});
+
+test('a revoked sign-in stops further calls, is reported, and leaves the test repairable on resume', async t => {
+  const config = shift(t, 'signed-out');
+  const report = await runShift({ ...config, sliceSeeds: 1, maxSeed: 4 });
+  assert.match(report, /needs you to sign in again, then resume this run/);
+  const events = () => loadLines(join(config.runDir, 'events.jsonl')).records;
+  const finished = () => events().filter(e => e.action === 'fix_finished').map(e => [e.attempt, e.state, e.reason]);
+  assert.deepEqual(finished(), [[1, 'INTERRUPTED', 'sign_in_required']]);
+  assert.equal(events().filter(e => e.action === 'budget_hold').length, 1);
+  process.env.TIRION_FAKE_EXIT = 'incomplete';
+  await runShift({ ...config, resume: true, maxSeed: 5 });
+  assert.deepEqual(finished().at(-1), [2, 'PATCHED', undefined]);
 });
 
 test('missing instructions flag a suspect delivery without changing retries', async t => {

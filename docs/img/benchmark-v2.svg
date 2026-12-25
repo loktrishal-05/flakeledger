@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 960 480" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Agent Arena: verified fixes, bare vs with FlakeLedger</title>
+  <desc>Verified fixes on a zero-to-four scale. Tirion: 2/4 bare, 3/4 with FlakeLedger. Codex CLI: 2/4 bare, 1/4 with FlakeLedger. OpenCode: 3/4 bare, 4/4 with FlakeLedger. Claude Code: 4/4 in both arms.</desc>
+  <rect x=".5" y=".5" width="959" height="479" rx="16" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="32" y="44" font-size="22" font-weight="700" fill="#191919">Agent Arena, V2: verified fixes</text>
+  <text x="32" y="72" font-size="14" fill="#666666">4 synthetic flaky tests × 4 agents × 2 arms, one run each. Replay, not the agent, decides "verified".</text>
+  <g font-size="14" fill="#191919">
+    <rect x="656" y="92" width="12" height="12" rx="3" fill="#257de0"/>
+    <text x="676" y="103">Bare agent</text>
+    <rect x="768" y="92" width="12" height="12" rx="3" fill="#f47230"/>
+    <text x="788" y="103">With FlakeLedger</text>
+  </g>
+  <text x="32" y="120" font-size="13" fill="#666666">Verified fixes</text>
+  <g stroke="#eaeef2" stroke-width="1">
+    <path d="M64 144H928 M64 192H928 M64 240H928 M64 288H928 M64 336H928"/>
+  </g>
+  <g font-size="13" fill="#666666" text-anchor="end">
+    <text x="52" y="149">4</text>
+    <text x="52" y="197">3</text>
+    <text x="52" y="245">2</text>
+    <text x="52" y="293">1</text>
+    <text x="52" y="341">0</text>
+  </g>
+  <g fill="#257de0">
+    <path d="M127 336V244Q127 240 131 240H167Q171 240 171 244V336Z"/>
+    <path d="M343 336V244Q343 240 347 240H383Q387 240 387 244V336Z"/>
+    <path d="M559 336V196Q559 192 563 192H599Q603 192 603 196V336Z"/>
+    <path d="M775 336V148Q775 144 779 144H815Q819 144 819 148V336Z"/>
+  </g>
+  <g fill="#f47230">
+    <path d="M173 336V196Q173 192 177 192H213Q217 192 217 196V336Z"/>
+    <path d="M389 336V292Q389 288 393 288H429Q433 288 433 292V336Z"/>
+    <path d="M605 336V148Q605 144 609 144H645Q649 144 649 148V336Z"/>
+    <path d="M821 336V148Q821 144 825 144H861Q865 144 865 148V336Z"/>
+  </g>
+  <g font-size="13" fill="#191919" font-weight="600" text-anchor="middle">
+    <text x="149" y="232">2/4</text>
+    <text x="195" y="184">3/4</text>
+    <text x="365" y="232">2/4</text>
+    <text x="411" y="280">1/4</text>
+    <text x="581" y="184">3/4</text>
+    <text x="627" y="136">4/4</text>
+    <text x="797" y="136">4/4</text>
+    <text x="843" y="136">4/4</text>
+  </g>
+  <g font-size="15" font-weight="600" fill="#191919" text-anchor="middle">
+    <text x="172" y="360">Tirion</text>
+    <text x="388" y="360">Codex CLI</text>
+    <text x="604" y="360">OpenCode</text>
+    <text x="820" y="360">Claude Code</text>
+  </g>
+  <g font-size="12" fill="#666666" text-anchor="middle">
+    <text x="172" y="380">gpt-6.3-astra</text>
+    <text x="388" y="380">gpt-6.2-sol</text>
+    <text x="604" y="380">deepseek-v4.1-flash-free</text>
+    <text x="820" y="380">claude-opus-5-6</text>
+  </g>
+  <path d="M32 432H928" stroke="#eaeef2"/>
+  <text x="32" y="456" font-size="12" fill="#666666">Base commit 2cb0ee1 · 11/16 bare vs 12/16 with FlakeLedger · one run each, not a general coding benchmark</text>
+</svg>

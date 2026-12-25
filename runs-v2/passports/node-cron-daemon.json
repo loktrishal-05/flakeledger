@@ -1,0 +1,74 @@
+[
+  {
+    "schema": "flakeledger-passport/1",
+    "runId": "blind-repair-node-cron-daemon-2026-12-25",
+    "receiptId": "0a2d373347d41416613e0b3b7cf9060a1eb837ccd3aded271387547c3dbb83b3",
+    "status": "NEEDS_REVIEW",
+    "test": {
+      "id": "src/tasks/background-scheduled-task/daemon.test.ts",
+      "framework": "vitest",
+      "baseSha": "755d4fa34f681ccff0f4b785581518603b5c453d"
+    },
+    "observed": {
+      "failures": 12,
+      "runs": 40,
+      "rate": 0.3,
+      "interval95": {
+        "low": 0.18074845229746528,
+        "high": 0.45430018818144935
+      }
+    },
+    "patch": {
+      "diffHash": "f506c8800f16772256e01354b5bdb45d7bca24b1c13d75d90f9c518688fcd881",
+      "files": [
+        "src/tasks/background-scheduled-task/daemon.test.ts"
+      ],
+      "additions": 26,
+      "deletions": 19,
+      "text": "diff --git a/src/tasks/background-scheduled-task/daemon.test.ts b/src/tasks/background-scheduled-task/daemon.test.ts\nindex a6e6279..4fb7f70 100644\n--- a/src/tasks/background-scheduled-task/daemon.test.ts\n+++ b/src/tasks/background-scheduled-task/daemon.test.ts\n@@ -1,11 +1,19 @@\n import { assert } from 'chai';\r\n+import { vi } from 'vitest';\r\n import { bind } from './daemon';\r\n \r\n describe('daemon - register', function () {\r\n   let messages: any[] = [];\r\n   const listeners: any[] = [];\r\n \r\n+  const originalOn = process.on;\r\n+  const originalSend = process.send;\r\n+\r\n   beforeEach(() => {\r\n+    // Start midway between ticks so each advance includes the task callback.\r\n+    vi.useFakeTimers({ now: new Date('2025-01-01T12:00:00.500Z') });\r\n+    messages = [];\r\n+    listeners.length = 0;\r\n     process.send = (message: any) => {\r\n       messages.push(message);\r\n       return true;\r\n@@ -16,6 +24,14 @@ describe('daemon - register', function () {\n     };\r\n   });\r\n \r\n+  afterEach(() => {\r\n+    process.on = originalOn;\r\n+    if (originalSend) process.send = originalSend;\r\n+    else delete process.send;\r\n+    // Destroy stops scheduling but does not cancel in-flight task timers.\r\n+    vi.useRealTimers();\r\n+  });\r\n+\r\n   it('should register a task', async function () {\r\n     const message = {\r\n       command: 'task:start',\r\n@@ -34,7 +50,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should send all events', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/dummy-task.js',\r\n@@ -47,7 +62,7 @@ describe('daemon - register', function () {\n     const task = await onMessge.fn(message);\r\n     task.start();\r\n     \r\n-    await new Promise(r => setTimeout(() => {r(true)}, 1000));\r\n+    await vi.advanceTimersByTimeAsync(1000);\r\n \r\n     task.destroy();\r\n \r\n@@ -70,7 +85,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should send error event', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/failing-task.js',\r\n@@ -83,7 +97,7 @@ describe('daemon - register', function () {\n     const task = await onMessge.fn(message);\r\n     task.start();\r\n     \r\n-    await new Promise(r => setTimeout(() => {r(true)}, 1000));\r\n+    await vi.advanceTimersByTimeAsync(1000);\r\n \r\n     task.destroy();\r\n \r\n@@ -94,7 +108,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should send overlap event', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/two-seconds-task.js',\r\n@@ -107,7 +120,7 @@ describe('daemon - register', function () {\n     const task = await onMessge.fn(message);\r\n     task.start();\r\n     \r\n-    await new Promise(r => setTimeout(() => {r(true)}, 2000));\r\n+    await vi.advanceTimersByTimeAsync(2000);\r\n \r\n     task.destroy();\r\n \r\n@@ -118,7 +131,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should send missed event', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/dummy-task.js',\r\n@@ -131,9 +143,10 @@ describe('daemon - register', function () {\n     const task = await onMessge.fn(message);\r\n     task.start();\r\n     \r\n-    await new Promise(resolve => { setTimeout(resolve, 1000)});\r\n-    blockIO(2000);\r\n-    await new Promise(resolve => { setTimeout(resolve, 1200)});\r\n+    await vi.advanceTimersByTimeAsync(1000);\r\n+    // Simulate blocked IO by moving the clock without running heartbeats.\r\n+    vi.setSystemTime(Date.now() + 2000);\r\n+    await vi.advanceTimersByTimeAsync(1200);\r\n \r\n \r\n     task.destroy();\r\n@@ -143,7 +156,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should handle task:stop command', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/two-seconds-task.js',\r\n@@ -168,7 +180,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should handle task:destroy command', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/two-seconds-task.js',\r\n@@ -193,7 +204,6 @@ describe('daemon - register', function () {\n   });\r\n \r\n   it('should handle task:execute command', async function () {\r\n-    messages = [];\r\n     const message = {\r\n       command: 'task:start',\r\n       path: '../../../test-assets/two-seconds-task.js',\r\n@@ -208,7 +218,9 @@ describe('daemon - register', function () {\n     \r\n     const onMessage = listeners.find(l => l.event === 'message');\r\n     const executeMessage = { command: 'task:execute' };\r\n-    await onMessage.fn(executeMessage);\r\n+    const execution = onMessage.fn(executeMessage);\r\n+    await vi.advanceTimersByTimeAsync(2000);\r\n+    await execution;\r\n     \r\n     const startedEvent = messages.find(m => m.event === 'execution:started');\r\n     assert.isDefined(startedEvent, 'execution:started event should be sent');\r\n@@ -243,8 +255,3 @@ describe('daemon - register', function () {\n     task.destroy();\r\n   });\r\n });\r\n-\r\n-function blockIO(ms: number) {\r\n-  const start = Date.now();\r\n-  while (Date.now() - start < ms);\r\n-}\r\n"
+    },
+    "guards": {
+      "assertionsAfter": 21,
+      "assertionsBefore": 21,
+      "result": "GUARD_OK",
+      "rulesHit": [],
+      "testsAfter": 9,
+      "testsBefore": 9
+    },
+    "proof": {
+      "baseFailedAgain": 6,
+      "baseRuns": 7,
+      "patchedPassed": 27,
+      "patchedFailed": 0,
+      "freshRuns": 20,
+      "assurance": {
+        "confidence": 0.95,
+        "maxRemainingRate": 0.13910834066826516,
+        "needed": 20,
+        "seeded": false,
+        "sufficient": true,
+        "target": 0.18119182410108206
+      }
+    },
+    "agent": {
+      "name": "Tirion",
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "shellSandboxed": null,
+      "estimatedCostUsd": null
+    },
+    "testsRanIn": "host",
+    "notVerified": [
+      "SonarQube Cloud gate",
+      "Tests outside the replay set",
+      "Remaining failure rates below 13.9% (95% confidence, assuming independent runs)"
+    ],
+    "revert": "git revert 57d5c391b2f3ca3d2ae77edc1ecbd158f4d76c95",
+    "ledgers": {
+      "attempts": "a712570e241a5244a061072af31bf69aefa3011f530b53dfffa8099139c69e7f",
+      "events": "08c1a2354864a70d33ec8b51b292d22fb2aa6082436a13372d1298d1cc360481",
+      "receipts": "fdbf9a138e676ba8d2dcf661173bc6e6d282a2c7865da94682fefe16c2d95c86"
+    },
+    "passportHash": "3352c0da62cc19322c4ab3343378d351fe26c085319379e137bf47effd7631d5"
+  }
+]

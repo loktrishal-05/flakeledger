@@ -1,0 +1,39 @@
+diff --git a/src/compat/function/debounce.spec.ts b/src/compat/function/debounce.spec.ts
+index 5e30dc2..1dac0d9 100644
+--- a/src/compat/function/debounce.spec.ts
++++ b/src/compat/function/debounce.spec.ts
+@@ -32,22 +32,29 @@ describe('debounce', () => {
+     expect(func).toHaveBeenCalledTimes(1);
+   });
+ 
+-  it('should reset the wait time if called again before wait time ends', async () => {
++  it('should reset the wait time if called again before wait time ends', () => {
++    vi.useFakeTimers({ now: 0 });
++    onTestFinished(() => {
++      vi.useRealTimers();
++    });
++
+     const func = vi.fn();
+     const debounceMs = 50;
+     const debouncedFunc = debounce(func, debounceMs);
+ 
+     debouncedFunc();
+-    await delay(debounceMs / 2);
++    vi.advanceTimersByTime(debounceMs / 2);
+     debouncedFunc();
+-    await delay(debounceMs / 2);
++    vi.advanceTimersByTime(debounceMs / 2);
+     debouncedFunc();
+-    await delay(debounceMs / 2);
++    vi.advanceTimersByTime(debounceMs / 2);
+     debouncedFunc();
+ 
+     expect(func).not.toHaveBeenCalled();
+ 
+-    await delay(debounceMs + 1);
++    vi.advanceTimersByTime(debounceMs - 1);
++    expect(func).not.toHaveBeenCalled();
++    vi.advanceTimersByTime(1);
+     expect(func).toHaveBeenCalledTimes(1);
+   });
+ 

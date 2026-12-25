@@ -69,7 +69,7 @@ export interface Invocation {
   shellSandboxed?: boolean;
   /** Paths outside the worktree that Tirion's sandbox was told to keep its shell commands from reading. */
   readsBlocked?: number;
-  /** Paths that did not fit in the request Windows accepts, so they stayed readable. */
+  /** Paths that stayed readable: over the limit Windows accepts, or outside the home folder on other systems. */
   readsOmitted?: number;
   usage?: Record<string, number>;
 }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { invokeTirion } from '../src/fixer.ts';
-import { fit, limitReads, neighbours, settingsFile, toolFolders, withLimits } from '../src/read-limits.ts';
+import { fit, limitReads, neighbours, settingsFile, spelled, toolFolders, withLimits } from '../src/read-limits.ts';
 
 function home(t: TestContext) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'reads-')));
@@ -15,7 +15,9 @@ function home(t: TestContext) {
   writeFileSync(join(root, 'notes.txt'), 'x');
   writeFileSync(join(root, '.tirion/config/user-settings.toml'), '[roles]\nbuild = "mine"\n');
   const slash = (path: string) => join(root, path).replaceAll('\\', '/');
-  return { root, slash, env: { PATH: join(root, 'tools/bin'), TIRION_HOME: join(root, '.tirion') } };
+  /** How the limits name a path under this home. */
+  const listed = (path: string) => process.platform === 'win32' ? slash(path) : path;
+  return { root, slash, listed, env: { PATH: join(root, 'tools/bin'), TIRION_HOME: join(root, '.tirion') } };
 }
 
 test('everything beside the kept paths is blocked, at each level, and nothing on the way to them', t => {
@@ -26,14 +28,14 @@ test('everything beside the kept paths is blocked, at each level, and nothing on
 });
 
 test('a limited run gets a private copy of the settings, and the originals stay as they were', t => {
-  const { root, slash, env } = home(t);
+  const { root, listed, env } = home(t);
   const original = readFileSync(join(root, '.tirion/config/user-settings.toml'), 'utf8');
   const limits = limitReads(join(root, 'code/repo/.flakeledger/worktrees/w'), env, root, join(root, 'tmp'))!;
   const copy = readFileSync(limits.path, 'utf8');
   assert.match(copy, /^\[roles\]\nbuild = "mine"$/m);
-  for (const path of ['Documents', 'code/other', 'tools/secrets', 'notes.txt']) assert.ok(limits.patterns.includes(slash(path)), path);
-  for (const path of ['tmp', 'code', 'code/repo', 'tools', 'tools/bin', 'tools/lib', '.tirion']) assert.ok(!limits.patterns.includes(slash(path)), path);
-  assert.ok(copy.includes(JSON.stringify(slash('Documents'))));
+  for (const path of ['Documents', 'code/other', 'tools/secrets', 'notes.txt']) assert.ok(limits.patterns.includes(listed(path)), path);
+  for (const path of ['tmp', 'code', 'code/repo', 'tools', 'tools/bin', 'tools/lib', '.tirion']) assert.ok(!limits.patterns.includes(listed(path)), path);
+  assert.ok(copy.includes(JSON.stringify(listed('Documents'))));
   limits.remove();
   assert.equal(existsSync(limits.path), false);
   assert.equal(readFileSync(join(root, '.tirion/config/user-settings.toml'), 'utf8'), original);
@@ -41,14 +43,14 @@ test('a limited run gets a private copy of the settings, and the originals stay 
 });
 
 test('a folder reached through another name is still recognised', t => {
-  const { root, slash, env } = home(t);
+  const { root, listed, env } = home(t);
   const alias = `${root}-alias`;
   symlinkSync(root, alias, 'junction');
   t.after(() => rmSync(alias, { recursive: true, force: true }));
   const limits = limitReads(join(alias, 'code/repo/.flakeledger/worktrees/w'), { ...env, TIRION_HOME: join(alias, '.tirion') }, alias, join(alias, 'tmp'))!;
   t.after(() => limits.remove());
-  for (const path of ['Documents', 'code/other']) assert.ok(limits.patterns.includes(slash(path)), path);
-  for (const path of ['tmp', 'code/repo', '.tirion']) assert.ok(!limits.patterns.includes(slash(path)), path);
+  for (const path of ['Documents', 'code/other']) assert.ok(limits.patterns.includes(listed(path)), path);
+  for (const path of ['tmp', 'code/repo', '.tirion']) assert.ok(!limits.patterns.includes(listed(path)), path);
 });
 
 test('the temporary folder stays readable, whatever name the system gives it', t => {
@@ -75,6 +77,11 @@ test('when Windows cannot take every path, the most personal ones go first and t
   assert.deepEqual(patterns, ['C:/u/Documents', 'C:/u/AppData/Local/BraveSoftware']);
   assert.equal(omitted, 2);
   assert.equal(fit(all, Infinity).omitted, 0);
+});
+
+test('outside Windows only paths in the home folder can be listed, relative to it', () => {
+  assert.deepEqual(spelled(['/home/me/Documents', '/srv/other', '/home/meg'], '/home/me', 'linux'), ['Documents']);
+  assert.deepEqual(spelled(['C:/u/a', 'D:/b'], 'C:/u', 'win32'), ['C:/u/a', 'D:/b']);
 });
 
 test('tools and settings are found where the person keeps them', t => {

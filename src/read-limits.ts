@@ -49,6 +49,13 @@ export function fit(patterns: string[], budget = windows ? windowsBudget : Infin
   return { patterns: blocked, omitted: patterns.length - blocked.length };
 }
 
+/** Outside Windows, Tirion silently ignores a full path here: it must be relative to the home folder. Nothing outside it can be listed. */
+export function spelled(patterns: string[], home: string, platform = process.platform) {
+  if (platform === 'win32') return patterns;
+  const prefix = `${home.replaceAll('\\', '/').replace(/[*?[\]{}]/g, '?')}/`;
+  return patterns.filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length));
+}
+
 /** Tools on PATH and the system's own folders must stay readable, or no test could run. */
 export function toolFolders(env = process.env) {
   const path = Object.entries(env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? '';
@@ -84,8 +91,11 @@ export function limitReads(worktree: string, env = process.env, home = homedir()
   const keep = [repo, ...[temp, dirname(dirname(source)), ...tools].map(real), ...tools];
   // A repository directly under the drive or file system root has the system itself as its neighbours.
   const parent = dirname(repo);
-  const tops = dirname(parent) === parent ? [real(home)] : [real(home), parent];
-  const { patterns, omitted } = fit([...new Set(tops.flatMap(top => neighbours(top, keep)))]);
+  const top = real(home);
+  const tops = dirname(parent) === parent ? [top] : [top, parent];
+  const found = [...new Set(tops.flatMap(folder => neighbours(folder, keep)))];
+  const patterns = spelled(fit(found).patterns, top);
+  const omitted = found.length - patterns.length;
   const settings = withLimits(readFileSync(source, 'utf8'), patterns);
   if (settings === undefined) return;
   const dir = mkdtempSync(join(tmpdir(), 'flakeledger-tirion-'));

@@ -71,8 +71,8 @@ build = "stub"
   writeFileSync(prompt, 'Confinement check');
   const ask = async (name: string, input: Record<string, string>) => {
     next = { name, input };
-    const result = await invokeTirion({ timeoutSec: 60 }, prompt, work);
-    if (next) throw new Error(`Tirion never asked the stand-in model (exit ${result.exitCode})`);
+    const result = await invokeTirion({ timeoutSec: 60, stdin: Buffer.from('Confinement check') }, prompt, work);
+    if (next) throw new Error(`Tirion never asked the stand-in model (exit ${result.exitCode}): ${result.stderrTail}`);
   };
   const run = () => JSON.parse(readFileSync(report, 'utf8')) as Record<'inside' | 'outside' | 'read' | 'network', string>;
 

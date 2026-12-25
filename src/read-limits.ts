@@ -8,10 +8,10 @@ const real = (path: string) => { try { return realpathSync.native(path); } catch
 const same = (path: string) => windows ? resolve(path).toLowerCase() : resolve(path);
 const within = (path: string, dir: string) => `${same(path)}/`.replaceAll('\\', '/').startsWith(`${same(dir)}/`.replaceAll('\\', '/'));
 
-// Windows refuses to start the sandbox if a listed path cannot be opened: registry files held by the system, or the old
-// compatibility links in a home folder. Commands cannot read those either.
+// The sandbox does not start if it is given a link, or on Windows a path that cannot be opened, such as the registry
+// files in a home folder. Commands cannot read the second kind either, and a link's target is listed under its own name.
 function closed(path: string, entry: Dirent) {
-  if (entry.isSymbolicLink()) return true;
+  if (!entry.isDirectory() && !entry.isFile()) return true;
   try {
     if (entry.isDirectory()) readdirSync(path);
     else closeSync(openSync(path, 'r'));
@@ -28,7 +28,7 @@ export function neighbours(top: string, keep: string[]): string[] {
     if (keep.some(k => within(path, k))) return [];
     if (keep.some(k => within(k, path))) return neighbours(path, keep);
     // The setting takes globs, so a special character in a real name becomes "any one character".
-    if (windows && closed(path, entry)) return [];
+    if (closed(path, entry)) return [];
     // The bare folder name is enough: the sandbox refuses everything below it, without listing it first.
     return [path.replaceAll('\\', '/').replace(/[*?[\]{}]/g, '?')];
   });

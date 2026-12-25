@@ -25,6 +25,10 @@ test('everything beside the kept paths is blocked, at each level, and nothing on
   const blocked = neighbours(root, ['code/repo', 'tools/bin', '.tirion', 'tmp'].map(path => join(root, path)));
   assert.deepEqual(blocked.sort(), ['Documents', 'code/other', 'notes.txt', 'tools/lib', 'tools/secrets'].map(slash).sort());
   assert.deepEqual(neighbours(join(root, 'missing'), []), []);
+  // No sandbox can be given a link. Its target is listed under its own name.
+  symlinkSync(join(root, 'Documents'), join(root, 'link'), 'junction');
+  assert.ok(!neighbours(root, []).includes(slash('link')));
+  assert.ok(neighbours(root, []).includes(slash('Documents')));
 });
 
 test('a limited run gets a private copy of the settings, and the originals stay as they were', t => {

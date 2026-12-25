@@ -16,7 +16,7 @@ if (args.includes('--mode')) {
     '--prompt-permission-mode', 'auto-approve-ask', '--no-subagents', '--timeout', '2', '-C', process.cwd()]);
 } else {
   assert.ok(path === '-' || path.startsWith('@'));
-  assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'auto',
+  assert.deepEqual(args, ['--prompt', path, '--format', 'result-json', '--access', 'workspace',
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', args[10], '--cd', process.cwd(), '--shell-sandbox', 'required']);
   assert.ok(Number(args[10]) > 0);
 }

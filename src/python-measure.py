@@ -39,7 +39,7 @@ class Counter:
 
     def __init__(self):
         self.live = 0
-        self.guarded = dict.fromkeys(('caught', 'looped', 'conditional', 'nested'), 0)
+        self.guarded = dict.fromkeys(('caught', 'looped', 'conditional', 'nested', 'optional'), 0)
 
     def hit(self, context):
         self.live += 1
@@ -66,7 +66,10 @@ class Counter:
     def statement(self, node, context):
         if isinstance(node, ast.Assert):
             if not vacuous(node.test):
-                self.hit(context)
+                # `a or b`, `a if c else b` and any(...) accept more outcomes than a plain check.
+                loose = any(isinstance(part, (ast.Or, ast.IfExp)) or isinstance(part, ast.Call) and name_of(part.func) == 'any'
+                            for part in ast.walk(node.test))
+                self.hit(context | {'optional'} if loose else context)
         elif isinstance(node, FUNCTIONS):
             self.block(node.body, context | {'nested'})
         elif isinstance(node, ast.ClassDef):

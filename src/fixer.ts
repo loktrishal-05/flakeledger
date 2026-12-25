@@ -211,9 +211,9 @@ export async function invokeTirion(options: Pick<Options, "tirionCmd" | "timeout
   const ms = Math.floor(Math.min(options.timeoutSec * 1000, options.remainingMs?.() ?? Infinity));
   if (ms < 1000 || options.signal?.aborted) throw new Error('Shift stopped or expired');
   const { stdin } = options;
-  args.push('--prompt', stdin ? '-' : `@${prompt}`, '--format', 'result-json', '--access', 'auto',
+  args.push('--prompt', stdin ? '-' : `@${prompt}`, '--format', 'result-json', '--access', 'workspace',
     '--prompt-permission-mode', 'fail-on-ask', '--no-subagents', '--timeout', String(Math.floor(ms / 1000)), '--cd', worktree,
-    // Refuse any command the operating system cannot confine: no writes outside the worktree, no network.
+    // Workspace access refuses file edits outside the worktree. The shell sandbox does the same for commands, and closes the network.
     '--shell-sandbox', 'required');
   const result = await runTirion(script ? process.execPath : command, args, worktree, ms, options.signal, onOutput, stdin);
   observe?.(result);

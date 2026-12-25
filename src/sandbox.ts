@@ -62,11 +62,13 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
     inner = ['node', `${modules?.to ?? '/repo/tree/node_modules'}${run.args[0]!.slice(join(root, 'node_modules').length).replaceAll('\\', '/')}`, ...run.args.slice(1)];
     Object.assign(env, run.env);
   }
+  // On Linux, bind mounts keep host ownership, so use the caller's id to read private folders. Never root.
+  const user = [process.getuid?.() || 1000, process.getgid?.() || 1000].join(':');
   // Vite writes its bundled config and cache under node_modules. Give it memory there; a mount point must exist first.
   const caches = framework === 'vitest' && modules ? ['.vite-temp', '.vite'] : [];
   for (const cache of caches) mkdirSync(join(modules!.from, cache), { recursive: true });
   const args = ['run', '--rm', '--init', '--name', name, '--pull', 'never', '--network', 'none', '--cap-drop', 'ALL',
-    '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,exec,size=256m', '--user', '1000:1000',
+    '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,exec,size=256m', '--user', user,
     '--memory', '1g', '--memory-swap', '1g', '--cpus', '2', '--pids-limit', '256',
     ...mount(tree, '/repo/tree'), ...(modules ? mount(modules.from, modules.to) : []),
     ...caches.flatMap(cache => ['--tmpfs', `${modules!.to}/${cache}:rw,size=64m`]),

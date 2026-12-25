@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -25,7 +26,7 @@ test('container arguments drop privileges, network and host environment, and bou
   const { args } = sandboxCommand({ image: defaultImage, worktree: join(dir, '.flakeledger/worktrees/w'), file: 'a.test.js', seed: 7,
     timeoutMs: 1500, framework: 'node', target: true });
   const line = args.join(' ');
-  for (const part of ['--network none', '--cap-drop ALL', '--security-opt no-new-privileges', '--read-only', '--user 1000:1000',
+  for (const part of ['--network none', '--cap-drop ALL', '--security-opt no-new-privileges', '--read-only', `--user ${process.getuid?.() || 1000}:`,
     '--memory 1g', '--pids-limit 256', '--pull never', 'timeout --signal=KILL 2 node', 'FLAKE_SEED=7']) assert.ok(line.includes(part), part);
   assert.ok(!line.includes('do-not-pass') && !line.includes('docker.sock'));
   const mounts = args.filter(arg => arg.startsWith('type=bind'));
@@ -62,7 +63,7 @@ test('live container: no network, no writes, no root, no host secrets; seeds wor
   const dir = project(t, { 'package.json': '{"type":"module"}', 'probe.test.js': `
     import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import net from 'node:net';
     test('locked down', async () => {
-      assert.equal(process.getuid(), 1000);
+      assert.notEqual(process.getuid(), 0);
       assert.throws(() => fs.writeFileSync('x', ''), /EROFS|EACCES/);
       assert.equal(process.env.SANDBOX_CANARY_TOKEN, undefined);
       assert.equal(fs.existsSync('/var/run/docker.sock'), false);
@@ -77,4 +78,25 @@ test('live container: no network, no writes, no root, no host secrets; seeds wor
   assert.equal(odd.outcome, 'fail', odd.outputTail);
   assert.match(odd.outputTail, /strictly equal/);
   assert.deepEqual([hang.outcome, /Timeout after 2000 ms/.test(hang.outputTail)], ['error', true], hang.outputTail);
+});
+
+test('live shift: the hunt runs in the container, the report says so, and resume cannot leave the sandbox', { skip: ready ? false : `Docker or ${defaultImage} unavailable` }, async t => {
+  const dir = project(t, { 'package.json': '{"type":"module"}', 'flakeledger.json': JSON.stringify({ tests: ['a.test.js'], allowedEdit: 'test-and-imports' }),
+    'a.test.js': `import test from 'node:test'; import assert from 'node:assert/strict';
+      test('parity', () => { assert.equal(process.platform, 'linux'); assert.notEqual(process.getuid(), 0); assert.equal(Number(process.env.FLAKE_SEED) % 2, 0); });` });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  const runDir = mkdtempSync(join(tmpdir(), 'sandbox-run-'));
+  t.after(() => rmSync(runDir, { recursive: true, force: true }));
+  const config = { repoDir: dir, runDir, minutes: 2, noFix: true };
+  const report = await runShift({ ...config, maxSeed: 2, sandbox: defaultImage });
+  assert.match(report, /Tests ran in Docker \(node:24-slim\)/);
+  const outcomes = () => readFileSync(join(runDir, 'attempts.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).outcome);
+  assert.deepEqual(outcomes(), ['fail', 'pass']);
+  await assert.rejects(runShift({ ...config, resume: true, maxSeed: 3, sandbox: 'node:22-slim' }), /cannot change its sandbox/);
+  // Leaving the option out keeps the recorded sandbox. On a Windows or macOS host seed 4 would fail the platform check.
+  await runShift({ ...config, resume: true, maxSeed: 4 });
+  assert.deepEqual(outcomes(), ['fail', 'pass', 'fail', 'pass']);
 });

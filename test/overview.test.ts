@@ -18,7 +18,7 @@ test('the dashboard lists audited repairs, and never a repair from a run that fa
   writeFileSync(join(dir, 'runs/&b&broken/manifest.json'), '{');
   const { runs, repairs, page } = overview(dir, 'runs');
   assert.deepEqual([runs, repairs], [3, 2]);
-  for (const text of ['2 of 3 pass their audit', '135 passed after repair', '$0.12 at list prices, recorded for 1 of 2', '7 of 60', 'failed 1 of 12',
+  for (const text of ['2 of 3 pass their audit', '2, covering 2 different tests', '135 passed, across all', '$0.12 at list prices, recorded for 1 of 2', '7 of 60', 'failed 1 of 12',
     'above 2.8%', 'pytest in Docker', '&amp;b&amp;broken']) assert.ok(page.includes(text), text);
   assert.ok(!/<script|https?:/.test(page));
   const events = join(dir, 'runs/blind-repair-faker-optional-2026-12-25/events.jsonl');

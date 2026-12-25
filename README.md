@@ -479,6 +479,7 @@ Counts reconcile with a fresh recount of the ledger.
 | `flakeledger supervise --run-dir <dir> --minutes N [--detach]` | Keep one shift alive: restart after a crash or hang until the deadline (V2) |
 | `flakeledger repro --run-dir <dir> [--out file]` | Replay one recorded failure and write a bundle (V2) |
 | `flakeledger radar [runs-dir ...]` | Link the same failure across runs (V2) |
+| `flakeledger dashboard <runs-dir> --out <file>` | Put every run and verified repair in a folder on one offline page (V2) |
 | `flakeledger passport --run-dir <dir>` | Export one checkable file per verified repair (V2), such as [these](runs-v2/passports) |
 | `flakeledger watch <dir>` | Read-only live view of a running shift |
 | `flakeledger redteam [--out file]` | Run cheating patches against the guards |

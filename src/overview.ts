@@ -31,8 +31,8 @@ export function overview(cwd: string, root: string) {
   const repairs = runs.flatMap(run => run.repairs.map(repair => ({ run: run.name, ...repair })));
   const costs = repairs.flatMap(({ agent }) => agent.estimatedCostUsd ?? []);
   const tiles = [['Runs', `${runs.filter(run => run.ok).length} of ${runs.length} pass their audit`],
-    ['Verified repairs', `${repairs.length}, all waiting for a person to review and merge`],
-    ['Clean replays', `${repairs.reduce((sum, { proof }) => sum + proof.patchedPassed, 0)} passed after repair`],
+    ['Verified repairs', `${repairs.length}, covering ${new Set(repairs.map(({ test }) => test.id)).size} different tests. A person reviews and merges.`],
+    ['Clean replays', `${repairs.reduce((sum, { proof }) => sum + proof.patchedPassed, 0)} passed, across all of these repairs`],
     ['Tirion estimate', costs.length ? `$${costs.reduce((sum, usd) => sum + usd, 0).toFixed(2)} at list prices, recorded for ${costs.length} of ${repairs.length} repairs` : 'Not recorded']];
   const page = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

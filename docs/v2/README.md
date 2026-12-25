@@ -14,6 +14,7 @@ the entry. The submitted code is commit `32243ca`; its evidence in `runs/` is un
 | Vitest, Jest and pytest | Hunts and repairs all three | `"framework": "vitest"` in `flakeledger.json` |
 | Python guards | Python's own parser reads each patch without running it. Blocks skips, `xfail`, retries, swallowed or unreachable assertions, looser `approx`, pytest hooks and `conftest.py` edits, among others | Automatic for pytest |
 | Tirion confined to its worktree | Tirion's file tool may only edit inside its throwaway worktree, and its shell commands run only under its operating system sandbox: no writes outside, no network | Automatic |
+| All-runs dashboard | One offline HTML page with every run and verified repair in a folder. Repairs from a run that fails its audit are left out. [Example](../../runs-v2/dashboard.html) | `flakeledger dashboard runs-v2 --out dashboard.html` |
 | Repair Passport | One JSON file per verified repair: failure rate, patch hash, guards, replay proof, cost and what was not proven. Refuses a run that fails its audit; `--check` compares a passport with the ledgers | `flakeledger passport --run-dir <dir> --out passport.json` |
 | Cost | Each report shows Tirion's own cost estimate at list prices. A ChatGPT plan is not billed per call | Automatic |
 | Docker sandbox | Runs each hunted and replayed test with no network, read-only source, no root, 1 GB of memory and 2 CPUs. The shift refuses to start without it | `--sandbox docker`, or an image name. pytest needs an image that has pytest |

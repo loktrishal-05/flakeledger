@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { repository } from './fakes/repository.ts';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -48,6 +48,27 @@ test('normal shifts discard partial edits on disconnect and timeout', async t =>
     assert.equal(attempt.diff, '');
     assert.equal(attempt.status, exitCode === 143 ? 'timeout' : 'failed');
   }
+});
+
+test('leftovers with paths past the Windows limit do not lose the fix or hide other files', async t => {
+  const { repoDir, baseCommit } = repository(t);
+  const deep = ['ProgramData', 'x'.repeat(120), 'y'.repeat(120)].join('/');
+  const attempt = await proposeFix({ repoDir, runId: repoDir, attempt: 1, timeoutSec: 10,
+    task: { testId: 'fixture/flaky/clock.test.ts#receipt uses the customer calendar day', file: 'fixture/flaky/clock.test.ts',
+      module: 'fixture/flaky/clock.ts', hypothesis: 'clock', baseCommit },
+    evidence: { passingSeeds: [1], failingSeeds: [{ seed: 4, outputTail: 'failed' }] },
+    async invoke(_, __, tree) {
+      writeFileSync(join(tree, 'fixture/flaky/clock.ts'), 'export const fixed = true;\n');
+      for (const root of ['%SystemDrive%', 'stray']) {
+        mkdirSync(join(tree, root, deep), { recursive: true });
+        writeFileSync(join(tree, root, deep, 'cache.db'), 'x');
+      }
+      return { exitCode: 0, outcome: 'completed', subagentSessionId: 'fake' };
+    } });
+  assert.equal(attempt.status, 'ok');
+  // Windows' own cache is left out there. The other stray file must still reach the guards.
+  assert.deepEqual(attempt.changedFiles.filter(file => !file.startsWith('%')), ['fixture/flaky/clock.ts', `stray/${deep}/cache.db`]);
+  if (process.platform === 'win32') assert.equal(attempt.changedFiles.length, 2);
 });
 
 test('real result-json takes the last nonempty line, session tokens and at most 1 KiB of UTF-8', () => {

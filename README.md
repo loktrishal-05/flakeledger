@@ -51,15 +51,17 @@ V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after
 | Test frameworks it can repair | 1 | 4 |
 | After a crash or hang | Someone runs `resume` | `supervise` restarts it |
 | Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
-| Chance that a patch which changes nothing passes the fresh replays, for a test failing 12% of the time (calculated) | 7.8% | 5% or less |
 | Tests isolated from the host | No | Optional Docker sandbox |
+| Tirion blocked from writing outside its worktree | No | Yes, checked on Windows |
 | Replay a recorded failure with one command | No | `flakeledger repro` |
-| Real open-source flakes repaired by Tirion and verified | 0 | 2, both in node-cron: [results](docs/v2/README.md#live-repairs-by-tirion) |
-| Automated tests | 940 | 984 |
-| Line coverage of `src/` | 98.23% | 98.25% |
-| Lines in `src/` | 18,028 | 18,817 |
+| Real open-source flakes repaired by Tirion and verified | 0 | 4, in node-cron, es-toolkit and faker: [results](docs/v2/README.md#live-repairs-by-tirion) |
+| Clean replays of those four patches | None | 283 of 283 |
+| Automated tests | 940 | 992 |
+| Line coverage of `src/` | 98.23% | 98.24% |
+| Lines in `src/` | 18,028 | 19,223 |
 
-There is no single "percent better" figure, because nothing here measures one. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
+V2 was measured on one Windows laptop on 25 December 2026. Four of the 992 tests are skipped there because they need zsh, fish, PowerShell 7 or
+a Linux-style `python3`. The four repairs are chosen cases, not a success rate. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 
 ## Quick start
 
@@ -592,7 +594,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 | Non-claim | Why |
 | --- | --- |
-| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [two in node-cron](docs/v2/README.md#live-repairs-by-tirion) |
+| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [four, in node-cron, es-toolkit and faker](docs/v2/README.md#live-repairs-by-tirion) |
 | Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each, on base `21270bb` |
 | Not a claim about model quality | Live runs used one small hosted model |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |

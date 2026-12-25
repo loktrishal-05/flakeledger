@@ -6,7 +6,7 @@ import { safePath } from './safe-path.ts';
 type Escape = (value: unknown) => string;
 
 // Ledger text is already scrubbed. Never reapply the rendering machine's secrets or home.
-function escapeText(value: unknown) {
+export function escapeText(value: unknown) {
   return String(value ?? '—')
     .replace(/(?:[a-z]:[\\/]|\\\\|(?<![\w.~:])\/)[^\s]*/gi, '[path]')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -92,7 +92,7 @@ function usage(events: LedgerRecord[], html: Escape) {
   return `${rows.join('\n')}<tr><th colspan="2">Total recorded</th><td>${total(metered, tokens)}</td><td>${total(priced, Number(cost.toFixed(6)))}</td></tr>`;
 }
 
-const css = `
+export const css = `
 :root{color-scheme:light dark;--bg:#f4f6f8;--paper:white;--ink:#172942;--line:#cbd5df;--accent:#00685d;--warn:#af3a19;--review:#6749ab}
 @media(prefers-color-scheme:dark){:root{--bg:#101823;--paper:#182536;--ink:#edf4ff;--line:#41536a;--accent:#72e6cb;--warn:#ffac8b;--review:#c6afff}}
 body{margin:auto;padding:3vw;max-width:1150px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;overflow-wrap:anywhere}

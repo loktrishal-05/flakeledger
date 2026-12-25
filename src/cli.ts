@@ -21,6 +21,7 @@ const help = `Usage: flakeledger [--help | --version]
   repro --run-dir runs/<id> [--test <id>] [--seed N] [--runs N] [--repo <dir>] [--out bundle.json] [--bundle-only]
   radar [runs-dir ...] [--json]
   passport --run-dir runs/<id> [--patch file] [--out file | --check file]
+  dashboard [runs-dir] --out file.html
   doctor
   watch <run-dir>
   verify-run --run-dir runs/<id> [--repo <dir>] [--official] [--max-gap-min N] [--online]
@@ -184,6 +185,10 @@ async function execute(command: string, args: string[]) {
     if (command === 'radar') {
       const { radarCommand } = await import('./radar.ts');
       return radarCommand(cwd, args);
+    }
+    if (command === 'dashboard') {
+      const { overviewCommand } = await import('./overview.ts');
+      return overviewCommand(cwd, args);
     }
     if (command === 'passport') {
       const { passportCommand } = await import('./passport.ts');
@@ -356,6 +361,7 @@ export function main(argv: readonly string[], lineInput = false): number | Promi
     case 'repro':
     case 'radar':
     case 'passport':
+    case 'dashboard':
     case 'config':
     case 'commands':
     case 'agents':

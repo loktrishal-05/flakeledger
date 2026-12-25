@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { frameworkReport, repairable, type Framework } from '../src/frameworks.ts';
+import { frameworkReport, type Framework } from '../src/frameworks.ts';
 import { checkPatch, testInventory } from '../src/guards.ts';
 import { runFile } from '../src/runner.ts';
 import { loadTarget } from '../src/target.ts';
@@ -58,7 +58,6 @@ test('inventory accepts a framework and a timeout, and rejects mismatched files'
     { tests: ['test/pool.js'], framework: 'mocha' }, { tests: ['test/pool.js'], timeoutSec: 0 }, { tests: ['test/pool.js'], timeoutSec: 301 }]) {
     assert.throws(() => load(bad), RangeError, JSON.stringify(bad));
   }
-  assert.equal(repairable('pytest'), false);
 });
 
 test('guards count expect and tap-style assertions, so deleting them is rejected', () => {

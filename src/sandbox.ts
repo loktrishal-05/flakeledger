@@ -45,7 +45,6 @@ function dependencies(tree: string) {
 export function sandboxCommand(options: { image: string; worktree: string; file: string; seed: number; timeoutMs: number;
   framework: Framework; target: boolean; scratch?: string }) {
   const { image, file, seed, timeoutMs, framework, target, scratch } = options;
-  if (framework === 'pytest') throw new RangeError('The Docker sandbox supports node, vitest and jest only');
   const tree = canonicalDir(options.worktree);
   const modules = dependencies(tree);
   const name = `flakeledger-${randomUUID()}`;
@@ -56,7 +55,11 @@ export function sandboxCommand(options: { image: string; worktree: string; file:
   };
   const env: Record<string, string> = { FLAKE_SEED: String(seed), HOME: '/tmp', NO_COLOR: '1', ...(target && { FLAKELEDGER_FILE_MODE: '1' }) };
   let inner = ['node', '--test', '--test-reporter=file:///flakeledger/reporter.ts', `./${file}`];
-  if (framework !== 'node') {
+  if (framework === 'pytest') {
+    const run = frameworkCommand(framework, { cwd: tree, file, seed, report: '/out/report' });
+    inner = [run.command, ...run.args];
+    Object.assign(env, run.env);
+  } else if (framework !== 'node') {
     const run = frameworkCommand(framework, { cwd: tree, file, seed, report: '/out/report' });
     const root = resolve(run.args[0]!, framework === 'vitest' ? '../../..' : '../../../..');
     inner = ['node', `${modules?.to ?? '/repo/tree/node_modules'}${run.args[0]!.slice(join(root, 'node_modules').length).replaceAll('\\', '/')}`, ...run.args.slice(1)];

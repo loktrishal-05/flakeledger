@@ -14,11 +14,6 @@ export const seedReach: Record<Framework, string> = {
   pytest: 'FLAKE_SEED and PYTHONHASHSEED (set and str-hash order)',
 };
 
-/** Guards read JavaScript and TypeScript only, so a Python patch could cheat unseen. */
-export function repairable(framework: Framework) {
-  return framework !== 'pytest';
-}
-
 const entry = { vitest: 'node_modules/vitest/vitest.mjs', jest: 'node_modules/jest/bin/jest.js' } as const;
 
 // Scratch worktrees sit below the target repository and share its installed dependencies.

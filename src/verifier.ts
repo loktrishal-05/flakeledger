@@ -81,8 +81,8 @@ async function inspect(tree: string, task: FixTask, diff: string, patch: string)
   const { violations } = checkPatch({ diff, baseFiles, candidateFiles });
   const rulesHit = [...new Set(violations.map(v => v.rule))];
   if (!files.length || files.some(f => !allowed.includes(f))) rulesHit.push('outside-allowed-files');
-  const before = testInventory(baseFiles[task.file]!);
-  const after = testInventory(candidateFiles[task.file] ?? '');
+  const before = testInventory(baseFiles[task.file]!, task.file);
+  const after = testInventory(candidateFiles[task.file] ?? '', task.file);
   return { files, additions, deletions, guards: { rulesHit, testsBefore: before.tests, testsAfter: after.tests,
     assertionsBefore: before.assertions, assertionsAfter: after.assertions } };
 }

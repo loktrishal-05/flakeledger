@@ -59,6 +59,8 @@ test('real result-json takes the last nonempty line, session tokens and at most 
     effectiveModel: 'model', finalText: '€'.repeat(341), usage: sample.usage.session });
   assert.equal(metadata(`${JSON.stringify(sample)}\nnot JSON`), undefined);
   assert.equal(metadata(JSON.stringify({ ...sample, final_text: '€'.repeat(500) + ' No instructions' }))?.noInstructions, true);
+  const priced = metadata(JSON.stringify({ ...sample, sandbox_degraded: false, usage: { session: { input_tokens: 1, estimated_usd_micros: 87480 } } }));
+  assert.deepEqual([priced?.usage, priced?.shellSandboxed], [{ input_tokens: 1, estimated_cost_usd: 0.08748 }, true]);
   const prefix = 'x'.repeat(1012) + ' ';
   const final_text = prefix + 'sk-' + 'y'.repeat(30);
   assert.equal(metadata(JSON.stringify({ ...sample, final_text }))?.finalText, prefix + '[REDACTED]');

@@ -43,7 +43,9 @@ test('container arguments drop privileges, network and host environment, and bou
       .args.find(arg => arg.includes(`target=${target},`));
     assert.match(mount!, /sandbox[\\/]node_modules/);
   }
-  assert.throws(() => sandboxCommand({ image: defaultImage, worktree: dir, file: 'a', seed: 1, timeoutMs: 1, framework: 'pytest', target: true }), RangeError);
+  const python = sandboxCommand({ image: 'py', worktree: dir, file: 'test_a.py', seed: 9, timeoutMs: 1, framework: 'pytest', target: true }).args;
+  assert.deepEqual(python.slice(python.indexOf('timeout') + 2, python.indexOf('timeout') + 6), ['1', 'python', '-m', 'pytest']);
+  assert.ok(python.includes('--junitxml=/out/report') && python.includes('PYTHONHASHSEED=9'));
 });
 
 test('Vitest and Jest run from the mounted dependencies, never from a host path', t => {
@@ -115,4 +117,26 @@ test('live shift: the hunt runs in the container, the report says so, and resume
   // Leaving the option out keeps the recorded sandbox. On a Windows or macOS host seed 4 would fail the platform check.
   await runShift({ ...config, resume: true, maxSeed: 4 });
   assert.deepEqual(outcomes(), ['fail', 'pass', 'fail', 'pass']);
+});
+
+// Build once: FROM python:3.12-slim, then RUN pip install pytest==9.1.1
+const pytestImage = 'flakeledger-pytest:local';
+let pytestReady = true;
+try { requireSandbox(pytestImage); } catch { pytestReady = false; }
+test('live pytest container: hash-seeded outcomes, no writes and no network', { skip: pytestReady ? false : `Docker or ${pytestImage} unavailable` }, async t => {
+  const dir = project(t, { 'test_order.py': `import os, socket, pytest
+def test_order():
+    assert list({'a', 'b', 'c'})[0] == 'a'
+def test_locked():
+    assert os.getuid() != 0
+    with pytest.raises(OSError):
+        open('x', 'w')
+    with pytest.raises(OSError):
+        socket.create_connection(('1.1.1.1', 53), 2)
+` });
+  const run = async (seed: number, image = pytestImage) => (await runFile({ file: 'test_order.py', seed, timeoutMs: 20_000, target: true, worktree: dir, framework: 'pytest', sandbox: image }))[0]!;
+  const rows = await Promise.all([1, 2, 3, 4, 5, 6].map(seed => run(seed)));
+  assert.deepEqual(new Set(rows.map(row => row.outcome)), new Set(['pass', 'fail']), rows.map(row => row.outputTail).join('\n'));
+  assert.ok(rows.every(row => row.outcome === 'pass' || row.outputTail.includes("== 'a'")));
+  assert.equal((await run(rows.find(row => row.outcome === 'fail')!.seed)).outcome, 'fail');
 });

@@ -19,7 +19,6 @@ import { buildReport } from './report.ts';
 import { ist, readManifest, validateAttempts, writeManifest } from './run-data.ts';
 import { acquireLock } from './run-lock.ts';
 import { runFile } from './runner.ts';
-import { repairable } from './frameworks.ts';
 import { requireSandbox } from './sandbox.ts';
 
 export { readManifest };
@@ -200,8 +199,7 @@ async function runLocked(options: ShiftOptions & { repoDir: string }, checkout: 
   const timer = setInterval(() => event('heartbeat'), heartbeatSec * 1000);
   let nextSeed = 1;
   while (completed.has(nextSeed) && expectedVerdicts.every(entry => completed.get(nextSeed)!.has(entry.testId))) nextSeed++;
-  const noFix = options.noFix || Boolean(inventory && !repairable(inventory.framework));
-  if (noFix && !options.noFix) event('repair_unsupported', { framework: inventory!.framework, reason: 'Guards cannot check patches in this language' });
+  const { noFix } = options;
   const pending = () => !noFix && budget.available() && awaitingFix(runDir);
   const minimumFixMs = minimumFixSec * 1000;
   async function runAttempts(firstSeed: number, limit?: number) {

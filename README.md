@@ -52,15 +52,17 @@ V1 is the submitted entry (`32243ca`, on `main`). V2 is this branch, built after
 | After a crash or hang | Someone runs `resume` | `supervise` restarts it |
 | Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
 | Tests isolated from the host | No | Optional Docker sandbox |
-| Tirion blocked from writing outside its worktree | No | Yes, checked on Windows and Ubuntu (WSL2) |
+| Tirion blocked from writing outside its worktree | No | Yes, checked on Windows, Linux and macOS |
+| Test suite passes on | Windows, Linux | Windows, Linux, macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808) |
+| Hunt flaky tests from GitHub Actions | No | [Yes](docs/v2/README.md#github-action), finding only |
 | Replay a recorded failure with one command | No | `flakeledger repro` |
 | Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
 | Clean replays of those five patches | None | 310 of 310 |
-| Automated tests | 940 | 993 |
+| Automated tests | 940 | 996 |
 | Line coverage of `src/` | 98.23% | 98.24% |
 | Lines in `src/` | 18,028 | 19,288 |
 
-V2 was measured on one Windows laptop (Ubuntu check under WSL2) on 25 December 2026. Four of the 993 tests are skipped there because they need zsh, fish, PowerShell 7 or
+V2 was measured on one Windows laptop on 25 December 2026; the Linux and macOS results come from GitHub's runners. Four of the 996 tests are skipped on the laptop because they need zsh, fish, PowerShell 7 or
 a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
 second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 

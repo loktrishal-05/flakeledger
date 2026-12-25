@@ -82,13 +82,45 @@ If a test fails 12% of the time, a patch that changes nothing still passes 20 re
 Verifier asked for 23 fresh runs on the first case and 63 on the third, plus the seeds that had failed. That is what 95%
 confidence needs at the lowest failure rate each hunt supports.
 
+## GitHub Action
+
+Hunt for flaky tests every night on GitHub's computers. Add a [`flakeledger.json`](../../README.md#use-it-on-your-project) and this workflow:
+
+```yaml
+name: Flaky tests
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm ci
+      - uses: loktrishal-05/flakeledger@92c899edb8e47461cc4b02c8461395aea81452a3
+        with:
+          minutes: '20'
+          max-seed: '40'
+          fail-on-flaky: 'false'
+```
+
+The job page shows the report, and the ledgers are attached as an artifact. The run is audited with `verify-run` before anything is reported.
+It only finds flaky tests: it never starts Tirion, opens a PR or needs a secret. Repairs stay on your machine.
+It covers the nightly hunt a GitHub App could do, without a server. It does not comment on pull requests or repair anything.
+
 ## Limits
 
 - **Only five live Tirion repairs of real flakes**, in four projects. The six patches in the first table were supplied by hand.
-- Tirion runs on the host. In checks on Windows and on Ubuntu under WSL2 (Tirion 0.5.0.983, same flags as the fixer) it could not write outside its
-  worktree, by file tool or by shell. On Ubuntu, a test script that tried to write to a sibling folder, the home folder and the Windows drive, and to open
-  a network connection, was refused each time; run without Tirion, the same script did all four. It can still read other files your account can read.
-  macOS was not checked, and no full repair was run on Linux.
+- Tirion runs on the host. On Windows, Linux and macOS (Tirion 0.5.0.983, the fixer's own flags) it could not write outside its worktree, by file
+  tool, by shell command or through a test script, and the script could not open a network connection. Run without Tirion, the same script did both.
+  Repeat it with `node scripts/check-confinement.ts`; a stand-in model answers, so it needs no login ([runs](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808)).
+  Tirion can still read other files your account can read. No full repair was run on Linux or macOS.
+- **Tirion uploads sessions by default.** Its own guide (`tirion help telemetry`) says whole sessions, with prompts, commands and file contents, go to Sonar
+  about a minute after they close. FlakeLedger does not change that. For private code, set `uploads_enabled = false` under `[traces]` in Tirion's settings,
+  or set `TIRION_DISABLE_TRACE_UPLOADS=1` before a shift.
 - The Python guards compare structure, not meaning. They cannot tell whether a rewritten assertion checks the same thing;
   a person still reviews every patch.
 - On Windows and macOS the container needs its own Linux dependencies. Put `package.json` in

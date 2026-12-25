@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 960 480" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Agent Arena: verified fixes, bare vs with FlakeLedger</title>
-  <desc>Verified fixes on a zero-to-four scale. Tirion: 3/3 bare, one interrupted cell, 4/4 with FlakeLedger. Codex CLI: 3/4 in both arms, one bare false fixed claim. OpenCode: 2/4 bare, 3/4 with FlakeLedger, one bare false fixed claim. Claude Code: 4/4 in both arms.</desc>
+  <desc>Verified fixes on a zero-to-four scale. Tirion: 3/3 bare, one interrupted cell, 4/4 with FlakeLedger. Codex CLI: 3/4 in both arms. OpenCode: 2/4 bare, 3/4 with FlakeLedger, one bare false fixed claim. Claude Code: 4/4 in both arms.</desc>
   <rect x=".5" y=".5" width="959" height="479" rx="16" fill="#ffffff" stroke="#d0d7de"/>
-  <text x="32" y="44" font-size="22" font-weight="700" fill="#191919">Agent Arena: verified fixes, bare vs with FlakeLedger</text>
+  <text x="32" y="44" font-size="22" font-weight="700" fill="#191919">Agent Arena, V1 (submitted): verified fixes</text>
   <text x="32" y="72" font-size="14" fill="#666666">4 synthetic flaky tests × 4 agents × 2 arms, one run each. Replay, not the agent, decides "verified".</text>
   <g font-size="14" fill="#191919">
     <rect x="656" y="92" width="12" height="12" rx="3" fill="#257de0"/>
@@ -57,13 +57,10 @@
     <text x="172" y="404">1 bare cell interrupted</text>
   </g>
   <g fill="#dc3c3d" font-size="12">
-    <circle cx="310" cy="400" r="7"/>
     <circle cx="526" cy="400" r="7"/>
-    <text x="322" y="404">1 false "fixed" claim (bare)</text>
     <text x="538" y="404">1 false "fixed" claim (bare)</text>
   </g>
   <g fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">
-    <text x="310" y="404">!</text>
     <text x="526" y="404">!</text>
   </g>
   <path d="M32 432H928" stroke="#eaeef2"/>

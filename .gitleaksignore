@@ -1,0 +1,4 @@
+# Two random run-lock tokens (UUIDs, not credentials) in lock files that were committed by mistake and later deleted.
+# Only these exact findings in that one old commit are skipped.
+c13053d1ee8dc8939cade8c7389d244942e592d4:runs-v2/interrupted-repair-faker-optional-2026-12-25/.lock:generic-api-key:1
+c13053d1ee8dc8939cade8c7389d244942e592d4:runs-v2/interrupted-repair-faker-optional-2026-12-25/supervisor/.lock:generic-api-key:1

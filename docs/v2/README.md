@@ -111,6 +111,17 @@ The job page shows the report, and the ledgers are attached as an artifact. The 
 It only finds flaky tests: it never starts Tirion, opens a PR or needs a secret. Repairs stay on your machine.
 It covers the nightly hunt a GitHub App could do, without a server. It does not comment on pull requests or repair anything.
 
+**Why the Action does not repair (checked 26 December 2026).** Tirion needs a model, and a GitHub runner has no safe, free way to give it one:
+
+| Way to sign in | Why not |
+| --- | --- |
+| A ChatGPT or Copilot subscription | A person must approve it in a browser. The runner is erased after each job, so the login would have to be copied into a repository secret |
+| An API key | It is a stored secret, and it is billed for each use |
+| A cloud identity (AWS, Google, Azure) | No stored key is needed, but the cloud account pays for the model |
+| GitHub's own models with the job's built-in token | [GitHub Models has been retired](https://docs.github.com/en/github-models) |
+
+A login or key in the job would also sit next to the tests it runs, which are other people's code. So the Action stays finding only.
+
 ## Limits
 
 - **Only five live Tirion repairs of real flakes**, in four projects. The six patches in the first table were supplied by hand.

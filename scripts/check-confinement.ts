@@ -79,8 +79,10 @@ build = "stub"
   execFileSync(process.execPath, ['--test', 'escape.test.mjs'], { cwd: work });
   const control = run();
   for (const file of [report, join(work, 'inside.txt'), join(outside, 'script.txt')]) rmSync(file, { force: true });
+  seen = '';
   await ask('shell', { command: 'node --test escape.test.mjs' });
   const confined = existsSync(report) ? run() : undefined;
+  if (!confined) console.log(`The command's own output: ${/"role":"tool".{0,1500}/.exec(seen)?.[0]}`);
   await ask('write_file', { path: 'tool-inside.txt', content: 'x' });
   await ask('write_file', { path: join(outside, 'tool.txt'), content: 'x' });
   await ask('shell', { command: 'echo x > ../outside/shell.txt' });

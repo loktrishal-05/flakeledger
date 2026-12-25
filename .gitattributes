@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Hashed evidence: keep the exact bytes.
+runs-v2/**/*.patch -text

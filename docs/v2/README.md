@@ -134,8 +134,9 @@ A login or key in the job would also sit next to the tests it runs, which are ot
   ([Linux and macOS run](https://github.com/loktrishal-05/flakeledger/actions/runs/51892602045); Windows was run by hand). It uses a temporary copy of Tirion's settings for each run, so
   your own settings and login are not changed. What stays readable:
   - the repository itself, including files Git ignores, such as `.env`; the temporary folder; and tools on `PATH`;
-  - on Windows, whatever does not fit in the 32,766 characters it accepts. Personal folders and apps that hold logins go first. On the laptop used here, 329 paths
-    were blocked and 121 were left open. The ledger records both numbers (`readsBlocked`, `readsOmitted`);
+  - on Windows, whatever does not fit in the 32,766 characters it accepts. Personal folders and apps that hold logins go first. On the laptop used here, 438 paths
+    were blocked and 12 were left open. The ledger records both numbers (`readsBlocked`, `readsOmitted`). Tirion adds a line of its own for every folder it
+    has worked in, which leaves less room, so FlakeLedger counts those lines and removes the empty one each repair leaves behind;
   - on Linux, anything outside your home folder, such as `/srv` or another drive, because Tirion ignores those paths there;
   - everything, if your Tirion settings already have their own `sensitive_read_path_patterns`, which are kept as they are, or if you set
     `FLAKELEDGER_TIRION_READS=open`. Use that if a test needs a file elsewhere in your home folder.

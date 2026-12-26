@@ -1,0 +1,96 @@
+diff --git a/tests/unit/test_session.py b/tests/unit/test_session.py
+index 891789b..1d286fa 100644
+--- a/tests/unit/test_session.py
++++ b/tests/unit/test_session.py
+@@ -577,9 +577,11 @@ def test_match_headers__cache_directives__refresh(mock_session, kwargs):
+     cache entry, and a force refresh should replace the entry used by other requests
+     """
+     mock_session.settings.match_headers = True
+-    response_1 = mock_session.get(MOCKED_URL)
+-    response_2 = mock_session.get(MOCKED_URL, **kwargs)
+-    response_3 = mock_session.get(MOCKED_URL)
++    with time_travel(START_DT):
++        response_1 = mock_session.get(MOCKED_URL)
++    with time_travel(START_DT + timedelta(seconds=1)):
++        response_2 = mock_session.get(MOCKED_URL, **kwargs)
++        response_3 = mock_session.get(MOCKED_URL)
+ 
+     assert response_2.from_cache is False
+     assert response_3.from_cache is True
+@@ -1084,13 +1086,15 @@ def test_allowable_methods__override_headers(override_header, mock_session):
+ def test_always_revalidate(mock_session):
+     """The session always_revalidate option should send a conditional request, if possible"""
+     mock_session.settings.expire_after = 60
+-    response_1 = mock_session.get(MOCKED_URL_ETAG)
+-    response_2 = mock_session.get(MOCKED_URL_ETAG)
++    with time_travel(START_DT):
++        response_1 = mock_session.get(MOCKED_URL_ETAG)
++        response_2 = mock_session.get(MOCKED_URL_ETAG)
+     mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+ 
+     mock_session.settings.always_revalidate = True
+-    response_3 = mock_session.get(MOCKED_URL_ETAG)
+-    response_4 = mock_session.get(MOCKED_URL_ETAG)
++    with time_travel(START_DT + timedelta(seconds=1)):
++        response_3 = mock_session.get(MOCKED_URL_ETAG)
++        response_4 = mock_session.get(MOCKED_URL_ETAG)
+ 
+     assert response_1.from_cache is False
+     assert response_2.from_cache is True
+@@ -2024,12 +2028,14 @@ def test_only_if_cached__requires_validation(mock_session, cache_control):
+ 
+ def test_request_refresh(mock_session):
+     """The refresh option should send a conditional request, if possible"""
+-    response_1 = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
+-    response_2 = mock_session.get(MOCKED_URL_ETAG)
++    with time_travel(START_DT):
++        response_1 = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
++        response_2 = mock_session.get(MOCKED_URL_ETAG)
+     mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+ 
+-    response_3 = mock_session.get(MOCKED_URL_ETAG, refresh=True, expire_after=60)
+-    response_4 = mock_session.get(MOCKED_URL_ETAG)
++    with time_travel(START_DT + timedelta(seconds=1)):
++        response_3 = mock_session.get(MOCKED_URL_ETAG, refresh=True, expire_after=60)
++        response_4 = mock_session.get(MOCKED_URL_ETAG)
+ 
+     assert response_1.from_cache is False
+     assert response_2.from_cache is True
+@@ -2044,12 +2050,14 @@ def test_request_refresh__no_validator(mock_session):
+     """The refresh option should result in a new (unconditional) request if the cached response has
+     no validator
+     """
+-    response_1 = mock_session.get(MOCKED_URL, expire_after=60)
+-    response_2 = mock_session.get(MOCKED_URL)
++    with time_travel(START_DT):
++        response_1 = mock_session.get(MOCKED_URL, expire_after=60)
++        response_2 = mock_session.get(MOCKED_URL)
+     mock_session.mock_adapter.register_uri('GET', MOCKED_URL, text='refreshed')
+ 
+-    response_3 = mock_session.get(MOCKED_URL, refresh=True, expire_after=60)
+-    response_4 = mock_session.get(MOCKED_URL)
++    with time_travel(START_DT + timedelta(seconds=1)):
++        response_3 = mock_session.get(MOCKED_URL, refresh=True, expire_after=60)
++        response_4 = mock_session.get(MOCKED_URL)
+ 
+     assert response_1.from_cache is False
+     assert response_2.from_cache is True
+@@ -2087,12 +2095,14 @@ def test_request_refresh__prepared_request(mock_session):
+     """The refresh option should also work for PreparedRequests with CachedSession.send()"""
+     mock_session.settings.expire_after = 60
+     request = Request('GET', MOCKED_URL_ETAG, headers={}, data=None).prepare()
+-    response_1 = mock_session.send(request)
+-    response_2 = mock_session.send(request)
++    with time_travel(START_DT):
++        response_1 = mock_session.send(request)
++        response_2 = mock_session.send(request)
+     mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+ 
+-    response_3 = mock_session.send(request, refresh=True)
+-    response_4 = mock_session.send(request)
++    with time_travel(START_DT + timedelta(seconds=1)):
++        response_3 = mock_session.send(request, refresh=True)
++        response_4 = mock_session.send(request)
+ 
+     assert response_1.from_cache is False
+     assert response_2.from_cache is True

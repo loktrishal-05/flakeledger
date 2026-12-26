@@ -1,0 +1,30 @@
+{
+  "runId": "real-world-02-repair",
+  "startUtc": "2026-12-26T16:28:41.778Z",
+  "startIst": "2026-12-26T21:58:41.778+05:30",
+  "commit": "fc2c2cf00207aafe72c8e4821b0bd60eb1fe8b9e",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/unplugin/vite.spec.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 60,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 120000
+  },
+  "configHash": "e4087b652d5ec9387e61707e88505198a0db9afc195ecb3dc3ce967976700fbc",
+  "endedAtUtc": "2026-12-26T16:36:42.430Z",
+  "endedAtIst": "2026-12-26T22:06:42.430+05:30"
+}

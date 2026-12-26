@@ -13,7 +13,7 @@ the entry. The submitted code is commit `32243ca`; its evidence in `runs/` is un
 | Supervisor | Restarts a crashed or hung shift with growing waits, stops on a crash loop, waits when memory is low, and keeps the first deadline | `flakeledger supervise --run-dir runs/night --minutes 360 --detach` |
 | Vitest, Jest and pytest | Hunts and repairs all three | `"framework": "vitest"` in `flakeledger.json` |
 | Python guards | Python's own parser reads each patch without running it. Blocks skips, `xfail`, retries, swallowed or unreachable assertions, looser `approx`, pytest hooks and `conftest.py` edits, among others | Automatic for pytest |
-| Tirion confined to its worktree | Tirion's file tool may only edit inside its throwaway worktree, and its shell commands run only under its operating system sandbox: no writes outside, no network | Automatic |
+| Tirion confined to its worktree | Tirion's file tool may only edit inside its throwaway worktree, and its shell commands run only under its operating system sandbox: no writes outside, no network, and no reading the rest of your home folder | Automatic |
 | All-runs dashboard | One offline HTML page with every run and verified repair in a folder. Repairs from a run that fails its audit are left out. [Example](../../runs-v2/dashboard.html) | `flakeledger dashboard runs-v2 --out dashboard.html` |
 | Repair Passport | One JSON file per verified repair: failure rate, patch hash, guards, replay proof, cost and what was not proven. Refuses a run that fails its audit; `--check` compares a passport with the ledgers | `flakeledger passport --run-dir <dir> --out passport.json` |
 | Cost | Each report shows Tirion's own cost estimate at list prices. A ChatGPT plan is not billed per call | Automatic |
@@ -111,13 +111,35 @@ The job page shows the report, and the ledgers are attached as an artifact. The 
 It only finds flaky tests: it never starts Tirion, opens a PR or needs a secret. Repairs stay on your machine.
 It covers the nightly hunt a GitHub App could do, without a server. It does not comment on pull requests or repair anything.
 
+**Why the Action does not repair (checked 26 December 2026).** Tirion needs a model, and a GitHub runner has no safe, free way to give it one:
+
+| Way to sign in | Why not |
+| --- | --- |
+| A ChatGPT or Copilot subscription | A person must approve it in a browser. The runner is erased after each job, so the login would have to be copied into a repository secret |
+| An API key | It is a stored secret, and it is billed for each use |
+| A cloud identity (AWS, Google, Azure) | No stored key is needed, but the cloud account pays for the model |
+| GitHub's own models with the job's built-in token | [GitHub Models has been retired](https://docs.github.com/en/github-models) |
+
+A login or key in the job would also sit next to the tests it runs, which are other people's code. So the Action stays finding only.
+
 ## Limits
 
 - **Only five live Tirion repairs of real flakes**, in four projects. The six patches in the first table were supplied by hand.
 - Tirion runs on the host. On Windows, Linux and macOS (Tirion 0.5.0.983, the fixer's own flags) it could not write outside its worktree, by file
   tool, by shell command or through a test script, and the script could not open a network connection. Run without Tirion, the same script did both.
   Repeat it with `node scripts/check-confinement.ts`; a stand-in model answers, so it needs no login ([runs](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808)).
-  Tirion can still read other files your account can read. No full repair was run on Linux or macOS.
+  No full repair was run on Linux or macOS.
+- **Reading your other files (added 26 December 2026).** FlakeLedger also tells Tirion's sandbox to refuse reads of the rest of your home folder and of the
+  folders next to the repository. The same check now tries to read a file outside the worktree, and is refused on all three systems
+  ([Linux and macOS run](https://github.com/loktrishal-05/flakeledger/actions/runs/51892602045); Windows was run by hand). It uses a temporary copy of Tirion's settings for each run, so
+  your own settings and login are not changed. What stays readable:
+  - the repository itself, including files Git ignores, such as `.env`; the temporary folder; and tools on `PATH`;
+  - on Windows, whatever does not fit in the 32,766 characters it accepts. Personal folders and apps that hold logins go first. On the laptop used here, 438 paths
+    were blocked and 12 were left open. The ledger records both numbers (`readsBlocked`, `readsOmitted`). Tirion adds a line of its own for every folder it
+    has worked in, which leaves less room, so FlakeLedger counts those lines and removes the empty one each repair leaves behind;
+  - on Linux, anything outside your home folder, such as `/srv` or another drive, because Tirion ignores those paths there;
+  - everything, if your Tirion settings already have their own `sensitive_read_path_patterns`, which are kept as they are, or if you set
+    `FLAKELEDGER_TIRION_READS=open`. Use that if a test needs a file elsewhere in your home folder.
 - **Tirion uploads sessions by default.** Its own guide (`tirion help telemetry`) says whole sessions, with prompts, commands and file contents, go to Sonar
   about a minute after they close. FlakeLedger does not change that. For private code, set `uploads_enabled = false` under `[traces]` in Tirion's settings,
   or set `TIRION_DISABLE_TRACE_UPLOADS=1` before a shift.

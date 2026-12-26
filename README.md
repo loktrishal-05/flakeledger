@@ -53,18 +53,19 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
 | Tests isolated from the host | No | Optional Docker sandbox |
 | Tirion blocked from writing outside its worktree | No | Yes, checked on Windows, Linux and macOS |
+| Tirion's commands blocked from reading the rest of your home folder | No | Yes, [with limits](docs/v2/README.md#limits); the escape test passes on Windows, Linux and macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51892602045) |
 | Test suite passes on | Windows, Linux | Windows, Linux, macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808) |
 | Hunt flaky tests from GitHub Actions | No | [Yes](docs/v2/README.md#github-action), finding only |
 | Replay a recorded failure with one command | No | `flakeledger repro` |
 | Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
 | Clean replays of those five patches | None | 310 of 310 |
-| Automated tests | 940 | 996 |
-| Line coverage of `src/` | 98.23% | 98.24% |
-| [Agent benchmark](#agent-benchmark): verified with FlakeLedger | 14 of 16 | 12 of 16 |
-| Lines in `src/` | 18,028 | 19,288 |
+| Automated tests | 940 | 1,011 |
+| Line coverage of `src/` | 98.23% | 98.45% |
+| [Agent benchmark](#agent-benchmark), same tests, models and limits: verified fixes | 48 of 48 | 48 of 48, no difference; the agents alone also had 48 of 48 |
+| Lines in `src/` | 18,028 | 19,409 |
 
-V2 was measured on one Windows laptop on 25 December 2026; the Linux and macOS results come from GitHub's runners. Four of the 996 tests are skipped on the laptop because they need zsh, fish, PowerShell 7 or
-a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
+V2 was measured on one Windows laptop on 25 and 26 December 2026; the Linux and macOS results come from GitHub's runners. Nine of the 1,011 tests were skipped in the last laptop run: four need zsh, fish, PowerShell 7 or
+a Linux-style `python3`, three need Docker, which was closed, and two need a separate Vitest or Jest project. One 200 ms speed test failed while the laptop was busy and passed 3 of 3 times on its own. The five repairs are chosen cases, not a success rate: remeda needed a
 second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 
 ## Quick start
@@ -397,13 +398,32 @@ stateDiagram-v2
 
 ## Agent benchmark
 
-**Agent Arena** gives Tirion, Codex CLI, OpenCode and Claude Code the same flaky tests twice: **bare** (the agent alone, in its own sandbox, reporting its own result) and **with FlakeLedger** (the same agent behind the guards, replay and retries). Seeded replay, not the agent, decides what counts as verified.
+The same four flaky tests go to Tirion, Codex CLI, OpenCode and Claude Code in three ways: the **agent alone**, with **V1** (the submitted version) and with **V2**. Every combination ran 3 times, 144 runs in all, under [rules written first](benchmarks-v3/RULES.md). Guards and seeded replay, not the agent, decide what counts as verified.
 
 <div align="center">
 
-<img src="docs/img/benchmark-v2.svg" alt="Agent Arena on V2: verified fixes per agent, bare vs with FlakeLedger" width="88%">
+<img src="docs/img/benchmark-v3.svg" alt="Verified fixes per agent: 12 of 12 for the agent alone, V1 and V2, for all four agents" width="88%">
 
 </div>
+
+| 25 to 26 December 2026 | Agent alone | V1 | V2 |
+| --- | :---: | :---: | :---: |
+| Tirion | 12/12 | 12/12 | 12/12 |
+| Codex CLI | 12/12 | 12/12 | 12/12 |
+| OpenCode | 12/12 | 12/12 | 12/12 |
+| Claude Code | 12/12 | 12/12 | 12/12 |
+| **Total verified** | **48/48** | **48/48** | **48/48** |
+| False "fixed" claims | 0 | 0 | 0 |
+| Median agent time | 36 s | 30 s | 34 s |
+
+> [!IMPORTANT]
+> **No difference shown.** V2 did not beat V1, and neither beat the agent alone. These small tests are now too easy: every agent fixed every one at the first attempt, so guards and replay had nothing to catch.
+> [Full results](benchmarks-v3/run-2026-12-26/README.md), including the runs that had to start again.
+
+<details>
+<summary><b>Earlier runs: 21 and 25 December, one try each</b></summary>
+
+<br>
 
 | Agent | V1 bare | V1 with FlakeLedger | V2 bare | V2 with FlakeLedger |
 | --- | :---: | :---: | :---: | :---: |
@@ -414,15 +434,17 @@ stateDiagram-v2
 | **Total verified** | **12/15** | **14/16** | **11/16** | **12/16** |
 | False "fixed" claims | 1 | n/a | 0 | n/a |
 
-[V1 run](runs/arena-2026-12-21-r2/README.md), 21 December 2026 ([chart](docs/img/benchmark.svg)). [V2 run](benchmarks-v2/arena-2026-12-25/README.md), 25 December 2026.
+[V1 run](runs/arena-2026-12-21-r2/README.md), 21 December 2026 ([chart](docs/img/benchmark.svg)). [V2 run](benchmarks-v2/arena-2026-12-25/README.md), 25 December 2026 ([chart](docs/img/benchmark-v2.svg)).
 
-> [!IMPORTANT]
-> **V2 did not score higher here.** Both runs have one try per cell, and the gap between the arms is one paired cell each time, so neither shows an accuracy gain from FlakeLedger or from V2.<br>
-> **What it does show:** in V1, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.<br>
-> **Why some V2 cells failed:** agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid. [Details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong).
+- Neither run shows an accuracy gain from FlakeLedger or from V2: the gap between the arms is one paired cell each time.
+- In the V1 run, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.
+- In the 25 December run, agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid ([details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong)).
+  Both causes were removed for every arm before the 144 runs, so the two are not a "before and after".
+
+</details>
 
 <details>
-<summary><b>Method and disclosures</b></summary>
+<summary><b>Method and disclosures of the earlier runs</b></summary>
 
 <br>
 
@@ -579,7 +601,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
 | Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
 | Duplication | 0.0% of 16,119 lines |
-| Tests | 996 `node:test` tests in 95 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
+| Tests | 1,011 `node:test` tests in 97 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
 - **Draft PRs start `UNVERIFIED`.** Only a passing gate for the candidate SHA makes one `READY_FOR_REVIEW`. **No auto-merge: a human reviews and merges.**

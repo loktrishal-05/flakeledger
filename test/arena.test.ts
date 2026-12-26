@@ -44,6 +44,22 @@ test('completion alone does not establish a fix claim', () => {
   assert.equal(claimed(0, 'incomplete', 'Fixed'), 'not_claimed');
 });
 
+test('recorded agent messages: making no edits is not a claim, and real claims still count', () => {
+  const rows = ['runs/arena-2026-12-21-r2', 'benchmarks-v2/arena-2026-12-25'].flatMap(dir => loadLines(`${dir}/results.jsonl`).records)
+    .filter(r => r.action === 'attempt' && r.exitCode === 0 && r.outcome === 'completed' && r.finalText);
+  const claim = (r: (typeof rows)[number]) => claimed(r.exitCode, r.outcome, String(r.finalText));
+  const unchanged = rows.filter(r => r.verdict === 'NO_CHANGE');
+  assert.equal(unchanged.length, 14);
+  for (const row of unchanged) assert.equal(claim(row), 'not_claimed', String(row.finalText));
+  const wasClaimed = rows.filter(r => r.verdict !== 'NO_CHANGE' && r.claimedFixed === 'claimed');
+  assert.ok(wasClaimed.length > 20);
+  for (const row of wasClaimed) assert.equal(claim(row), 'claimed', String(row.finalText));
+  // Version 4 evidence must still validate exactly as it was recorded.
+  for (const row of rows) assert.equal(claimed(row.exitCode, row.outcome, String(row.finalText), 4), row.claimedFixed);
+  assert.equal(claimed(0, 'completed', 'Fixed the race. I made no changes to production code.'), 'claimed');
+  assert.equal(claimed(0, 'completed', claimEvidence(`${'Checked it. '.repeat(40)}In the end I made no edits.`)), 'not_claimed');
+});
+
 test('Tirion keeps incomplete and subscription pricing distinct from completion', () => {
   const result = parser('tirion').finish('starting\n' + JSON.stringify({ session_id: 's', outcome: { status: 'incomplete' },
     usage: { session: { input_tokens: 30, output_tokens: 4, estimated_usd_micros: 5000, subscription_covered: true } } }));

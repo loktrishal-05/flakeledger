@@ -1,0 +1,30 @@
+{
+  "runId": "real-world-11",
+  "startUtc": "2026-12-26T07:45:39.235Z",
+  "startIst": "2026-12-26T13:15:39.235+05:30",
+  "commit": "0197e4aa099b17b6a3b318a58b38aac60936d9b6",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "src/effect.integration.test.ts"
+    }
+  ],
+  "target": true,
+  "framework": "vitest",
+  "node": "v24.24.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 20,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 120000
+  },
+  "configHash": "901f7487e2bf867dc90b5cf9a012a694462301c4f4866b318eb92d4f00f78202",
+  "endedAtUtc": "2026-12-26T08:05:39.446Z",
+  "endedAtIst": "2026-12-26T13:35:39.446+05:30"
+}

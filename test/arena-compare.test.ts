@@ -47,7 +47,7 @@ test('a sample lives in its own repository, where a correct fix passes that repo
   assert.equal(readFileSync('fixture/flaky/random.test.ts', 'utf8'), before);
 });
 
-test('both versions run on the same evidence, a limit or a setup failure starts a cell again, and a resume repeats nothing', async t => {
+test('both versions run on the same evidence, a limit, a setup failure or lost internet starts a cell again, and a resume repeats nothing', async t => {
   const root = temp(t), out = join(root, 'out'), work = join(root, 'work');
   t.mock.method(console, 'log', () => {});
   const fake: typeof prepare = (agent, cwd, _, version, observe) => prepare(agent, cwd, `node ${resolve('test/fakes/arena-agent.ts')}`, version, observe);
@@ -57,7 +57,7 @@ test('both versions run on the same evidence, a limit or a setup failure starts 
       testId, seed, order, outcome: !repaired && seed === 4 && expectedVerdict === 'intermittent' ? 'fail' : 'pass',
       outputTail: 'seeded failure', startedAt: '', endedAt: '', durationMs: 1 }));
   };
-  let calls = 0, waits = 0, server: ChildProcess | undefined;
+  let calls = 0, waits = 0, probes = 0, server: ChildProcess | undefined;
   const configure: typeof prepare = async (agent, cwd) => ({ ...await fake(agent, cwd), async invoke(prompt, _file, tree) {
     const preflighted = !prompt.includes('<untrusted-data>');
     if (preflighted) appendFileSync(join(tree, 'note.txt'), 'b\n');
@@ -76,7 +76,7 @@ test('both versions run on the same evidence, a limit or a setup failure starts 
     appendFileSync(join(tree, data.allowedFiles[1]), '\n// repaired\n');
     return reply;
   } });
-  const options = { v1: process.cwd(), work, out, selected: ['tirion' as const], configure, runner, repetitions: 1, wait: async () => { waits++; } };
+  const options = { v1: process.cwd(), work, out, selected: ['tirion' as const], configure, runner, repetitions: 1, wait: async () => { waits++; }, internet: async () => ++probes !== 10 };
   try { await compare(options); } finally {
     server?.kill();
     if (server) await once(server, 'exit');
@@ -84,8 +84,13 @@ test('both versions run on the same evidence, a limit or a setup failure starts 
   const { records } = loadLines(join(out, 'results.jsonl'));
   assert.ok(verifyChain(records).ok);
   const ends = records.filter(r => r.action === 'cell_finished');
-  const cells = ends.filter(r => r.verdict !== 'HARNESS_ERROR');
-  assert.equal(ends.length - cells.length, 1);
+  assert.equal(ends.filter(r => r.verdict === 'HARNESS_ERROR').length, 1);
+  // The connection was down after one run. That run is void whatever its result, and its cell ran again.
+  const lost = records.filter(r => r.action === 'cell_void');
+  assert.equal(lost.length, 1);
+  const same = ends.filter(r => ['agent', 'arm', 'testId', 'run'].every(key => r[key] === lost[0]![key]) && r.verdict !== 'HARNESS_ERROR');
+  assert.deepEqual(same.map(r => r.verifiedFixed), [same[0]!.verifiedFixed, same[0]!.verifiedFixed]);
+  const cells = ends.filter(r => r.verdict !== 'HARNESS_ERROR' && r !== same[0]);
   assert.equal(cells.length, 12);
   assert.equal(waits, 1);
   assert.equal(records.filter(r => r.action === 'cell_paused').length, 1);
@@ -97,6 +102,8 @@ test('both versions run on the same evidence, a limit or a setup failure starts 
   assert.match(summary, /False "fixed" claims \| 0 \| 0 \| 0/);
   assert.match(summary, /Cells finished: 12 of 12\./);
   assert.match(summary, /setup failed: 1\./);
+  assert.match(summary, /internet was down: 1\./);
+  assert.match(summary, /if runs without internet count \| 3\/4 \| 3\/4 \| 3\/4 \|/);
   // Lose the last result: only that cell runs again.
   const lines = readFileSync(join(out, 'results.jsonl'), 'utf8').trimEnd().split('\n');
   writeFileSync(join(out, 'results.jsonl'), lines.slice(0, -1).join('\n') + '\n');

@@ -33,6 +33,9 @@ Given the same flaky test and the same agent, does V2 get more fixes verified th
 - If an agent reports a usage limit, it is set aside for 15 minutes while the others carry on, then that cell starts again. That is counted too, and it can separate the three arms of one cell in time.
 - *Added during the run, 26 December 01:15, after 57 of 144 cells:* if the benchmark's own setup fails before the agent starts, the cell starts again, at most twice, and that is
   counted. It happened once: a repeat after a usage limit reused a folder that OpenCode's background server still held open. No agent had run, so there was no result to prefer.
+- *Added during the run, 26 December 06:20, after 97 of 144 cells:* a cell that ran while the laptop had no internet is void and starts again, **whatever its result was**. Windows logged the
+  connection as lost from 02:04:42 to 06:09:41. All 14 cells that overlap that time are void, including one that was verified. Their first results stay in the ledger, and the summary also gives the totals with them counted.
+  From now on the connection is checked every 30 seconds during each cell.
 - "Better" is claimed only if the 95% intervals of two arms do not overlap. Otherwise the result is "no difference shown".
 - All results are published, whatever they are. The V1 run of 21 December and the V2 run of 25 December stay as they are.
 

@@ -66,7 +66,7 @@ export function toolFolders(env = process.env) {
     // A Python environment is its whole folder, plus the Python it was made from.
     const environment = join(dirname(dir), 'pyvenv.cfg');
     if (existsSync(environment)) {
-      const base = /^home\s*=\s*(.+?)\s*$/m.exec(readFileSync(environment, 'utf8'))?.[1];
+      const base = /^home *=(.*)/m.exec(readFileSync(environment, 'utf8'))?.[1]?.trim();
       return [dirname(dir), ...(base ? [base, ...(basename(base) === 'bin' ? [join(dirname(base), 'lib')] : [])] : [])];
     }
     return basename(dir) === 'bin' ? [dir, join(dirname(dir), 'lib')] : [dir];

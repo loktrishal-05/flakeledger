@@ -15,6 +15,9 @@ Branch `post-hackathon-v2`, started 24 December 2026 from the submitted commit `
 | All-runs dashboard | Done, as one offline page |
 | GitHub Action, macOS and Linux checks | Done: [workflow](../../.github/workflows/v2.yml) |
 | Reproduction, radar | Done |
+| Tirion's reads limited to the repository and tools | Done, [with limits](README.md#limits); checked on Windows, Linux and macOS |
+| Benchmark: agent alone, V1 and V2 | Done, 144 runs, no difference shown: [results](../../benchmarks-v3/run-2026-12-26/README.md) |
+| Test on 30 real projects | Done: 3 flakes reproduced, 1 repaired with an extra resume: [results](../../benchmarks-v3/real-world/README.md) |
 | Live Tirion repair of a real flake | Done for five flakes in node-cron, es-toolkit, faker and remeda: [results](README.md#live-repairs-by-tirion) |
 
 ## Tried, not reproduced

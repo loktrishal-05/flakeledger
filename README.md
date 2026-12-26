@@ -190,7 +190,7 @@ FlakeLedger is built on four principles: **evidence over assertion** (a model's 
 <td width="50%" valign="top">
 
 **Seeded Hunter**<br>
-Runs each test file across seeds (`FLAKE_SEED`) and test orders in isolation, with timeouts, and records every attempt before moving on.
+Runs each test file across seeds (`FLAKE_SEED`) and test orders in isolation, with timeouts, and records every attempt before moving on. Works with `node:test`, Vitest, Jest and pytest, on the host or in a Docker sandbox.
 
 </td>
 <td width="50%" valign="top">
@@ -204,7 +204,7 @@ Runs each test file across seeds (`FLAKE_SEED`) and test orders in isolation, wi
 <td valign="top">
 
 **Tirion fixer in a Git worktree**<br>
-Headless Tirion gets the prompt on stdin with a restricted environment. Edits are limited to the test and its direct local imports, with three attempts per test and a Tirion call budget that survives crashes.
+Headless Tirion gets the prompt on stdin with a restricted environment. Its operating system sandbox blocks writes outside the worktree, the network, and reading the rest of your home folder ([limits](docs/v2/README.md#limits)). Edits are limited to the test and its direct local imports, with three attempts per test and a Tirion call budget that survives crashes.
 
 </td>
 <td valign="top">
@@ -218,7 +218,7 @@ Reject skipped, exclusive or commented-out tests, dropped assertions, swallowed 
 <td valign="top">
 
 **Seeded replay and receipts**<br>
-The base commit must still fail on the failing seeds; the candidate must pass them plus 20 fresh seeds in a clean worktree. Each receipt records the miss probability, what was not verified and a one-line revert.
+The base commit must still fail on the failing seeds; the candidate must pass them plus at least 20 new runs in a clean worktree. If a test ignores its seed, the number of runs is sized from its measured failure rate. Each receipt records the miss probability, what was not verified and a one-line revert.
 
 </td>
 <td valign="top">
@@ -266,7 +266,7 @@ A Markdown report and an offline HTML dashboard, both counted from the ledger. T
 <td valign="top">
 
 **Built to run unattended**<br>
-PowerShell and POSIX supervisors restart with `resume`, a STOP file drains a shift, time and Tirion budgets cap it, and the Omega nightly scheduler launches it from Task Scheduler or cron.
+`flakeledger supervise`, or the PowerShell and POSIX scripts, restart a shift with `resume`, a STOP file drains a shift, time and Tirion budgets cap it, and the Omega nightly scheduler launches it from Task Scheduler or cron.
 
 </td>
 </tr>
@@ -314,14 +314,15 @@ FlakeLedger is a single Node.js process per shift: no build step, no database an
 
 | Layer | Responsibility | Key modules |
 | --- | --- | --- |
-| Entry points | CLI, health checks, supervisors, MCP server | [`cli.ts`](src/cli.ts) · [`doctor.ts`](src/doctor.ts) · [`mcp-server.ts`](src/mcp-server.ts) · [`scripts/overnight.*`](scripts/) |
+| Entry points | CLI, health checks, supervisors, MCP server, GitHub Action (finding only) | [`cli.ts`](src/cli.ts) · [`doctor.ts`](src/doctor.ts) · [`supervisor.ts`](src/supervisor.ts) · [`mcp-server.ts`](src/mcp-server.ts) · [`action.yml`](action.yml) · [`scripts/overnight.*`](scripts/) |
 | Orchestration | Shift loop, time budget, STOP file, heartbeats, Tirion call budget | [`shift.ts`](src/shift.ts) · [`budget.ts`](src/budget.ts) · [`run-lock.ts`](src/run-lock.ts) |
 | Agent runtime | Omega workflow, crew, checkpoints, declared handoffs | [`omega/shift-workflow.ts`](src/omega/shift-workflow.ts) · [`omega/crew.ts`](src/omega/crew.ts) |
-| Hunting | Seeded, isolated test execution and classification | [`runner.ts`](src/runner.ts) · [`classify.ts`](src/classify.ts) · [`target.ts`](src/target.ts) |
-| Repair | Worktree scratch space, headless Tirion, retries, flake memory | [`fixer.ts`](src/fixer.ts) · [`omega/tirion.ts`](src/omega/tirion.ts) · [`flake-memory.ts`](src/flake-memory.ts) |
-| Verification | Guards, base re-check, replay, receipts | [`guards.ts`](src/guards.ts) · [`verifier.ts`](src/verifier.ts) · [`receipt.ts`](src/receipt.ts) |
+| Hunting | Seeded, isolated test execution and classification; `node:test`, Vitest, Jest and pytest; optional Docker sandbox | [`runner.ts`](src/runner.ts) · [`frameworks.ts`](src/frameworks.ts) · [`sandbox.ts`](src/sandbox.ts) · [`classify.ts`](src/classify.ts) · [`target.ts`](src/target.ts) |
+| Repair | Worktree scratch space, headless Tirion in its operating system sandbox, read limits, retries, flake memory | [`fixer.ts`](src/fixer.ts) · [`read-limits.ts`](src/read-limits.ts) · [`omega/tirion.ts`](src/omega/tirion.ts) · [`flake-memory.ts`](src/flake-memory.ts) |
+| Verification | Guards for JavaScript, TypeScript and Python, base re-check, replay sized from the failure rate, receipts | [`guards.ts`](src/guards.ts) · [`python-guards.ts`](src/python-guards.ts) · [`evidence.ts`](src/evidence.ts) · [`verifier.ts`](src/verifier.ts) · [`receipt.ts`](src/receipt.ts) |
 | Publication | Exactly-once push and PR, SonarQube gate polling | [`publisher.ts`](src/publisher.ts) · [`effects.ts`](src/effects.ts) · [`sonar.ts`](src/sonar.ts) |
 | Evidence | Hash-chained ledgers, redaction, reports, offline audit | [`ledger.ts`](src/ledger.ts) · [`security/redact.ts`](src/security/redact.ts) · [`report.ts`](src/report.ts) · [`verify-run.ts`](src/verify-run.ts) |
+| After the run | Replay one recorded failure, one file per verified repair, the same failure across nights, all-runs dashboard | [`repro.ts`](src/repro.ts) · [`passport.ts`](src/passport.ts) · [`radar.ts`](src/radar.ts) · [`dashboard.ts`](src/dashboard.ts) |
 
 ### The Omega crew
 
@@ -351,15 +352,15 @@ sequenceDiagram
 
     Sup->>Hun: run / resume (time budget, max seed)
     loop each unfinished (commit, test, seed, order)
-        Hun->>Hun: node --test with FLAKE_SEED and a timeout
+        Hun->>Hun: run the test file (node:test, Vitest, Jest or pytest) with a seed and a timeout
         Hun->>Led: append attempt (runKey, outcome) + fsync
     end
     Hun->>Fix: intermittent tests (pass AND fail seen)
-    Fix->>Tir: prompt on stdin, scratch worktree, restricted env
+    Fix->>Tir: prompt on stdin, scratch worktree, OS sandbox, read limits
     Tir-->>Fix: diff
     Fix->>Ver: candidate
     Ver->>Ver: HEAD fresh? guards pass? base still fails?
-    Ver->>Ver: candidate passes failing + 20 fresh seeds?
+    Ver->>Ver: candidate passes failing + 20 or more new runs?
     alt replay OK
         Ver->>Led: receipt (REPLAY_OK, miss probability)
         Ver->>Pub: publish (only with --publish)
@@ -383,6 +384,7 @@ stateDiagram-v2
     PATCHED --> REJECTED_BY_GUARD: cheat detected
     GUARD_OK --> REPLAY_OK: failing + fresh seeds pass
     GUARD_OK --> REPLAY_FAILED: still flaky
+    GUARD_OK --> NEEDS_REVIEW: clean, but too few runs allowed
     REJECTED_BY_GUARD --> PATCHING: retry
     REPLAY_FAILED --> PATCHING: retry
     REPLAY_OK --> SONAR_PENDING: draft PR opened
@@ -598,10 +600,10 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Metric (SonarQube Cloud, `main`) | Value |
 | --- | --- |
 | Quality gate | **Passed** ([project](https://sonarcloud.io/project/overview?id=loktrishal-05_flakeledger)) |
-| Coverage | 96.4% overall, 98.3% of lines |
+| Coverage | 96.0% overall, 97.7% of lines (26 December 2026) |
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
-| Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
-| Duplication | 0.0% of 16,119 lines |
+| Issues found and fixed | 35 of 35 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
+| Duplication | 0.0% of 19,385 lines |
 | Tests | 1,018 `node:test` tests in 97 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
@@ -630,15 +632,15 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | --- | --- |
 | Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [five, in node-cron, es-toolkit, faker and remeda](docs/v2/README.md#live-repairs-by-tirion). In a [test on 30 projects nobody picked by hand](benchmarks-v3/real-world/README.md), 3 flakes appeared and 1 was repaired |
 | Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents. In the latest run every agent repaired every one, with and without FlakeLedger, so it shows no difference |
-| Not a claim about model quality | Live runs used one small hosted model |
+| Not a claim about model quality | The V1 live runs used one small hosted model; the V2 repairs used one model, `gpt-6.3-astra` |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |
 
 ## Known limits
 
-- Tested on Windows 11 and Ubuntu (CI); **macOS is untested**. See [Windows setup and troubleshooting](docs/windows.md).
+- The test suite passes on Windows, Ubuntu and macOS, but a full repair with Tirion has only been run on Windows. See [Windows setup and troubleshooting](docs/windows.md).
 - The SonarQube repair loop is implemented and tested with fakes, not yet triggered by a live PR.
 - Replay samples seeds; it cannot prove correctness or rule out another failure. Each receipt lists what was not verified.
-- A Git worktree is **not an OS sandbox**: Tirion and replayed code run with your user permissions. Use a trusted checkout.
+- **Hunted and replayed tests run with your user permissions** unless you use `--sandbox docker`. Tirion's commands run in its operating system sandbox, which still allows some reads ([limits](docs/v2/README.md#limits)). Use a trusted checkout.
 - A hard kill can leave a worker running; check for surviving processes before restarting. A crash before the manifest is written requires a fresh run.
 - Hash chains help detect edits, not prove authorship. An offline audit cannot confirm remote PR state.
 
@@ -649,6 +651,8 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 | Change | Pull request |
 | --- | --- |
+| 144-run benchmark, test on 30 real projects, read limits for Tirion, six fixes | [#114](https://github.com/loktrishal-05/flakeledger/pull/114) |
+| V2: Vitest, Jest and pytest, Docker sandbox, supervisor, `repro`, `radar`, passports, GitHub Action ([guide](docs/v2/README.md)) | [#113](https://github.com/loktrishal-05/flakeledger/pull/113) |
 | Per-step budget for the end-to-end test on loaded machines | [#107](https://github.com/loktrishal-05/flakeledger/pull/107) |
 | README rework and [architecture guide](docs/architecture.md) | [#106](https://github.com/loktrishal-05/flakeledger/pull/106) |
 | Built-in MCP server: `flakeledger mcp serve` | [#105](https://github.com/loktrishal-05/flakeledger/pull/105) |

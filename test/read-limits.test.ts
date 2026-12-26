@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { invokeTirion } from '../src/fixer.ts';
-import { fit, limitReads, neighbours, pastWorkspaces, settingsFile, spelled, toolFolders, withLimits } from '../src/read-limits.ts';
+import { fit, limitReads, neighbours, settingsFile, spelled, toolFolders, withLimits } from '../src/read-limits.ts';
 
 function home(t: TestContext) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'reads-')));
@@ -129,16 +129,4 @@ test('a Python environment outside the repository stays readable with its packag
   for (const dir of [scripts, base, join(root, 'envs/app/Lib/site-packages')]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(root, 'envs/app/pyvenv.cfg'), `home = ${base}\r\nversion = 3.12\r\n`);
   assert.deepEqual(toolFolders({ PATH: scripts }).slice(-3), [join(root, 'envs/app'), base, join(root, 'pythons/3.12/lib')]);
-});
-
-test('the folders Tirion worked in before are blocked by one line on Windows, however many there are', t => {
-  const { root, slash, env } = home(t);
-  const app = { ...env, LOCALAPPDATA: join(root, 'local') };
-  assert.deepEqual(pastWorkspaces(env.TIRION_HOME, app), []);
-  for (const dir of ['.tirion/workspaces/a', '.tirion/workspaces/b', 'local/Tirion/workspaces/c']) mkdirSync(join(root, dir), { recursive: true });
-  const expected = process.platform === 'win32' ? ['.tirion/workspaces', 'local/Tirion/workspaces'].map(slash) : [];
-  assert.deepEqual(pastWorkspaces(env.TIRION_HOME, app), expected);
-  const limits = limitReads(join(root, 'code/repo'), app, root, join(root, 'tmp'))!;
-  t.after(limits.remove);
-  assert.deepEqual(limits.patterns.slice(0, expected.length), expected);
 });

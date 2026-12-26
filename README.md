@@ -59,13 +59,13 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Replay a recorded failure with one command | No | `flakeledger repro` |
 | Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
 | Clean replays of those five patches | None | 310 of 310 |
-| Automated tests | 940 | 996 |
-| Line coverage of `src/` | 98.23% | 98.24% |
+| Automated tests | 940 | 1,011 |
+| Line coverage of `src/` | 98.23% | 98.45% |
 | [Agent benchmark](#agent-benchmark): verified with FlakeLedger | 14 of 16 | 12 of 16 |
 | Lines in `src/` | 18,028 | 19,409 |
 
-V2 was measured on one Windows laptop on 25 December 2026; the Linux and macOS results come from GitHub's runners. Four of the 996 tests are skipped on the laptop because they need zsh, fish, PowerShell 7 or
-a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
+V2 was measured on one Windows laptop on 25 and 26 December 2026; the Linux and macOS results come from GitHub's runners. Nine of the 1,011 tests were skipped in the last laptop run: four need zsh, fish, PowerShell 7 or
+a Linux-style `python3`, three need Docker, which was closed, and two need a separate Vitest or Jest project. One 200 ms speed test failed while the laptop was busy and passed 3 of 3 times on its own. The five repairs are chosen cases, not a success rate: remeda needed a
 second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 
 ## Quick start
@@ -582,7 +582,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
 | Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
 | Duplication | 0.0% of 16,119 lines |
-| Tests | 996 `node:test` tests in 95 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
+| Tests | 1,011 `node:test` tests in 97 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
 - **Draft PRs start `UNVERIFIED`.** Only a passing gate for the candidate SHA makes one `READY_FOR_REVIEW`. **No auto-merge: a human reviews and merges.**

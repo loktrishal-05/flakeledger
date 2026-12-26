@@ -156,13 +156,13 @@ export async function git(cwd: string, ...args: string[]) {
 export async function gitWithDate(cwd: string, date: string | undefined, ...args: string[]) {
   const env = environment();
   if (date) Object.assign(env, { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
-  const { stdout } = await promisify(execFile)(resolveExecutable('git'), args, {
+  // Windows' Git refuses paths over 260 characters without this, and worktrees make every path longer.
+  const { stdout } = await promisify(execFile)(resolveExecutable('git'), ['-c', 'core.longpaths=true', ...args], {
     cwd: canonicalDir(cwd), env, timeout: 30_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   });
   return stdout;
 }
 
-const longPaths = ['-c', 'core.longpaths=true'];
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
 export function scratch(repoDir: string, testId: string, attempt: number, runId = repoDir) {
@@ -180,7 +180,7 @@ export async function removeScratch(repoDir: string, { worktree, branch, path }:
   rmSync(path, { force: true });
   if (existsSync(worktree)) {
     // A crash during git worktree add can leave an unregistered scratch directory.
-    if (existsSync(resolve(worktree, '.git'))) await git(repoDir, ...longPaths, 'worktree', 'remove', '--force', worktree);
+    if (existsSync(resolve(worktree, '.git'))) await git(repoDir, 'worktree', 'remove', '--force', worktree);
     else rmSync(worktree, { recursive: true, force: true });
   }
   await git(repoDir, 'worktree', 'prune');
@@ -275,7 +275,7 @@ export async function proposeFix(options: Options): Promise<FixAttempt> {
     // Include staged, unstaged and new files. Read the exact snapshots behind the diff, not live files.
     // A sandboxed Windows shell can leave its own cache in a folder literally named %SystemDrive%. It is never part of the
     // patch, and its long paths made Git fail and lose the fix. Any other stray file is still staged for the guards.
-    await git(worktree, ...longPaths, 'add', '-A', ...(process.platform === 'win32' ? ['--', '.', ':(exclude,top,literal)%SystemDrive%'] : []));
+    await git(worktree, 'add', '-A', ...(process.platform === 'win32' ? ['--', '.', ':(exclude,top,literal)%SystemDrive%'] : []));
     const args = ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-renames', task.baseCommit];
     const diff = await git(worktree, ...args);
     const changedFiles = (await git(worktree, ...args, '--name-only', '-z')).split('\0').filter(Boolean);

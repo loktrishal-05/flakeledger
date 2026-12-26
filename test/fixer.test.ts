@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { metadata, nodeScript, proposeFix, scratch } from '../src/fixer.ts';
+import { git, metadata, nodeScript, proposeFix, scratch } from '../src/fixer.ts';
 import { loadLines } from '../src/ledger.ts';
 import { runAgent, runTirion } from '../src/omega/tirion.ts';
 import { runShift } from '../src/shift.ts';
@@ -69,6 +69,26 @@ test('leftovers with paths past the Windows limit do not lose the fix or hide ot
   // Windows' own cache is left out there. The other stray file must still reach the guards.
   assert.deepEqual(attempt.changedFiles.filter(file => !file.startsWith('%')), ['fixture/flaky/clock.ts', `stray/${deep}/cache.db`]);
   if (process.platform === 'win32') assert.equal(attempt.changedFiles.length, 2);
+});
+
+test('a repository whose own paths pass the Windows limit can still be repaired', async t => {
+  const { repoDir } = repository(t);
+  const deep = ['x'.repeat(120), 'y'.repeat(120), 'page.vue'].join('/');
+  mkdirSync(join(repoDir, deep, '..'), { recursive: true });
+  writeFileSync(join(repoDir, deep), 'x');
+  await git(repoDir, 'add', '-A');
+  await git(repoDir, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-qm', 'deep');
+  const baseCommit = (await git(repoDir, 'rev-parse', 'HEAD')).trim();
+  const attempt = await proposeFix({ repoDir, runId: repoDir, attempt: 1, timeoutSec: 10,
+    task: { testId: 'fixture/flaky/clock.test.ts#receipt uses the customer calendar day', file: 'fixture/flaky/clock.test.ts',
+      module: 'fixture/flaky/clock.ts', hypothesis: 'clock', baseCommit },
+    evidence: { passingSeeds: [1], failingSeeds: [{ seed: 4, outputTail: 'failed' }] },
+    async invoke(_, __, tree) {
+      assert.ok(existsSync(join(tree, deep)));
+      writeFileSync(join(tree, 'fixture/flaky/clock.ts'), 'export const fixed = true;\n');
+      return { exitCode: 0, outcome: 'completed', subagentSessionId: 'fake' };
+    } });
+  assert.deepEqual([attempt.status, attempt.changedFiles], ['ok', ['fixture/flaky/clock.ts']]);
 });
 
 test('real result-json takes the last nonempty line, session tokens and at most 1 KiB of UTF-8', () => {

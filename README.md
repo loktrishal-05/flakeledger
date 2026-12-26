@@ -53,6 +53,7 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Fresh replays needed to accept a fix | 20 by default | Sized from the measured failure rate, for 95% confidence |
 | Tests isolated from the host | No | Optional Docker sandbox |
 | Tirion blocked from writing outside its worktree | No | Yes, checked on Windows, Linux and macOS |
+| Tirion's commands blocked from reading the rest of your home folder | No | Yes, [with limits](docs/v2/README.md#limits); the escape test passes on Windows, Linux and macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51892602045) |
 | Test suite passes on | Windows, Linux | Windows, Linux, macOS: [run](https://github.com/loktrishal-05/flakeledger/actions/runs/51778235808) |
 | Hunt flaky tests from GitHub Actions | No | [Yes](docs/v2/README.md#github-action), finding only |
 | Replay a recorded failure with one command | No | `flakeledger repro` |
@@ -61,7 +62,7 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Automated tests | 940 | 996 |
 | Line coverage of `src/` | 98.23% | 98.24% |
 | [Agent benchmark](#agent-benchmark): verified with FlakeLedger | 14 of 16 | 12 of 16 |
-| Lines in `src/` | 18,028 | 19,288 |
+| Lines in `src/` | 18,028 | 19,409 |
 
 V2 was measured on one Windows laptop on 25 December 2026; the Linux and macOS results come from GitHub's runners. Four of the 996 tests are skipped on the laptop because they need zsh, fish, PowerShell 7 or
 a Linux-style `python3`. The five repairs are chosen cases, not a success rate: remeda needed a
@@ -419,7 +420,9 @@ stateDiagram-v2
 > [!IMPORTANT]
 > **V2 did not score higher here.** Both runs have one try per cell, and the gap between the arms is one paired cell each time, so neither shows an accuracy gain from FlakeLedger or from V2.<br>
 > **What it does show:** in V1, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.<br>
-> **Why some V2 cells failed:** agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid. [Details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong).
+> **Why some V2 cells failed:** agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid. [Details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong).<br>
+> **Changed since:** the repair instructions now ask for only the listed test and a type check, and a fix is no longer lost when Windows leaves files with very long paths behind. A larger comparison
+> of the bare agent, V1 and V2 (144 runs) is under way, with [rules written before it started](benchmarks-v3/RULES.md). Its results will be published here, whatever they are.
 
 <details>
 <summary><b>Method and disclosures</b></summary>

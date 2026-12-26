@@ -131,7 +131,7 @@ A login or key in the job would also sit next to the tests it runs, which are ot
   No full repair was run on Linux or macOS.
 - **Reading your other files (added 26 December 2026).** FlakeLedger also tells Tirion's sandbox to refuse reads of the rest of your home folder and of the
   folders next to the repository. The same check now tries to read a file outside the worktree, and is refused on all three systems
-  ([Linux and macOS run](https://github.com/loktrishal-05/flakeledger/actions/runs/51835467288); Windows was run by hand). It uses a temporary copy of Tirion's settings for each run, so
+  ([Linux and macOS run](https://github.com/loktrishal-05/flakeledger/actions/runs/51892602045); Windows was run by hand). It uses a temporary copy of Tirion's settings for each run, so
   your own settings and login are not changed. What stays readable:
   - the repository itself, including files Git ignores, such as `.env`; the temporary folder; and tools on `PATH`;
   - on Windows, whatever does not fit in the 32,766 characters it accepts. Personal folders and apps that hold logins go first. On the laptop used here, 329 paths

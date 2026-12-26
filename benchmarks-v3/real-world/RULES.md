@@ -37,6 +37,9 @@ Both rounds are published.
 **Python version (14:21):** the cloud machines used Python 3.12, but the first repair, `requests-cache`, was set up on the laptop with 3.14. Its hunt passed 32 times out of 32 and was then stopped because the
 laptop ran out of memory, before Tirion was started. Every candidate now uses Python 3.12, as in the cloud, and this one starts again. The stopped hunt is published too.
 
+**Two faults of FlakeLedger itself (14:24):** `dask` could not be loaded because FlakeLedger removed the `flaky` marker together with pytest's retry plugin, and `prefect` was stopped because it prints more than 1 MB.
+Both are fixed, with tests. No test of these two had run, so they are hunted once more on Windows with the fixed version. Their first results are published too.
+
 ## Linux round, added after both Windows rounds (26 December 2026, 13:59)
 
 Windows gave 2 reproduced flakes out of 30 candidates. 23 candidates were not set up, most of them because the project does not support Windows. This round was added **after seeing that**, so it is reported separately,

@@ -61,7 +61,7 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Clean replays of those five patches | None | 310 of 310 |
 | Automated tests | 940 | 1,011 |
 | Line coverage of `src/` | 98.23% | 98.45% |
-| [Agent benchmark](#agent-benchmark): verified with FlakeLedger | 14 of 16 | 12 of 16 |
+| [Agent benchmark](#agent-benchmark), same tests, models and limits: verified fixes | 48 of 48 | 48 of 48, no difference; the agents alone also had 48 of 48 |
 | Lines in `src/` | 18,028 | 19,409 |
 
 V2 was measured on one Windows laptop on 25 and 26 December 2026; the Linux and macOS results come from GitHub's runners. Nine of the 1,011 tests were skipped in the last laptop run: four need zsh, fish, PowerShell 7 or

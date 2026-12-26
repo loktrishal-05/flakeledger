@@ -87,3 +87,5 @@ Its official result stays `not repaired: FlakeLedger failed before Tirion starte
 So two numbers are published. The **main number** counts only what finished under the rules as first written. The **second number** also counts these two repeats, and says so. Both were decided before the repeat was started.
 
 **22:31:** in that repeat Tirion did start, but the plan's usage limit was reached before it read or changed anything. As the rules allow for a usage limit, it is started once more after the limit resets at 01:36 on 27 December.
+
+**23:20:** the test was ended here to finish the release. That last try, and the repair of kumo-engine, were not made. Both count as not repaired.

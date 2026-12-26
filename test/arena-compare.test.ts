@@ -57,7 +57,7 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
       testId, seed, order, outcome: !repaired && seed === 4 && expectedVerdict === 'intermittent' ? 'fail' : 'pass',
       outputTail: 'seeded failure', startedAt: '', endedAt: '', durationMs: 1 }));
   };
-  let calls = 0, waits = 0, probes = 0, server: ChildProcess | undefined;
+  let calls = 0, waits = 0, probes = 0, server: ChildProcess | undefined, serverExit: Promise<unknown> | undefined;
   const configure: typeof prepare = async (agent, cwd) => ({ ...await fake(agent, cwd), async invoke(prompt, _file, tree) {
     const preflighted = !prompt.includes('<untrusted-data>');
     if (preflighted) appendFileSync(join(tree, 'note.txt'), 'b\n');
@@ -68,6 +68,8 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
     if (calls === 1) {
       // An agent's background server outlives the cell and, on Windows, keeps its folder from being deleted.
       server = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { cwd: tree, stdio: 'ignore' });
+      // Listen from the start: on a slow machine it ends by itself before the comparison does.
+      serverExit = once(server, 'exit');
     }
     if (calls === 2) throw new Error('The agent never started');
     if (calls === 1) return { ...reply, exitCode: 1, outcome: 'error', finalText: '', diagnostic: 'You have hit your usage limit' };
@@ -79,7 +81,7 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
   const options = { v1: process.cwd(), work, out, selected: ['tirion' as const], configure, runner, repetitions: 1, wait: async () => { waits++; }, internet: async () => ++probes !== 20 };
   try { await compare(options); } finally {
     server?.kill();
-    if (server) await once(server, 'exit');
+    await serverExit;
   }
   const { records } = loadLines(join(out, 'results.jsonl'));
   assert.ok(verifyChain(records).ok);

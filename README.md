@@ -59,13 +59,14 @@ V1 is the submitted entry ([`32243ca`](https://github.com/loktrishal-05/flakeled
 | Replay a recorded failure with one command | No | `flakeledger repro` |
 | Real open-source flakes repaired by Tirion and verified | 0 | 5, in node-cron, es-toolkit, faker and remeda: [results](docs/v2/README.md#live-repairs-by-tirion) |
 | Clean replays of those five patches | None | 310 of 310 |
-| Automated tests | 940 | 1,011 |
-| Line coverage of `src/` | 98.23% | 98.45% |
+| [Real projects nobody picked by hand](benchmarks-v3/real-world/README.md): flakes repaired, of those reproduced | Not measured | 1 of 3 with an extra resume, 0 of 3 under the strict rules; two were not tried, because of a usage limit. 30 projects tried |
+| Automated tests | 940 | 1,018 |
+| Line coverage of `src/` | 98.23% | 98.47% |
 | [Agent benchmark](#agent-benchmark), same tests, models and limits: verified fixes | 48 of 48 | 48 of 48, no difference; the agents alone also had 48 of 48 |
-| Lines in `src/` | 18,028 | 19,409 |
+| Lines in `src/` | 18,028 | 19,467 |
 
-V2 was measured on one Windows laptop on 25 and 26 December 2026; the Linux and macOS results come from GitHub's runners. Nine of the 1,011 tests were skipped in the last laptop run: four need zsh, fish, PowerShell 7 or
-a Linux-style `python3`, three need Docker, which was closed, and two need a separate Vitest or Jest project. One 200 ms speed test failed while the laptop was busy and passed 3 of 3 times on its own. The five repairs are chosen cases, not a success rate: remeda needed a
+V2 was measured on one Windows laptop on 25 and 26 December 2026. The test and coverage numbers come from GitHub's machines: all tests that ran passed on Windows and Linux, and 11 and 10 were skipped there
+because they need a tool or system those machines do not have. The five repairs are chosen cases, not a success rate: remeda needed a
 second run after replay rejected Tirion's first patch. Limits are listed in the [V2 guide](docs/v2/README.md#limits).
 
 ## Quick start
@@ -601,7 +602,7 @@ sh scripts/overnight.sh night                  # macOS / Linux
 | Bugs · vulnerabilities · code smells | 0 · 0 · 0 open |
 | Issues found and fixed | 34 of 34 since the project started ([history](https://sonarcloud.io/project/issues?id=loktrishal-05_flakeledger&issueStatuses=FIXED)) |
 | Duplication | 0.0% of 16,119 lines |
-| Tests | 1,011 `node:test` tests in 97 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
+| Tests | 1,018 `node:test` tests in 97 files; CI on Ubuntu, Windows and macOS, CodeQL, pinned actions |
 
 - **The gate cannot be weakened by an agent:** guards reject edits to Sonar configuration, CI and other protected paths.
 - **Draft PRs start `UNVERIFIED`.** Only a passing gate for the candidate SHA makes one `READY_FOR_REVIEW`. **No auto-merge: a human reviews and merges.**
@@ -627,8 +628,8 @@ sh scripts/overnight.sh night                  # macOS / Linux
 
 | Non-claim | Why |
 | --- | --- |
-| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [five, in node-cron, es-toolkit, faker and remeda](docs/v2/README.md#live-repairs-by-tirion) |
-| Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents × 2 arms, one run each for V1 and V2 |
+| Few real-world flakes fixed | V1 fixed only the bundled synthetic fixture, and its pino run reproduced 0 flakes. V2 repaired [five, in node-cron, es-toolkit, faker and remeda](docs/v2/README.md#live-repairs-by-tirion). In a [test on 30 projects nobody picked by hand](benchmarks-v3/real-world/README.md), 3 flakes appeared and 1 was repaired |
+| Not a general benchmark of coding agents | The Arena is 4 synthetic flaky tests × 4 agents. In the latest run every agent repaired every one, with and without FlakeLedger, so it shows no difference |
 | Not a claim about model quality | Live runs used one small hosted model |
 | The interactive agent's Tirion provider is untested live | Tirion ran live on the Fixer path only |
 

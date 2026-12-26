@@ -1,6 +1,6 @@
 # Running a shift on Windows
 
-Tested on Windows 11 and Ubuntu (CI); macOS untested.
+Tested on Windows 11. The test suite also passes on Ubuntu and macOS (CI).
 
 ## Memory and leftover processes
 

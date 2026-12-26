@@ -74,7 +74,7 @@
     <rect x="976" y="280" width="4" height="56" rx="2" fill="#ee7fac"/>
   </g>
   <g fill="#ffffff" font-size="18" font-weight="700">
-    <text x="64" y="140">Supervisor</text>
+    <text x="64" y="140">Supervisor &#183; GitHub Action</text>
     <text x="448" y="140">flakeledger CLI</text>
     <text x="832" y="140">MCP server</text>
     <text x="72" y="300">Hunter</text>
@@ -88,8 +88,8 @@
     <text x="704" y="656">SonarQube Cloud</text>
   </g>
   <g fill="#9fb0c8" font-size="14">
-    <text x="64" y="164">overnight.ps1 &#183; overnight.sh</text>
-    <text x="448" y="164">run &#183; resume &#183; report &#183; verify-run &#183; watch</text>
+    <text x="64" y="164">supervise &#183; overnight.ps1 / .sh &#183; hunt in CI</text>
+    <text x="448" y="164">run &#183; resume &#183; verify-run &#183; repro &#183; radar</text>
     <text x="832" y="164">Claude Code &#183; Codex &#183; Cursor</text>
     <text x="72" y="324">seeded attempts</text>
     <text x="256" y="324">rule-based verdicts</text>
@@ -98,12 +98,13 @@
     <text x="808" y="324">intent ledger</text>
     <text x="992" y="324">ledger-counted</text>
     <text x="48" y="368">Models propose; code and execution decide.</text>
-    <text x="704" y="536">headless, in a Git worktree, prompt on stdin</text>
+    <text x="704" y="536">headless, in a worktree, OS sandbox, limited reads</text>
     <text x="704" y="608">draft PRs, never merged automatically</text>
     <text x="704" y="680">quality gate for the candidate SHA</text>
   </g>
   <g fill="#7fb4f5" font-size="14" font-weight="600">
     <text x="48" y="256">SHIFT PROCESS &#183; one Omega workflow, checkpointed after every step</text>
+    <text x="1128" y="256" text-anchor="end">TESTS &#183; node:test, Vitest, Jest, pytest &#183; host or Docker</text>
     <text x="40" y="480">RUN DIRECTORY &#183; append-only, SHA-256 hash-chained</text>
     <text x="664" y="480">EXTERNAL SERVICES</text>
   </g>

@@ -11,7 +11,7 @@ If each independent fresh seed still fails with probability `p`, the chance of s
 | 0.40 | 0.07776 | 0.006047 | 3.656e-5 | 1.337e-9 |
 | 0.50 | 0.03125 | 0.0009766 | 9.537e-7 | 9.095e-13 |
 
-The default **20 fresh seeds** (`src/verifier.ts:85–95`) makes a frequent flake hard to miss, but still misses about 12% at p = 0.10. Doubling to 40 approximately doubles the expected fresh-seed execution time. Here's the estimated marginal cost per extra seed from official Hunter `attempts.jsonl`, not a separate benchmark of patched code:
+The default **20 fresh seeds** (`src/evidence.ts`; V2 raises this for tests that ignore their seed) makes a frequent flake hard to miss, but still misses about 12% at p = 0.10. Doubling to 40 approximately doubles the expected fresh-seed execution time. Here's the estimated marginal cost per extra seed from official Hunter `attempts.jsonl`, not a separate benchmark of patched code:
 
 | Test (fixture shorthand) | Rows | Mean ms | Median ms |
 | --- | ---: | ---: | ---: |

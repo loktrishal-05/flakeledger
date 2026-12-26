@@ -21,17 +21,17 @@ sequenceDiagram
 
     Sup->>Hun: run / resume (time budget, max seed)
     loop each unfinished (commit, test, seed, order)
-        Hun->>Hun: node --test with FLAKE_SEED, timeout
+        Hun->>Hun: run the test file (node:test, Vitest, Jest or pytest) with a seed and a timeout
         Hun->>Led: append attempt (runKey, outcome) + fsync
     end
     Hun->>Fix: handoff: intermittent tests (pass AND fail seen)
-    Fix->>Tir: prompt in scratch worktree (restricted env)
+    Fix->>Tir: prompt in scratch worktree (restricted env, OS sandbox, read limits)
     Tir-->>Fix: diff
     Fix->>Led: fix_finished (diffHash, attempt)
     Fix->>Ver: handoff: candidate
     Ver->>Ver: check HEAD freshness, then guards on diff
     Ver->>Ver: base commit still fails on failing seeds?
-    Ver->>Ver: candidate passes failing + 20 fresh seeds?
+    Ver->>Ver: candidate passes failing + 20 or more new runs?
     alt replay OK
         Ver->>Led: receipt (REPLAY_OK, missProbability)
         Ver->>Pub: publish (only with --publish)
@@ -71,7 +71,7 @@ stateDiagram-v2
     GUARD_OK --> ERROR: execution error
     GUARD_OK --> VERIFY_INTERRUPTED: time budget exhausted
     VERIFY_INTERRUPTED --> REPLAY_OK: resumed verification passes
-    GUARD_OK --> NEEDS_REVIEW: terminal replay failure
+    GUARD_OK --> NEEDS_REVIEW: terminal replay failure, or too few clean runs for the claim
     GUARD_OK --> REPLAY_FAILED: retryable replay failure
     GUARD_OK --> REPLAY_OK: failing + fresh seeds all pass
     REJECTED_BY_GUARD --> PATCHING
@@ -124,11 +124,24 @@ The four ledger files below are JSONL. Each record carries `seq`, `prevHash` and
 
 1. **Freshness.** The repository `HEAD` must still equal the task's base commit, or the result is `STALE`.
 2. **Guards.** The diff is checked against the pristine base files in a detached worktree (see [Safety](../README.md#quality-and-security)).
-3. **Base re-check.** Every originally failing seed must still fail on the base commit. This proves the failure is reproducible and not a ghost.
-4. **Replay.** The candidate commit is checked out in a clean worktree and must pass every originally failing seed plus `freshCount` (default 20) seeds the Hunter never used.
+3. **Base re-check.** Every originally failing seed must still fail on the base commit. This proves the failure is reproducible and not a ghost. If the test ignores its seed, the base is run again until it fails once more.
+4. **Replay.** The candidate commit is checked out in a clean worktree and must pass every originally failing seed plus `freshCount` new runs the Hunter never made: 20 by default, and more when the test ignores its seed or a confidence target is set ([`evidence.ts`](../src/evidence.ts)). Clean runs that are too few for the claim get the verdict `INSUFFICIENT_EVIDENCE`, and a person decides.
 5. **Receipt.** With observed failure rate `p = fail / (pass + fail)`, the receipt records `missProbability = (1 − p)^freshCount`: the chance that the fresh seeds would all have passed even if the flake were still present.
 
 The receipt also lists what was **not** verified (the SonarQube gate until it reports, and tests outside the replay set) and a one-line `git revert` command.
+
+## Test frameworks and isolation
+
+| Part | How it works |
+| --- | --- |
+| Frameworks | [`frameworks.ts`](../src/frameworks.ts) builds the command and reads the report for Vitest, Jest and pytest. Their own retries are switched off, so a retry cannot hide a flake |
+| Seeds | `node:test` files receive `FLAKE_SEED`. A test that ignores it is repeated, and the report says so |
+| Tests | Run on the host by default. `--sandbox docker` runs them without network, root or write access to the source ([`sandbox.ts`](../src/sandbox.ts)) |
+| Tirion's writes and network | Its operating system sandbox is required: no writes outside the worktree and no network |
+| Tirion's reads | [`read-limits.ts`](../src/read-limits.ts) adds the rest of your home folder to the sandbox's blocked paths, in a temporary copy of Tirion's settings. On Windows the list is cut to what the system accepts, and the ledger records how many paths were left out |
+| Check | [`check-confinement.ts`](../scripts/check-confinement.ts) tries to escape, on Windows, Linux and macOS |
+
+What this does not cover is listed under [limits](v2/README.md#limits).
 
 ## Crash recovery design
 
@@ -152,9 +165,9 @@ The [pull-the-plug scripts](../README.md#pull-the-plug) reproduce this on demand
 | --- | --- |
 | Language and runtime | TypeScript run natively by Node.js 22.18+ type stripping: no build step, no transpiler, erasable syntax only |
 | Dependencies | Two runtime dependencies (`@future-agi/omega-core` and `@future-agi/omega-memory`), two dev dependencies, all pinned to exact versions |
-| Tests | 85 test files and 940 tests with `node:test` and `node:assert/strict`; no test framework |
-| Coverage | 96.4% overall and 98.3% of lines reported by SonarQube on `main`; run `npm run coverage` locally |
-| CI | Typecheck and tests on Ubuntu and Windows, coverage on Ubuntu ([`ci.yml`](../.github/workflows/ci.yml)); SonarQube analysis; CodeQL; dependency review |
+| Tests | 97 test files and 1,018 tests with `node:test` and `node:assert/strict`; no test framework |
+| Coverage | 98.47% of lines in `src/`, measured on Ubuntu in CI on 26 December 2026; run `npm run coverage` locally |
+| CI | Typecheck and tests on Ubuntu and Windows, coverage on Ubuntu ([`ci.yml`](../.github/workflows/ci.yml)); macOS tests and the escape test ([`v2.yml`](../.github/workflows/v2.yml)); SonarQube analysis; CodeQL; dependency review |
 | Supply chain | Every workflow declares permissions and pins every action to a commit SHA, enforced by a [test](../test/workflow-security.test.ts) |
 | Acceptance | [`npm run acceptance`](../scripts/acceptance.ts) checks fixture verdicts, determinism, field completeness, kill/restart, torn tails and the gate end to end against [ACCEPTANCE.md](../ACCEPTANCE.md) |
 | Red team | `flakeledger redteam` replays deliberately cheating diffs against the guards ([results](../runs/redteam.json)) |
@@ -163,14 +176,20 @@ The [pull-the-plug scripts](../README.md#pull-the-plug) reproduce this on demand
 
 ```text
 bin/flakeledger.ts        CLI entry point
+action.yml                GitHub Action, finding only
 src/
   shift.ts, budget.ts, run-lock.ts      shift orchestration, budgets, locking
   omega/                                Omega crew, workflow, fix and verify batches, Tirion worker
+  supervisor.ts                         restarts a crashed or hung shift
   runner.ts, classify.ts, target.ts     seeded test execution and verdicts
+  frameworks.ts, sandbox.ts             Vitest, Jest and pytest; Docker sandbox
   fixer.ts, guards.ts, verifier.ts      repair, anti-cheat, replay
+  read-limits.ts, python-guards.ts      what Tirion may read; guards for Python
+  evidence.ts                           how many clean runs a claim needs
   receipt.ts, publisher.ts, effects.ts  receipts and exactly-once publication
   sonar.ts                              quality gate polling
   ledger.ts, report.ts, verify-run.ts   hash-chained evidence, report, offline audit
+  repro.ts, passport.ts, radar.ts       replay a failure, export a repair, compare nights
   security/                             redaction, secret scanning, command and env policy
   agent/, tui/, session/, config/       built-in interactive coding agent and terminal UI
   learning/                             local failure memory for the agent
@@ -178,6 +197,7 @@ fixture/                  bundled flaky and stable tests with an expected-verdic
 examples/                 demo shop, custom agents, commands and MCP examples
 scripts/                  overnight supervisors, recovery demo, acceptance, scheduling
 runs/                     recorded evidence: the official 6-hour run, live publishing demo, acceptance
+runs-v2/, benchmarks-v2/, benchmarks-v3/  evidence recorded after the hackathon
 docs/                     user guides, security notes, research
 test/                     node:test suites
 ```

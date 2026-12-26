@@ -34,6 +34,9 @@ The first results showed mistakes in `setup.ts`, not in the projects: GitHub's a
 test dependencies, Git submodules and required `uv` versions were missed. These are fixed. Candidates that ended as `not set up` for a reason other than `.tsx` or Bun are set up once more. A candidate whose test did run is never hunted again.
 Both rounds are published.
 
+**Python version (14:21):** the cloud machines used Python 3.12, but the first repair, `requests-cache`, was set up on the laptop with 3.14. Its hunt passed 32 times out of 32 and was then stopped because the
+laptop ran out of memory, before Tirion was started. Every candidate now uses Python 3.12, as in the cloud, and this one starts again. The stopped hunt is published too.
+
 ## Linux round, added after both Windows rounds (26 December 2026, 13:59)
 
 Windows gave 2 reproduced flakes out of 30 candidates. 23 candidates were not set up, most of them because the project does not support Windows. This round was added **after seeing that**, so it is reported separately,

@@ -78,3 +78,10 @@ and the Windows result stays as it is.
 
 Its replay was stopped first when the laptop slept, and again when it ran out of memory. The rules allow one resume, and that was used. So its official result is `not repaired: replay not finished`, although no replay run of the patch had failed.
 It is resumed once more, outside the rules, only to learn the outcome. That outcome is reported separately and is not in the main number.
+
+## Repair of vuejs/router failed inside FlakeLedger (26 December 2026, 22:15)
+
+The flake appeared on the laptop (30 pass, 10 fail), but Tirion was never started: FlakeLedger could not create its worktree, because two of the project's file paths pass 260 characters on Windows. This is fixed, with a test.
+Its official result stays `not repaired: FlakeLedger failed before Tirion started`. It is repeated once with the fixed version, and that result is reported separately, like the second resume of requests-cache.
+
+So two numbers are published. The **main number** counts only what finished under the rules as first written. The **second number** also counts these two repeats, and says so. Both were decided before the repeat was started.

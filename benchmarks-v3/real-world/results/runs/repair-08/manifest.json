@@ -1,0 +1,30 @@
+{
+  "runId": "real-world-08-repair",
+  "startUtc": "2026-12-26T08:52:43.491Z",
+  "startIst": "2026-12-26T14:22:43.491+05:30",
+  "commit": "f8538c8892b49e6143c653238ce42ba9f04da8de",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "tests/unit/test_session.py"
+    }
+  ],
+  "target": true,
+  "framework": "pytest",
+  "node": "v24.18.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 60,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 120000
+  },
+  "configHash": "e4087b652d5ec9387e61707e88505198a0db9afc195ecb3dc3ce967976700fbc",
+  "endedAtUtc": "2026-12-26T16:23:19.609Z",
+  "endedAtIst": "2026-12-26T21:53:19.609+05:30"
+}

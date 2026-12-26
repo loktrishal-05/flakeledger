@@ -7,9 +7,9 @@ import { killTree } from './kill-tree.ts';
 import { relative, resolve, sep } from 'node:path';
 import { testPath } from './target.ts';
 import { loadManifest } from './manifest.ts';
-import { frameworkCommand, frameworkReport, type Framework } from './frameworks.ts';
+import { frameworkCommand, frameworkReport, retriesOff, retriesOffPlugin, type Framework } from './frameworks.ts';
 import { sandboxCommand, sandboxGraceMs } from './sandbox.ts';
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -125,6 +125,7 @@ export async function runFile({
   // The report travels through a private file, so test output cannot forge or corrupt it.
   const scratch = framework === 'node' ? undefined : mkdtempSync(join(tmpdir(), 'flakeledger-run-'));
   const reportPath = scratch && join(scratch, 'report');
+  if (framework === 'pytest') writeFileSync(join(scratch!, `${retriesOff}.py`), retriesOffPlugin);
   let container: ReturnType<typeof sandboxCommand> | undefined;
   const launch = () => {
     if (sandbox) {
@@ -142,9 +143,10 @@ export async function runFile({
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Do not inherit secrets, NODE_OPTIONS or the parent's NODE_TEST_CONTEXT.
-      env: safeChildEnv({}, { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
+      // The person's PYTHONPATH is never passed on; this one is our own folder.
+      env: Object.assign(safeChildEnv({}, { PATH: process.platform === 'win32' ? '' : '/usr/bin:/bin',
         FLAKE_SEED: String(seed), FLAKELEDGER_FILE_MODE: target ? '1' : undefined, SystemRoot: process.env.SystemRoot,
-        ...run.env, ...(scratch && { TEMP: scratch, TMP: scratch, TMPDIR: scratch, HOME: scratch }) }),
+        ...run.env, ...(scratch && { TEMP: scratch, TMP: scratch, TMPDIR: scratch, HOME: scratch }) }), framework === 'pytest' && { PYTHONPATH: scratch }),
     });
   };
   let child;
@@ -168,7 +170,10 @@ export async function runFile({
     child[stream].on('data', (chunk: Buffer) => {
       if (problem) return;
       bytes += chunk.length;
-      if (bytes > maxOutputBytes) {
+      // With a report file the output is only read to explain an error, so its end is enough and a noisy suite can go on.
+      if (scratch) {
+        while (bytes > maxOutputBytes && chunks.length) bytes -= chunks.shift()!.length;
+      } else if (bytes > maxOutputBytes) {
         stop(`${stream} exceeded ${maxOutputBytes} byte limit`);
         return;
       }

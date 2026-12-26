@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 960 480" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Benchmark: verified fixes for the agent alone, V1 and V2</title>
+  <desc>Tirion: Agent alone 12/12, V1 12/12, V2 12/12. Codex CLI: Agent alone 12/12, V1 12/12, V2 12/12. OpenCode: Agent alone 12/12, V1 12/12, V2 12/12. Claude Code: Agent alone 12/12, V1 12/12, V2 12/12. No difference shown.</desc>
+  <rect x=".5" y=".5" width="959" height="479" rx="16" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="32" y="44" font-size="22" font-weight="700" fill="#191919">Agent alone, V1 and V2: no difference in verified fixes</text>
+  <text x="32" y="72" font-size="14" fill="#666666">4 synthetic flaky tests × 4 agents × 3 arms × 3 runs = 144. Guards and replay, not the agent, decide "verified".</text>
+  <g font-size="14" fill="#191919">
+    <rect x="640" y="92" width="12" height="12" rx="3" fill="#257de0"/><text x="660" y="103">Agent alone</text>
+    <rect x="770" y="92" width="12" height="12" rx="3" fill="#8c959f"/><text x="790" y="103">V1</text>
+    <rect x="840" y="92" width="12" height="12" rx="3" fill="#f47230"/><text x="860" y="103">V2</text>
+  </g>
+  <text x="32" y="120" font-size="13" fill="#666666">Verified fixes, out of 12</text>
+  <path d="M64 144H928 M64 192H928 M64 240H928 M64 288H928 M64 336H928" stroke="#eaeef2"/>
+  <g font-size="13" fill="#666666" text-anchor="end">
+    <text x="52" y="149">12</text>
+    <text x="52" y="197">9</text>
+    <text x="52" y="245">6</text>
+    <text x="52" y="293">3</text>
+    <text x="52" y="341">0</text>
+  </g>
+  <path d="M104 336V148Q104 144 108 144H144Q148 144 148 148V336Z" fill="#257de0"/><text x="126" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M150 336V148Q150 144 154 144H190Q194 144 194 148V336Z" fill="#8c959f"/><text x="172" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M196 336V148Q196 144 200 144H236Q240 144 240 148V336Z" fill="#f47230"/><text x="218" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <text x="172" y="360" font-size="15" font-weight="600" fill="#191919" text-anchor="middle">Tirion</text><text x="172" y="380" font-size="12" fill="#666666" text-anchor="middle">gpt-6.3-astra</text>
+  <path d="M320 336V148Q320 144 324 144H360Q364 144 364 148V336Z" fill="#257de0"/><text x="342" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M366 336V148Q366 144 370 144H406Q410 144 410 148V336Z" fill="#8c959f"/><text x="388" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M412 336V148Q412 144 416 144H452Q456 144 456 148V336Z" fill="#f47230"/><text x="434" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <text x="388" y="360" font-size="15" font-weight="600" fill="#191919" text-anchor="middle">Codex CLI</text><text x="388" y="380" font-size="12" fill="#666666" text-anchor="middle">gpt-6.2-sol</text>
+  <path d="M536 336V148Q536 144 540 144H576Q580 144 580 148V336Z" fill="#257de0"/><text x="558" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M582 336V148Q582 144 586 144H622Q626 144 626 148V336Z" fill="#8c959f"/><text x="604" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M628 336V148Q628 144 632 144H668Q672 144 672 148V336Z" fill="#f47230"/><text x="650" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <text x="604" y="360" font-size="15" font-weight="600" fill="#191919" text-anchor="middle">OpenCode</text><text x="604" y="380" font-size="12" fill="#666666" text-anchor="middle">deepseek-v4.1-flash-free</text>
+  <path d="M752 336V148Q752 144 756 144H792Q796 144 796 148V336Z" fill="#257de0"/><text x="774" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M798 336V148Q798 144 802 144H838Q842 144 842 148V336Z" fill="#8c959f"/><text x="820" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <path d="M844 336V148Q844 144 848 144H884Q888 144 888 148V336Z" fill="#f47230"/><text x="866" y="136" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12/12</text>
+  <text x="820" y="360" font-size="15" font-weight="600" fill="#191919" text-anchor="middle">Claude Code</text><text x="820" y="380" font-size="12" fill="#666666" text-anchor="middle">claude-opus-5-6</text>
+  <path d="M32 432H928" stroke="#eaeef2"/>
+  <text x="32" y="456" font-size="12" fill="#666666">26 December 2026 · V1 32243ca, V2 0126267 · every total 48/48, 95% interval 93% to 100% · small synthetic tests, not a general coding benchmark</text>
+</svg>

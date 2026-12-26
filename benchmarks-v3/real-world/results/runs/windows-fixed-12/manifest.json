@@ -1,0 +1,30 @@
+{
+  "runId": "real-world-12",
+  "startUtc": "2026-12-26T08:56:12.276Z",
+  "startIst": "2026-12-26T14:26:12.276+05:30",
+  "commit": "ef035c9ec4af94eb3b106b6d666d89c96ae7b9e7",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "dask/tests/test_graph_manipulation.py"
+    }
+  ],
+  "target": true,
+  "framework": "pytest",
+  "node": "v24.24.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 20,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 120000
+  },
+  "configHash": "901f7487e2bf867dc90b5cf9a012a694462301c4f4866b318eb92d4f00f78202",
+  "endedAtUtc": "2026-12-26T09:01:04.841Z",
+  "endedAtIst": "2026-12-26T14:31:04.841+05:30"
+}

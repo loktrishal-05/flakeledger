@@ -88,6 +88,7 @@ export const agents = ['tirion', 'codex', 'opencode', 'claude'] as const;
 export type Agent = typeof agents[number];
 const model = 'opencode/deepseek-v4.1-flash-free';
 const codexModel = process.env.ARENA_CODEX_MODEL || 'gpt-6.2-sol';
+const claudeModel = process.env.ARENA_CLAUDE_MODEL || 'claude-opus-5-6';
 const tools = 'Read,Glob,Grep,Edit,Write';
 function configuration(agent: Agent, tree = '<tree>', timeout = '<seconds>') {
   switch (agent) {
@@ -96,7 +97,7 @@ function configuration(agent: Agent, tree = '<tree>', timeout = '<seconds>') {
     case 'codex': return { model: codexModel, argv: ['-a', 'never', 'exec', '--ignore-user-config', '-c', 'features.prefer_mxc=true',
       '--sandbox', 'workspace-write', '--ephemeral', '--json', '-C', tree, '--model', codexModel, '-'] };
     case 'opencode': return { model, argv: ['run', '--agent', 'build', '--model', model, '--format', 'json', '--auto'] };
-    case 'claude': return { model: null, argv: ['-p', '--output-format', 'json', '--permission-mode', 'dontAsk', '--tools', tools,
+    case 'claude': return { model: claudeModel, argv: ['-p', '--model', claudeModel, '--output-format', 'json', '--permission-mode', 'dontAsk', '--tools', tools,
       '--allowedTools', tools, '--strict-mcp-config', '--no-session-persistence'] };
   }
 }

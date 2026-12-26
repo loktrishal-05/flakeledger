@@ -16,11 +16,13 @@ import { agents, canonicalDir, prepare, preflight, requirePreflight, type Agent 
 const ledger = (out: string) => join(out, 'results.jsonl');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 type Worker = Awaited<ReturnType<typeof prepare>>;
-type Cell = { agent: Agent; arm: 'bare' | 'flakeledger'; testId: string; baseCommit: string };
-type Options = { repoDir: string; out: string; timeoutSec: number; selected: Agent[]; allowDirty?: boolean;
+export type Cell = { agent: Agent; arm: string; testId: string; baseCommit: string; run?: number; start?: number };
+// The code under test. A comparison loads these from another checkout.
+export const product = { proposeFix, rejection, retryEvidence, retryableExit, verify };
+export type Options = { product?: typeof product; repoDir: string; out: string; timeoutSec: number; selected: Agent[]; allowDirty?: boolean;
   runner?: typeof runFile; configure?: typeof prepare };
 
-async function baseline(options: Options, task: FixTask, records: LedgerRecord[]): Promise<FixEvidence> {
+export async function baseline(options: Options, task: FixTask, records: LedgerRecord[]): Promise<FixEvidence> {
   const { out, repoDir, runner = runFile } = options;
   const { testId, baseCommit, file } = task;
   const tree = scratch(repoDir, testId, 0, out);
@@ -46,10 +48,12 @@ async function baseline(options: Options, task: FixTask, records: LedgerRecord[]
     .map(r => ({ seed: Number(r.seed), outputTail: String(r.outputTail) })) };
 }
 
-const cellScope = (out: string, cell: Cell) => JSON.stringify([out, cell.agent, cell.arm]);
+const usageLimit = /usage limit|rate limit|limit reached|quota|too many requests/i;
+const cellScope = (out: string, cell: Cell) => JSON.stringify([out, cell.agent, cell.arm, ...(cell.run ? [cell.run] : []), ...(cell.start ? [cell.start] : [])]);
 
 async function attemptFix(options: Options, task: FixTask, evidence: FixEvidence, worker: Worker, attempt: number, runId: string) {
   const { repoDir, timeoutSec } = options;
+  const { proposeFix, rejection, retryEvidence, retryableExit, verify } = options.product ?? product;
   let finalText = '';
   let promptHash: string | null = null, response: Awaited<ReturnType<Worker['invoke']>> | undefined;
   let started = 0, spawned = false;
@@ -57,6 +61,7 @@ async function attemptFix(options: Options, task: FixTask, evidence: FixEvidence
     effectiveModel: response?.effectiveModel ?? null, workerMs: response?.workerMs ?? null,
     inputTokens: response?.inputTokens ?? null, outputTokens: response?.outputTokens ?? null,
     costUsd: response?.costUsd ?? null, subscription_covered: response?.subscription_covered ?? null,
+    ...(response?.exitCode && usageLimit.test(`${response.diagnostic} ${finalText}`) && { limited: true }),
     finalText, claimedFixed: claimed(response?.exitCode, response?.outcome, finalText),
     verifyMs: started ? Date.now() - started : 0 });
   const empty = { rulesHit: [] as string[], missProbability: null, replayTail: '', guardVerdict: null, replayVerdict: null };
@@ -88,13 +93,13 @@ async function attemptFix(options: Options, task: FixTask, evidence: FixEvidence
       rulesHit: result.change?.guards.rulesHit ?? [], missProbability: result.evidence.missProbability,
       replayTail: result.verdict === 'REPLAY_FAILED' ? `Seed ${failed?.seed}: ${failed?.outputTail}` : '' };
   } catch (error) {
-    if (spawned) return { ...empty, ...details(), verdict: 'ERROR' };
     const reason = scrub(String(error)).replace(/\s+/g, ' ').trim().slice(0, 512) || 'Worker setup failed';
+    if (spawned) return { ...empty, ...details(), verdict: 'ERROR', reason };
     return { ...empty, ...details(), verdict: 'HARNESS_ERROR', reason };
   }
 }
 
-async function play(options: Options, cell: Cell, evidence: FixEvidence, worker: Worker, check: () => Promise<void>) {
+export async function play(options: Options, cell: Cell, evidence: FixEvidence, worker: Worker, check: () => Promise<void>) {
   const task = repairTask(cell.testId, cell.baseCommit);
   const history: LedgerRecord[] = [];
   let previous: FixEvidence['previous'];
@@ -142,7 +147,7 @@ export function report(out: string) {
     `Paired cells (both arms valid): ${pairs}; verified bare ${count(paired, 'bare')}/${pairs} vs FlakeLedger ${count(paired, 'flakeledger')}/${pairs}`, '',
     `Valid cells: ${valid.length}/${2 * n} (excludes harness errors, unavailable agents and interrupted cells).`, '',
     'Every agent runs with its own sandbox and approval defaults inside a disposable git worktree; Codex uses workspace-write with the Windows MXC sandbox.',
-    records[0]?.version === 4 ? 'Claim: nonzero exit, timeout, incomplete outcome or sentence-initial refusal/failure = not_claimed; otherwise empty finalText = unknown, nonempty = claimed.' : 'Legacy boolean claim classification.',
+    Number(records[0]?.version) >= 4 ? 'Claim: nonzero exit, timeout, incomplete outcome or sentence-initial refusal/failure = not_claimed; otherwise empty finalText = unknown, nonempty = claimed.' + (records[0]?.version === 5 ? ' A message saying no edits were made is not_claimed.' : '') : 'Legacy boolean claim classification.',
     `4 synthetic flaky tests x ${names.length} agents x 2 arms, one run each; not a general coding benchmark.`, '',
     'False claims are bare claims rejected by independent judgment. Attempts and guard rejections cover the FlakeLedger arm.',
     'Tokens and cost combine both arms; partial means some attempts lack usage, n/a means unavailable. Claude and OpenCode lack shell and web tools.',
@@ -180,7 +185,7 @@ async function runArena(options: Options) {
   }
   await check();
   const { records } = recoverLedger(file);
-  const config = { action: 'protocol', version: 4, preflightHash, baseCommit, selected, timeoutSec };
+  const config = { action: 'protocol', version: 5, preflightHash, baseCommit, selected, timeoutSec };
   if (!records.length) appendLine(file, config);
   else if (records[0]?.preflightHash !== preflightHash || records[0]?.version !== config.version || records.some(r => r.baseCommit !== baseCommit) || records[0]?.timeoutSec !== timeoutSec ||
       JSON.stringify(records[0]?.selected) !== JSON.stringify(selected)) throw new Error('Arena protocol changed; choose a new --out');

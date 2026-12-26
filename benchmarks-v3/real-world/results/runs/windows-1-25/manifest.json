@@ -1,0 +1,30 @@
+{
+  "runId": "real-world-25",
+  "startUtc": "2026-12-26T07:47:37.034Z",
+  "startIst": "2026-12-26T13:17:37.034+05:30",
+  "commit": "b5a6ed7cccf9853df7a8123c2cf0bd62b08419ed",
+  "dirty": false,
+  "origin": null,
+  "originFingerprint": null,
+  "expectedVerdicts": [
+    {
+      "testId": "tests/unit/test_lazy_imports.py"
+    }
+  ],
+  "target": true,
+  "framework": "pytest",
+  "node": "v24.24.0",
+  "platform": "win32",
+  "config": {
+    "minutes": 20,
+    "maxSeed": 40,
+    "sliceSeeds": 20,
+    "heartbeatSec": 300,
+    "fixTimeoutSec": 600,
+    "maxTirionCalls": 12,
+    "timeoutMs": 120000
+  },
+  "configHash": "901f7487e2bf867dc90b5cf9a012a694462301c4f4866b318eb92d4f00f78202",
+  "endedAtUtc": "2026-12-26T07:48:35.568Z",
+  "endedAtIst": "2026-12-26T13:18:35.568+05:30"
+}

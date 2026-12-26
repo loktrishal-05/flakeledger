@@ -22,6 +22,7 @@ interface AgentProfile {
   args: string[];
   stdin?: string | Buffer;
   captureStderr?: boolean | 'fixer';
+  env?: Record<string, string>;
   terminateDescendants?: boolean;
   onSpawn?: () => void;
   onOutput?: (chunk: string) => void;
@@ -48,8 +49,8 @@ export function agentEnvironment(id: string, source = process.env) {
   return env;
 }
 
-function spawnIsolated(command: string, args: readonly string[], cwd: string | undefined, id: string) {
-  const env = agentEnvironment(id);
+function spawnIsolated(command: string, args: readonly string[], cwd: string | undefined, id: string, extra?: Record<string, string>) {
+  const env = { ...agentEnvironment(id), ...extra };
   const implicit = ['NODE_V8_COVERAGE'];
   const windows = process.platform === 'win32';
   if (windows) implicit.push('HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME', 'WINDIR');
@@ -82,7 +83,7 @@ async function unavailable(): Promise<never> {
 
 // Own the process handle: no inherited sandbox environment, and timeout/cancellation
 // must terminate descendants holding the checkout or its output pipes open.
-const sandboxFor = ({ id, onOutput, stdin, captureStderr, terminateDescendants }: AgentProfile, onSpawn: () => void): Sandbox => ({
+const sandboxFor = ({ id, env, onOutput, stdin, captureStderr, terminateDescendants }: AgentProfile, onSpawn: () => void): Sandbox => ({
   mode: 'local', readFile: unavailable, writeFile: unavailable, listFiles: unavailable,
   run({ command, args, cwd, timeoutMs, signal }) {
     return new Promise((resolve, reject) => {
@@ -90,7 +91,7 @@ const sandboxFor = ({ id, onOutput, stdin, captureStderr, terminateDescendants }
         resolve({ exitCode: 130, cancelled: true, timedOut: false, stdout: '', stderr: '' });
         return;
       }
-      const child = spawnIsolated(command, args ?? [], cwd, id);
+      const child = spawnIsolated(command, args ?? [], cwd, id, env);
       // A CLI may close its input early (including on a failed spawn).
       child.stdin.on('error', () => {}).end(stdin);
       let stdout = '', stderr = '';
@@ -143,7 +144,7 @@ export async function runAgent(profile: AgentProfile, cwd: string, timeoutMs: nu
 }
 
 export function runTirion(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal,
-  onOutput?: AgentProfile['onOutput'], stdin?: Buffer) {
-  return runAgent({ id: 'fixer', name: 'Tirion', command, args, onOutput, stdin,
+  onOutput?: AgentProfile['onOutput'], stdin?: Buffer, env?: AgentProfile['env']) {
+  return runAgent({ id: 'fixer', name: 'Tirion', command, args, onOutput, stdin, env,
     captureStderr: stdin === undefined ? false : 'fixer' }, cwd, timeoutMs, signal);
 }

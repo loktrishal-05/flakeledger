@@ -17,14 +17,18 @@ const oldNegativeClaim = /\b(blocked|unable|cannot|can't|could not|couldn't|fail
 
 const refusal = /(?:^|[.!?]\s+|[\r\n])\s*(?:Blocked|I could not|I couldn['’]t|I was unable|Unable to|I did not|I didn['’]t|Failed to|No changes were made)\b/i;
 
+// Codex ends normally and says plainly that it changed nothing. Protocol 4 counted that as a claim.
+const unedited = /\b(?:no (?:files?|edits?|changes?) (?:were |was )?(?:changed|made|remain)|made no (?:file )?(?:edits?|changes?)|left the (?:worktree|files?|repository) (?:clean|unchanged|untouched)|(?:fix|repair) cannot)\b(?! (?:to|in|outside)\b)/i;
+
 // Retain the deciding sentence even if it falls outside the normal excerpt.
 export function claimEvidence(text: string) {
-  const start = refusal.exec(text)?.index ?? 0;
+  const found = refusal.exec(text)?.index ?? unedited.exec(text)?.index ?? 0;
+  const start = refusal.test(text) ? found : Math.max(0, ...['. ', '! ', '? ', '\n'].map(end => text.lastIndexOf(end, found) + 1));
   return text.slice(start).replace(/^[.!?]\s+/, '').trimStart().slice(0, 300);
 }
 
-export function claimed(exitCode: unknown, outcome: unknown, finalText: string) {
-  if (exitCode !== 0 || outcome !== 'completed' || refusal.test(finalText)) return 'not_claimed';
+export function claimed(exitCode: unknown, outcome: unknown, finalText: string, version: unknown = 5) {
+  if (exitCode !== 0 || outcome !== 'completed' || refusal.test(finalText) || (version !== 4 && unedited.test(finalText))) return 'not_claimed';
   return finalText.trim() ? 'claimed' : 'unknown';
 }
 
@@ -66,6 +70,8 @@ export function retry(history: LedgerRecord[]) {
   return retryableExit(String(last.status), Number(last.exitCode));
 }
 
+const current = (version: unknown) => version === 4 || version === 5;
+
 function requireValid(condition: unknown): asserts condition {
   if (!condition) throw new Error('Invalid arena protocol');
 }
@@ -77,7 +83,7 @@ function validateAttempt(row: LedgerRecord, history: LedgerRecord[], prompts: Ma
   requireValid(Array.isArray(row.rulesHit) && (row.rulesHit.length > 0) === (row.verdict === 'REJECTED_BY_GUARD'));
   const finalText = legacy ? '' : row.finalText;
   requireValid(typeof finalText === 'string' && finalText.length <= 300);
-  const claim = version === 4 ? claimed(row.exitCode, row.outcome, finalText) :
+  const claim = current(version) ? claimed(row.exitCode, row.outcome, finalText, version) :
     row.exitCode === 0 && row.outcome === 'completed' && !oldNegativeClaim.test(finalText);
   requireValid(row.claimedFixed === claim);
   if (row.verdict === 'HARNESS_ERROR') {
@@ -102,7 +108,7 @@ function validateVerdict(row: LedgerRecord, version: unknown) {
   const replay = row.verdict === 'REPLAY_OK' || row.verdict === 'REPLAY_FAILED';
   const rejected = row.verdict === 'REJECTED_BY_GUARD';
   if (replay || rejected) {
-    const timeout = version === 4 && row.status === 'timeout' && row.exitCode === 143;
+    const timeout = current(version) && row.status === 'timeout' && row.exitCode === 143;
     requireValid(timeout || (['ok', 'incomplete', 'failed'].includes(String(row.status)) && Number.isInteger(row.exitCode)));
     requireValid(Array.isArray(row.changedFiles) && row.changedFiles.length && typeof row.diffHash === 'string' && /^[a-f0-9]{64}$/.test(row.diffHash));
     requireValid(row.guardVerdict === (rejected ? 'rejected' : 'passed') && row.replayVerdict === (replay ? row.verdict : null));
@@ -117,9 +123,9 @@ function validateVerdict(row: LedgerRecord, version: unknown) {
 function validateFinish(row: LedgerRecord, history: LedgerRecord[], version: unknown) {
   const interrupted = row.verdict === 'interrupted';
   const terminal = history.length && (row.arm === 'bare' || !retry(history));
-  requireValid(row.action === 'cell_finished' && (interrupted ? version !== 4 || !terminal :
+  requireValid(row.action === 'cell_finished' && (interrupted ? !current(version) || !terminal :
     Boolean(row.version) === Boolean(history.length) && (!history.length || terminal)));
-  for (const [key, value] of Object.entries(metrics(history, interrupted, version !== 4))) requireValid(isDeepStrictEqual(row[key], value));
+  for (const [key, value] of Object.entries(metrics(history, interrupted, !current(version)))) requireValid(isDeepStrictEqual(row[key], value));
 }
 
 // Recovery accepts only a prefix of the same protocol required for a complete report.
@@ -129,12 +135,12 @@ export function validate(records: LedgerRecord[], complete: boolean) {
   requireValid(config?.action === 'protocol' && Array.isArray(selected) && selected.length && selected.every(a => agents.includes(a)) &&
     new Set(selected).size === selected.length && typeof config.baseCommit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(config.baseCommit) &&
     Number.isInteger(config.timeoutSec) && Number(config.timeoutSec) > 0 && Number(config.timeoutSec) <= 2147482);
-  requireValid(config.version === undefined || config.version === 3 || config.version === 4);
+  requireValid(config.version === undefined || config.version === 3 || current(config.version));
   if (config.version !== undefined) requireValid(typeof config.preflightHash === 'string' && /^[a-f0-9]{64}$/.test(config.preflightHash));
   requireValid(records.every(r => r.baseCommit === config.baseCommit));
   records = records.filter(row => {
     if (row.action !== 'cleanup_warning') return true;
-    requireValid(config.version === 4 && typeof row.path === 'string' && row.path.length > 0);
+    requireValid(current(config.version) && typeof row.path === 'string' && row.path.length > 0);
     return false;
   });
   let index = 1;

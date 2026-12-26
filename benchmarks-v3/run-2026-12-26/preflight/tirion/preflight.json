@@ -1,0 +1,37 @@
+[
+  {
+    "agent": "tirion",
+    "baseCommit": "012626797e62402c3ae0a988efa3f70df7c0b4ab",
+    "model": null,
+    "argv": [
+      "--prompt",
+      "-",
+      "--format",
+      "result-json",
+      "--access",
+      "workspace",
+      "--mode",
+      "build",
+      "--prompt-permission-mode",
+      "auto-approve-ask",
+      "--no-subagents",
+      "--timeout",
+      "<seconds>",
+      "-C",
+      "<tree>"
+    ],
+    "edited": true,
+    "version": "tirion 0.5.0.983+a793bae22837",
+    "numstat": "1\t0\tnote.txt\n",
+    "untracked": [],
+    "note": "a\nb\n",
+    "finalText": "Appended `b` as the second line of `note.txt`. No other files were modified.",
+    "path": "tirion.EXE",
+    "exit": 0,
+    "claim": "completed",
+    "effectiveModel": "gpt-6.3-astra",
+    "inputTokens": 24988,
+    "outputTokens": 131,
+    "wallMs": 16125
+  }
+]

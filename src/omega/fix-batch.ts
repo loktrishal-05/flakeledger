@@ -197,8 +197,9 @@ export async function fixBatch(runDir: string, event: Event, controls: FixContro
           onInvocation: ({ noInstructions, ...info }) => { invocation = info; }, evidence: { passingSeeds, failingSeeds,
             previous: sonarIssues ? { sonarIssues, guardRule, replayTail: guardRule ? undefined : failure }
               : guardRule ? { guardRule } : attempt > 1 && failure ? { replayTail: failure } : undefined } });
-      } catch {
-        const terminal = signal.aborted || controls.stopRequested?.() ? interrupted(attempt) : { state: 'ERROR', error: 'Fixer execution failed' };
+      } catch (error) {
+        const cause = String((error as { stderr?: unknown }).stderr || (error as Error).message).trim().slice(-600);
+        const terminal = signal.aborted || controls.stopRequested?.() ? interrupted(attempt) : { state: 'ERROR', error: `Fixer execution failed: ${cause}` };
         event('fix_finished', { ...fields, ...unknownSession, ...invocation, ...terminal });
         break;
       } finally {

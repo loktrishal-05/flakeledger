@@ -81,6 +81,14 @@ const online = async () => {
   return false;
 };
 
+/** Returns a function that says whether the computer slept since. Timers stop during sleep, so a tick then comes late. */
+export function sleepWatch(now = Date.now, every = 5000, gap = 60_000) {
+  let last = now(), slept = false;
+  const tick = () => { slept ||= now() - last > gap; last = now(); };
+  const timer = setInterval(tick, every).unref();
+  return () => { clearInterval(timer); tick(); return slept; };
+}
+
 type Compare = { v1: string; work: string; out: string; selected?: Agent[]; configure?: typeof prepare; runner?: Options['runner']; wait?: (ms: number) => Promise<unknown>; repetitions?: number; internet?: () => Promise<boolean> };
 
 export async function compare({ v1, work, out, selected = [...agents], configure = prepare, runner, wait = delay, repetitions = runs, internet = online }: Compare) {
@@ -140,8 +148,10 @@ export async function compare({ v1, work, out, selected = [...agents], configure
       if (starts) cell.start = starts + 1;
       appendLine(file, { action: 'cell_started', ...cell });
       let offline = false;
+      const awake = sleepWatch();
       const watch = setInterval(() => void internet().then(ok => { offline ||= !ok; }), 30_000);
       const result = await play({ ...base, repoDir: dir, product: products[plan.arm] }, cell, evidence.get(cell.testId)!, workers.get(cell.agent)!, async () => {}).finally(() => clearInterval(watch));
+      const slept = awake();
       offline ||= !await internet();
       if (loadLines(file).records.findLast(r => same(r) && r.action === 'attempt')?.limited) {
         appendLine(file, { action: 'cell_paused', ...cell, reason: 'usage limit' });
@@ -149,7 +159,7 @@ export async function compare({ v1, work, out, selected = [...agents], configure
         continue;
       }
       appendLine(file, { action: 'cell_finished', ...cell, ...result });
-      if (offline) appendLine(file, { action: 'cell_void', ...cell, reason: 'no internet' });
+      if (offline || slept) appendLine(file, { action: 'cell_void', ...cell, reason: slept ? 'the laptop slept' : 'no internet' });
       if (!finished(loadLines(file).records.filter(same))) continue;
     }
     left = left.filter(c => c !== plan);
@@ -192,13 +202,13 @@ export function summarize(out: string) {
     ...table('Verified fixes', selected.map(agent => [agent, cells.filter(r => r.agent === agent)])),
     ...table('Sample', targets.map(({ testId, class: kind }) => [kind, cells.filter(r => r.testId === testId)])),
     '| All cells | Bare | V1 | V2 |', '| --- | :---: | :---: | :---: |', row('Verified', ok),
-    ...(voided ? [`| Verified, if runs without internet count | ${arms.map(arm => ok(pick(first, arm))).join(' | ')} |`] : []),
+    ...(voided ? [`| Verified, if runs without internet or cut by sleep count | ${arms.map(arm => ok(pick(first, arm))).join(' | ')} |`] : []),
     row('95% interval', rows => rows.length ? interval(rows.filter(r => r.verifiedFixed).length, rows.length).map(p => `${(p * 100).toFixed(0)}%`).join(' to ') : 'n/a'),
     row('False "fixed" claims', rows => rows.filter(r => r.claimedFixed === 'claimed' && judged.includes(String(r.verdict))).length),
     ...['NO_CHANGE', 'REJECTED_BY_GUARD', 'REPLAY_FAILED', 'TIMEOUT', 'ERROR', 'HARNESS_ERROR'].map(v => row(v, count(v))),
     row('Attempts used', rows => rows.reduce((n, r) => n + Number(r.attempts), 0)), row('Median agent time', median), '',
     `Models reported: ${seen.join('; ')}.`,
-    `Cut off and started again: ${records.filter(r => r.action === 'cell_interrupted').length}. Paused at a usage limit: ${records.filter(r => r.action === 'cell_paused').length}. Started again because the benchmark's own setup failed: ${ends.filter(r => r.verdict === 'HARNESS_ERROR').length}. Started again because the internet was down: ${voided}.`, ''];
+    `Cut off and started again: ${records.filter(r => r.action === 'cell_interrupted').length}. Paused at a usage limit: ${records.filter(r => r.action === 'cell_paused').length}. Started again because the benchmark's own setup failed: ${ends.filter(r => r.verdict === 'HARNESS_ERROR').length}. Started again because the internet was down or the laptop slept: ${voided}.`, ''];
   writeFileSync(join(out, 'summary.md'), lines.join('\n'));
   return lines.join('\n');
 }

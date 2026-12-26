@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { arms, compare, interval, load, runs, sampleRepo, schedule, summarize } from '../scripts/arena-compare.ts';
+import { arms, compare, interval, load, runs, sampleRepo, schedule, sleepWatch, summarize } from '../scripts/arena-compare.ts';
 import { agents, prepare } from '../scripts/arena-agents.ts';
 import { targets } from '../scripts/arena-protocol.ts';
 import { product } from '../scripts/arena.ts';
@@ -102,8 +102,8 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
   assert.match(summary, /False "fixed" claims \| 0 \| 0 \| 0/);
   assert.match(summary, /Cells finished: 12 of 12\./);
   assert.match(summary, /setup failed: 1\./);
-  assert.match(summary, /internet was down: 1\./);
-  assert.match(summary, /if runs without internet count \| 3\/4 \| 3\/4 \| 3\/4 \|/);
+  assert.match(summary, /internet was down or the laptop slept: 1\./);
+  assert.match(summary, /if runs without internet or cut by sleep count \| 3\/4 \| 3\/4 \| 3\/4 \|/);
   // Lose the last result: only that cell runs again.
   const lines = readFileSync(join(out, 'results.jsonl'), 'utf8').trimEnd().split('\n');
   writeFileSync(join(out, 'results.jsonl'), lines.slice(0, -1).join('\n') + '\n');
@@ -113,6 +113,16 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
   assert.equal(loadLines(join(out, 'results.jsonl')).records.filter(r => r.action === 'cell_interrupted').length, 1);
   assert.equal(summarize(out).match(/Verified \|.*/)?.[0], summary.match(/Verified \|.*/)?.[0]);
   await assert.rejects(compare({ ...options, configure: async (...args) => ({ ...await configure(...args), version: 'newer' }) }), /changed from/);
+});
+
+test('sleep during a run is noticed from the gap between two ticks', () => {
+  let clock = 0;
+  const steady = sleepWatch(() => clock);
+  clock += 5000;
+  assert.equal(steady(), false);
+  const cut = sleepWatch(() => clock);
+  clock += 3_600_000;
+  assert.equal(cut(), true);
 });
 
 test('the code under test loads from a checkout, and the interval is the Wilson interval', async () => {

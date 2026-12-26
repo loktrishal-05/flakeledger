@@ -36,6 +36,7 @@ Given the same flaky test and the same agent, does V2 get more fixes verified th
 - *Added during the run, 26 December 06:20, after 97 of 144 cells:* a cell that ran while the laptop had no internet is void and starts again, **whatever its result was**. Windows logged the
   connection as lost from 02:04:42 to 06:09:41. All 14 cells that overlap that time are void, including one that was verified. Their first results stay in the ledger, and the summary also gives the totals with them counted.
   From now on a cell starts only after three good connection checks in a row, and the connection is checked every 30 seconds while it runs.
+- *Added during the run, 26 December 12:53, after 90 of 144 cells:* the same applies to a cell during which the laptop slept, for example with its lid closed. It is void whatever its result was.
 - "Better" is claimed only if the 95% intervals of two arms do not overlap. Otherwise the result is "no difference shown".
 - All results are published, whatever they are. The V1 run of 21 December and the V2 run of 25 December stay as they are.
 

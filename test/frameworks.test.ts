@@ -43,6 +43,9 @@ test('pytest reports: pass, escaped failure, fixture error, all skipped and garb
   const failed = frameworkReport('pytest', suite('errors="0" failures="1" skipped="0" tests="2"', '<failure message="assert 1 &lt; 0&#10;x">t</failure>'), 1);
   assert.deepEqual([failed.outcome, failed.outputTail], ['fail', 'assert 1 < 0\nx']);
   assert.equal(frameworkReport('pytest', suite('errors="1" failures="0" skipped="0" tests="1"', '<error message="boom">'), 1).outcome, 'error');
+  // The cause of a collection failure is in the text of the element, not in its message.
+  assert.equal(frameworkReport('pytest', suite('errors="1" failures="0" skipped="0" tests="1"', '<testcase name="a"><error message="collection failure">E   ImportError: &lt;x&gt;</error></testcase>'), 2).outputTail,
+    'collection failure\nE   ImportError: <x>');
   assert.equal(frameworkReport('pytest', suite('errors="0" failures="0" skipped="2" tests="2"'), 0).outcome, 'error');
   assert.equal(frameworkReport('pytest', '<nope/>', 0).outcome, 'error');
 });

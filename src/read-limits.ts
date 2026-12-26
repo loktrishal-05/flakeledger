@@ -59,8 +59,15 @@ export function spelled(patterns: string[], home: string, platform = process.pla
 /** Tools on PATH and the system's own folders must stay readable, or no test could run. */
 export function toolFolders(env = process.env) {
   const path = Object.entries(env).find(([name]) => name.toUpperCase() === 'PATH')?.[1] ?? '';
-  return [dirname(process.execPath), ...path.split(delimiter).filter(Boolean)].flatMap(dir =>
-    basename(dir) === 'bin' ? [dir, join(dirname(dir), 'lib')] : [dir]);
+  return [dirname(process.execPath), ...path.split(delimiter).filter(Boolean)].flatMap(dir => {
+    // A Python environment is its whole folder, plus the Python it was made from.
+    const environment = join(dirname(dir), 'pyvenv.cfg');
+    if (existsSync(environment)) {
+      const base = /^home\s*=\s*(.+?)\s*$/m.exec(readFileSync(environment, 'utf8'))?.[1];
+      return [dirname(dir), ...(base ? [base, ...(basename(base) === 'bin' ? [join(dirname(base), 'lib')] : [])] : [])];
+    }
+    return basename(dir) === 'bin' ? [dir, join(dirname(dir), 'lib')] : [dir];
+  });
 }
 
 export function settingsFile(env = process.env, home = homedir()) {

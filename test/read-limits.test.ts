@@ -122,3 +122,11 @@ const path = process.env.TIRION_SETTINGS_PATH; writeFileSync('seen.json', JSON.s
   const open = await run();
   assert.deepEqual([open.seen.there, open.result.readsBlocked], [false, undefined]);
 });
+
+test('a Python environment outside the repository stays readable with its packages and its base Python', t => {
+  const { root } = home(t);
+  const scripts = join(root, 'envs/app/Scripts'), base = join(root, 'pythons/3.12/bin');
+  for (const dir of [scripts, base, join(root, 'envs/app/Lib/site-packages')]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, 'envs/app/pyvenv.cfg'), `home = ${base}\r\nversion = 3.12\r\n`);
+  assert.deepEqual(toolFolders({ PATH: scripts }).slice(-3), [join(root, 'envs/app'), base, join(root, 'pythons/3.12/lib')]);
+});

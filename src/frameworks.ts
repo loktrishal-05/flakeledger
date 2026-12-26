@@ -70,7 +70,11 @@ function junitReport(text: string, code: number | null) {
   const count = (name: string) => Number(new RegExp(`\\b${name}="(\\d+)"`).exec(suite ?? '')?.[1] ?? Number.NaN);
   const [tests, failures, errors, skipped] = ['tests', 'failures', 'errors', 'skipped'].map(count) as [number, number, number, number];
   if (![tests, failures, errors, skipped].every(Number.isSafeInteger)) return error('Invalid pytest report');
-  if (errors) return error(unescape(/<error\b[^>]*message="([^"]*)"/.exec(text)?.[1] ?? 'pytest collection or fixture error'));
+  if (errors) {
+    // The message is often only "collection failure"; the cause is at the end of the element's text.
+    const [, message = 'pytest collection or fixture error', cause = ''] = /<error\b[^>]*message="([^"]*)"[^>]*>([^<]*)/.exec(text) ?? [];
+    return error(unescape(`${message}\n${cause.trim().slice(-1500)}`).trim());
+  }
   const failure = /<failure\b[^>]*message="([^"]*)"/.exec(text)?.[1];
   if (failures && failure === undefined) return error('Invalid pytest report');
   return verdict(tests - skipped, failures ? unescape(failure!) : undefined, code);

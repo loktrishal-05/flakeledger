@@ -18,6 +18,15 @@ Written on 26 December 2026, before the list of candidates was built. The select
 
 Candidates are taken in that order until **10 flakes have been reproduced** or **30 candidates have been tried**, whichever comes first.
 
+## Changed before the first candidate was tried (26 December 2026, 12:53)
+
+- Set-up and hunt run on GitHub's Windows machines (`.github/workflows/real-world.yml`), because the laptop is often closed. They need no login. All 30 candidates are hunted, ten at a time, so all of them are
+  tried, and the first 10 reproduced in list order go to repair.
+- Repair runs on the laptop, because Tirion's login is there. It starts with its own hunt, with the same limits. If the flake does not appear there, the result is `reproduced, but not on the laptop`, and it does not count as a repair attempt.
+- A Python project without a lock file is installed from its own list of dependencies. In a monorepo, FlakeLedger is started in the test's package first, then in the whole repository.
+- FlakeLedger does not take `.tsx` tests, because its guards cannot read JSX text reliably. The list was built without knowing this. Such a candidate counts as tried, with the result `not set up`.
+  This line was added at 13:11, after the list was built and before anything was hunted.
+
 ## What happens to each one
 
 1. **Set up:** the commit before the project's fix, as a copy with no Git history, so the fix is not in it. Dependencies are installed
@@ -41,4 +50,4 @@ Candidates are taken in that order until **10 flakes have been reproduced** or *
 
 - The fixes are public. They are recent, but the model may still have seen them.
 - Many flakes only show on slow or busy machines. A flake that is not reproduced here is still a real one.
-- Tests run on one Windows laptop, outside Docker.
+- Hunts run on GitHub's Windows machines and repairs on one Windows laptop, outside Docker.

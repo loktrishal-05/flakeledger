@@ -1,0 +1,42 @@
+name: Real-world hunt
+
+# Hunts the candidates of benchmarks-v3/real-world. Runs other projects' tests, so it has no secrets and read-only access.
+on:
+  push:
+    branches: [real-world]
+    paths: [benchmarks-v3/real-world/candidates.json, .github/workflows/real-world.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  hunt:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        index: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: pip install uv
+      - name: Set up and hunt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git config --global core.longpaths true && node benchmarks-v3/real-world/setup.ts ${{ matrix.index }} "$RUNNER_TEMP/w"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-world-${{ matrix.index }}
+          path: |
+            ${{ runner.temp }}/w/*/result.json
+            ${{ runner.temp }}/w/*/run
+          include-hidden-files: true

@@ -33,6 +33,15 @@ The first results showed mistakes in `setup.ts`, not in the projects: GitHub's a
 test dependencies, Git submodules and required `uv` versions were missed. These are fixed. Candidates that ended as `not set up` for a reason other than `.tsx` or Bun are set up once more. A candidate whose test did run is never hunted again.
 Both rounds are published.
 
+## Linux round, added after both Windows rounds (26 December 2026, 13:59)
+
+Windows gave 2 reproduced flakes out of 30 candidates. 23 candidates were not set up, most of them because the project does not support Windows. This round was added **after seeing that**, so it is reported separately,
+and the Windows result stays as it is.
+
+- Same list, same limits. The candidates that could not be set up on Windows, and the one that always fails there because its database has no Windows version, are hunted once on GitHub's Linux machines.
+- Left out: the `.tsx` tests, the test for another test runner, and every candidate whose test ran on Windows. Nothing gets a second chance to be flaky.
+- What is reproduced is repaired on the same laptop, in its Ubuntu (WSL), where Tirion is also signed in. The rules for a repair do not change.
+
 ## What happens to each one
 
 1. **Set up:** the commit before the project's fix, as a copy with no Git history, so the fix is not in it. Dependencies are installed

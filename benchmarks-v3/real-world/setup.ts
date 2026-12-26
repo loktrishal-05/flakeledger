@@ -21,7 +21,7 @@ const finish = (result: string, detail: object = {}) => {
 };
 if (/x$/.test(item.file)) finish('not set up', { reason: 'FlakeLedger does not take .tsx tests: its guards cannot read JSX text reliably' });
 const started = Date.now();
-const env: NodeJS.ProcessEnv = { ...process.env, CI: '1', HUSKY: '0', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', PUPPETEER_SKIP_DOWNLOAD: '1', PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' };
+const env: NodeJS.ProcessEnv = { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0', HUSKY: '0', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', PUPPETEER_SKIP_DOWNLOAD: '1', PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' };
 // Other people's code runs below: it must not see a token.
 for (const key of Object.keys(env)) if (/TOKEN|SECRET|PASSWORD|_KEY$/i.test(key)) delete env[key];
 const run = (cwd: string, command: string) => {
@@ -37,6 +37,7 @@ mkdirSync(repo);
 const fetched = [['init', '-q'], ['-c', 'credential.helper=', 'fetch', '-q', '--depth', '1', `https://github.com/${item.repository}.git`, item.base], ['-c', 'core.longpaths=true', '-c', 'core.autocrlf=false', 'checkout', '-q', 'FETCH_HEAD']]
   .every(args => spawnSync('git', args, { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], env }).status === 0);
 if (!fetched) console.log('Git could not write every file');
+if (existsSync(join(repo, '.gitmodules'))) spawnSync('git', ['-c', 'credential.helper=', '-c', 'core.longpaths=true', 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1'], { cwd: repo, stdio: 'ignore', env });
 const test = join(repo, item.file);
 if (!existsSync(test)) finish('not set up', { reason: 'The test file could not be checked out on Windows' });
 /** Folders from the test file up to the repository. */
@@ -52,6 +53,9 @@ if (item.file.endsWith('.py')) {
   env.VIRTUAL_ENV = env.UV_PROJECT_ENVIRONMENT = venv;
   const path = Object.keys(env).find(key => key.toUpperCase() === 'PATH')!;
   env[path] = `${join(venv, process.platform === 'win32' ? 'Scripts' : 'bin')}${delimiter}${env[path]}`;
+  const wanted = above.map(at => existsSync(join(at, 'pyproject.toml')) ? /^required-version\s*=\s*"==([\d.]+)"/m.exec(readFileSync(join(at, 'pyproject.toml'), 'utf8'))?.[1] : undefined).find(Boolean);
+  if (wanted) run(dir, `python -m pip install --no-cache-dir --target "${join(dir, 'uv')}" uv==${wanted}`);
+  if (wanted) env[path] = `${join(dir, 'uv', 'bin')}${delimiter}${env[path]}`;
   if (existsSync(join(root, 'uv.lock')) || existsSync(join(repo, 'uv.lock'))) run(root, 'uv sync --frozen --all-groups');
   else {
     run(root, `uv venv "${venv}"`);
@@ -77,7 +81,7 @@ if (item.file.endsWith('.py')) {
   const has = (tool: string) => above.some(at => existsSync(join(at, 'node_modules', tool)));
   framework = /from ['"]node:test['"]|require\(['"]node:test['"]\)/.test(text) ? 'node' : has('vitest') && !/@jest\/globals|\bjest\./.test(text) ? 'vitest' : has('jest') ? 'jest' : undefined;
   if (!framework) finish('not set up', { reason: 'The test does not use Vitest, Jest or node:test' });
-  roots = [...new Set([above.find(at => existsSync(join(at, 'package.json'))) ?? repo, repo])];
+  roots = [...new Set([...above.filter(at => ['package.json', 'vitest.config.ts', 'vitest.config.mts', 'vite.config.ts'].some(file => existsSync(join(at, file)))), repo])];
 }
 // A test in a monorepo may need its package's folder or the whole repository. The first one where the file runs is used.
 const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/flakeledger.ts', ...args], { cwd: here, encoding: 'utf8', env, maxBuffer: 1 << 28 });
@@ -85,7 +89,7 @@ let last = '';
 for (const root of roots) {
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=setup', '-c', 'user.email=setup@localhost', '-c', 'core.longpaths=true', '-c', 'core.autocrlf=false', ...args], { cwd: root, stdio: 'ignore' });
   rmSync(join(repo, '.git'), { recursive: true, force: true });
-  rmSync(join(roots[0]!, '.git'), { recursive: true, force: true });
+  for (const at of roots) rmSync(join(at, '.git'), { recursive: true, force: true });
   writeFileSync(join(root, 'flakeledger.json'), JSON.stringify({ tests: [relative(root, test).replaceAll('\\', '/')], allowedEdit: 'test-and-imports', framework, timeoutSec: 120 }, null, 2));
   git('init', '-q');
   writeFileSync(join(root, '.git/info/exclude'), 'node_modules\n.flakeledger\n__pycache__\n');

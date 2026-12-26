@@ -76,6 +76,16 @@ export function settingsFile(env = process.env, home = homedir()) {
   return roots.map(root => join(root, 'config', 'user-settings.toml')).find(file => existsSync(file));
 }
 
+/**
+ * On Windows, Tirion adds a line to every sandbox request for each folder it ever worked in. Every repair is a new folder, so
+ * after about 200 the request is too long and no command starts. Blocking the folder that holds them replaces all those lines.
+ */
+export function pastWorkspaces(tirionHome: string, env = process.env) {
+  if (!windows) return [];
+  const homes = [tirionHome, ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Tirion')] : [])].map(home => join(real(home), 'workspaces'));
+  return [...new Set(homes)].filter(existsSync).map(path => path.replaceAll('\\', '/').replace(/[*?[\]{}]/g, '?'));
+}
+
 /** Add the limits to a copy of the person's settings. Settings that already decide this are left alone. */
 export function withLimits(settings: string, patterns: string[], platform = process.platform) {
   const header = /^[ \t]*\[permissions\.shell_sandbox\][ \t]*(?:#.*)?$/m;
@@ -101,8 +111,9 @@ export function limitReads(worktree: string, env = process.env, home = homedir()
   const top = real(home);
   const tops = dirname(parent) === parent ? [top] : [top, parent];
   const found = [...new Set(tops.flatMap(folder => neighbours(folder, keep)))];
-  const patterns = spelled(fit(found).patterns, top);
-  const omitted = found.length - patterns.length;
+  const limits = spelled(fit(found).patterns, top);
+  const omitted = found.length - limits.length;
+  const patterns = [...pastWorkspaces(dirname(dirname(source)), env), ...limits];
   const settings = withLimits(readFileSync(source, 'utf8'), patterns);
   if (settings === undefined) return;
   const dir = mkdtempSync(join(tmpdir(), 'flakeledger-tirion-'));

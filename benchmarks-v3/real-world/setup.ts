@@ -1,7 +1,8 @@
 // Set up one candidate from candidates.json as RULES.md says, then hunt its one test file. No login or secret is needed.
-// node benchmarks-v3/real-world/setup.ts <index from 1> <work folder> [--no-hunt]
+// node benchmarks-v3/real-world/setup.ts <index from 1> <work folder> [--repair]
+// --repair, on the laptop, lets the same shift repair what it finds with Tirion.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { classify } from '../../src/classify.ts';
 import { readAttempts } from '../../src/run-data.ts';
@@ -11,7 +12,7 @@ const item = JSON.parse(readFileSync(join(import.meta.dirname, 'candidates.json'
 if (!item) throw new Error('No such candidate');
 const name = String(index).padStart(2, '0'), dir = join(work, name), repo = join(dir, 'repo');
 if (existsSync(dir)) throw new Error('Already set up');
-mkdirSync(join(dir, 'unpack'), { recursive: true });
+mkdirSync(dir, { recursive: true });
 const finish = (result: string, detail: object = {}) => {
   const row = { index, repository: item.repository, file: item.file, base: item.base, result, ...detail };
   writeFileSync(join(dir, 'result.json'), `${JSON.stringify(row, null, 2)}\n`);
@@ -30,12 +31,14 @@ const run = (cwd: string, command: string) => {
   if (status) finish('not set up', { reason: 'Install failed', command, tail: `${stdout}${stderr}`.trim().split('\n').slice(-12).join('\n').slice(-2000) });
 };
 
-writeFileSync(join(dir, 'source.tar.gz'), execFileSync('gh', ['api', `repos/${item.repository}/tarball/${item.base}`], { maxBuffer: 1 << 30 }));
-spawnSync('tar', ['-xzf', 'source.tar.gz', '-C', 'unpack'], { cwd: dir, stdio: 'ignore' });
-renameSync(join(dir, 'unpack', readdirSync(join(dir, 'unpack'))[0]!), repo);
-rmSync(join(dir, 'source.tar.gz'));
+// Only the one commit before the fix is fetched, and its Git data is removed, so the fix cannot be found in it.
+// GitHub's archives are not used: they leave out folders marked export-ignore, which some projects need.
+mkdirSync(repo);
+const fetched = [['init', '-q'], ['-c', 'credential.helper=', 'fetch', '-q', '--depth', '1', `https://github.com/${item.repository}.git`, item.base], ['-c', 'core.longpaths=true', '-c', 'core.autocrlf=false', 'checkout', '-q', 'FETCH_HEAD']]
+  .every(args => spawnSync('git', args, { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], env }).status === 0);
+if (!fetched) console.log('Git could not write every file');
 const test = join(repo, item.file);
-if (!existsSync(test)) finish('not set up', { reason: 'The test file could not be unpacked on Windows' });
+if (!existsSync(test)) finish('not set up', { reason: 'The test file could not be checked out on Windows' });
 /** Folders from the test file up to the repository. */
 const above: string[] = [];
 for (let at = dirname(test); ; at = dirname(at)) { above.push(at); if (at === repo) break; }
@@ -52,11 +55,15 @@ if (item.file.endsWith('.py')) {
   if (existsSync(join(root, 'uv.lock')) || existsSync(join(repo, 'uv.lock'))) run(root, 'uv sync --frozen --all-groups');
   else {
     run(root, `uv venv "${venv}"`);
-    const settings = existsSync(join(root, 'pyproject.toml')) ? readFileSync(join(root, 'pyproject.toml'), 'utf8') : '';
-    const extras = ['test', 'tests', 'testing', 'dev'].filter(extra => new RegExp(`^${extra}\\s*=\\s*\\[`, 'm').test(settings.split('[project.optional-dependencies]')[1]?.split(/^\[/m)[0] ?? ''));
+    // The project's own test extras, from pyproject.toml or setup.py.
+    const read = (file: string) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
+    const listed = read('pyproject.toml').split('[project.optional-dependencies]')[1]?.split(/^\[/m)[0] ?? '', script = read('setup.py');
+    const extras = ['test', 'tests', 'testing', 'dev'].filter(extra => new RegExp(`^"?${extra}"?\\s*=\\s*\\[`, 'm').test(listed) || new RegExp(`extras\\[["']${extra}["']\\]\\s*=|["']${extra}["']\\s*:\\s*\\[`).test(script));
     run(root, `uv pip install -e ".${extras.length ? `[${extras}]` : ''}"`);
-    for (const file of ['requirements-dev.txt', 'requirements-test.txt', 'requirements/test.txt', 'requirements/dev.txt', 'dev-requirements.txt', 'test-requirements.txt']) {
-      if (existsSync(join(root, file))) run(root, `uv pip install -r ${file}`);
+    for (const folder of ['.', 'requirements']) {
+      for (const file of existsSync(join(root, folder)) ? readdirSync(join(root, folder)).sort() : []) {
+        if (/\.txt$/.test(file) && /(?:^|[-_.])(?:tests?|dev)(?:[-_.]|$)/.test(file)) run(root, `uv pip install -r ${folder}/${file}`);
+      }
     }
   }
   if (spawnSync('python', ['-c', 'import pytest'], { env, shell: true }).status) run(root, 'uv pip install pytest');
@@ -72,8 +79,6 @@ if (item.file.endsWith('.py')) {
   if (!framework) finish('not set up', { reason: 'The test does not use Vitest, Jest or node:test' });
   roots = [...new Set([above.find(at => existsSync(join(at, 'package.json'))) ?? repo, repo])];
 }
-if (process.argv.includes('--no-hunt')) finish('ready', { framework, roots: roots.map(root => relative(repo, root) || '.') });
-
 // A test in a monorepo may need its package's folder or the whole repository. The first one where the file runs is used.
 const cli = (...args: string[]) => spawnSync(process.execPath, ['bin/flakeledger.ts', ...args], { cwd: here, encoding: 'utf8', env, maxBuffer: 1 << 28 });
 let last = '';
@@ -86,8 +91,8 @@ for (const root of roots) {
   writeFileSync(join(root, '.git/info/exclude'), 'node_modules\n.flakeledger\n__pycache__\n');
   git('add', '-A');
   git('commit', '-qm', 'Snapshot before the fix');
-  const hunt = (id: string, minutes: number, seeds: number) => {
-    const { status, stdout, stderr } = cli('run', '--run-dir', `runs/${id}`, '--repo', root, '--minutes', String(minutes), '--max-seed', String(seeds), '--no-fix', '--no-publish');
+  const hunt = (id: string, minutes: number, seeds: number, repair = false) => {
+    const { status, stdout, stderr } = cli('run', '--run-dir', `runs/${id}`, '--repo', root, '--minutes', String(minutes), '--max-seed', String(seeds), ...(repair ? [] : ['--no-fix']), '--no-publish');
     last = `${stdout}${stderr}`.slice(-1500);
     if (status) return;
     const rows = readAttempts(join(here, 'runs', id));
@@ -98,10 +103,16 @@ for (const root of roots) {
   };
   const probe = hunt(`real-world-${name}-probe-${roots.indexOf(root)}`, 5, 1);
   if (!probe || probe.error) continue;
-  const id = `real-world-${name}`, found = hunt(id, 20, 40);
+  const repair = process.argv.includes('--repair');
+  const id = `real-world-${name}${repair ? '-repair' : ''}`, found = hunt(id, repair ? 60 : 20, 40, repair);
   if (!found) continue;
   cpSync(join(here, 'runs', id), join(dir, 'run'), { recursive: true });
   const { pass, fail } = found;
   finish(pass && fail ? 'reproduced' : fail ? 'always fails' : pass ? 'not reproduced' : 'not set up', { framework, root: relative(repo, root) || '.', ...found, ...(!pass && !fail && { reason: 'The test file did not run', tail: last }) });
+}
+// pytest's report names a collection failure without its cause, so ask for the cause.
+if (framework === 'pytest') {
+  const { stdout } = spawnSync('python', ['-m', 'pytest', relative(roots.at(-1)!, test), '--collect-only', '-q'], { cwd: roots.at(-1)!, env, shell: true, encoding: 'utf8', timeout: 120_000 });
+  last = `${last}\n${stdout ?? ''}`.trim().slice(-2000);
 }
 finish('not set up', { framework, reason: 'The test file did not run', tail: last });

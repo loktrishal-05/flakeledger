@@ -27,6 +27,12 @@ Candidates are taken in that order until **10 flakes have been reproduced** or *
 - FlakeLedger does not take `.tsx` tests, because its guards cannot read JSX text reliably. The list was built without knowing this. Such a candidate counts as tried, with the result `not set up`.
   This line was added at 13:11, after the list was built and before anything was hunted.
 
+## Changed after the first cloud hunt had started (26 December 2026)
+
+The first results showed mistakes in `setup.ts`, not in the projects: GitHub's archives leave out some folders, projects that read their version from Git could not be installed without it, and some lists of
+test dependencies were missed. These are fixed. Candidates that ended as `not set up` for a reason other than `.tsx` or Bun are set up once more. A candidate whose test did run is never hunted again.
+Both rounds are published.
+
 ## What happens to each one
 
 1. **Set up:** the commit before the project's fix, as a copy with no Git history, so the fix is not in it. Dependencies are installed

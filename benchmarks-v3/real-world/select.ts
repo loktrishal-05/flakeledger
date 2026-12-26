@@ -30,11 +30,15 @@ for (let day = new Date(`${to}T00:00:00Z`); day >= new Date(`${from}T00:00:00Z`)
     if (items.length < 100) break;
   }
 }
+if (process.env.COMMITS) writeFileSync(process.env.COMMITS, JSON.stringify(hits));
 const repos = new Map<string, { stars: number; language: string; license: string; archived: boolean }>();
 const ids = [...new Set(hits.filter(hit => !hit.repository.fork).map(hit => hit.repository.node_id))];
 for (let i = 0; i < ids.length; i += 50) {
   const query = `{nodes(ids:${JSON.stringify(ids.slice(i, i + 50))}){... on Repository{nameWithOwner stargazerCount isArchived primaryLanguage{name} licenseInfo{spdxId}}}}`;
-  for (const repo of gh('graphql', '-f', `query=${query}`).data.nodes) {
+  let reply;
+  // A deleted project makes gh exit with an error, but the answer still holds all the others.
+  try { reply = gh('graphql', '-f', `query=${query}`); } catch (error) { reply = JSON.parse(String((error as { stdout?: string }).stdout)); }
+  for (const repo of reply.data.nodes) {
     if (repo) repos.set(repo.nameWithOwner, { stars: repo.stargazerCount, language: repo.primaryLanguage?.name, license: repo.licenseInfo?.spdxId, archived: repo.isArchived });
   }
 }

@@ -65,9 +65,25 @@ export async function load(root: string): Promise<typeof product> {
   return { proposeFix, rejection, retryEvidence, retryableExit, verify };
 }
 
-type Compare = { v1: string; work: string; out: string; selected?: Agent[]; configure?: typeof prepare; runner?: Options['runner']; wait?: (ms: number) => Promise<unknown>; repetitions?: number };
+// The benchmark's own setup can fail before the agent starts. That says nothing about the agent, so the cell starts again,
+// at most twice. After that it counts as not verified.
+const finished = (cell: LedgerRecord[]) => {
+  // A run without internet is void whatever its result was. Only what came after it counts.
+  const ends = cell.slice(cell.findLastIndex(r => r.action === 'cell_void') + 1).filter(r => r.action === 'cell_finished');
+  return ends.length > 2 || ends.some(r => r.verdict !== 'HARNESS_ERROR');
+};
 
-export async function compare({ v1, work, out, selected = [...agents], configure = prepare, runner, wait = delay, repetitions = runs }: Compare) {
+const online = async () => {
+  for (const wait of [0, 10_000]) {
+    await delay(wait);
+    try { await fetch('https://github.com', { method: 'HEAD', signal: AbortSignal.timeout(10_000) }); return true; } catch { /* ask once more */ }
+  }
+  return false;
+};
+
+type Compare = { v1: string; work: string; out: string; selected?: Agent[]; configure?: typeof prepare; runner?: Options['runner']; wait?: (ms: number) => Promise<unknown>; repetitions?: number; internet?: () => Promise<boolean> };
+
+export async function compare({ v1, work, out, selected = [...agents], configure = prepare, runner, wait = delay, repetitions = runs, internet = online }: Compare) {
   const file = join(out, 'results.jsonl');
   const head = async (dir: string) => (await git(dir, 'rev-parse', 'HEAD')).trim();
   const commits = { v1: await head(v1), v2: await head('.') };
@@ -109,22 +125,32 @@ export async function compare({ v1, work, out, selected = [...agents], configure
       blocked.clear();
       continue;
     }
+    // Three good answers in a row: a run on a failing connection would only use up the agent's limit and be void.
+    while (!(await internet() && await internet() && await internet())) await wait(60_000);
     if (!await ready(plan.agent)) { blocked.set(plan.agent, Date.now() + pauseMs); continue; }
     const { dir, baseCommit } = repos.get(plan.testId)!;
     const cell: Cell = { ...plan, baseCommit };
     const same = (r: LedgerRecord) => r.agent === cell.agent && r.arm === cell.arm && r.testId === cell.testId && r.run === cell.run;
     const past = loadLines(file).records.filter(same);
-    if (!past.some(r => r.action === 'cell_finished')) {
+    if (!finished(past)) {
       // Cut off from outside before any result was known, so starting it again cannot favour either side.
-      if (past.length && past.at(-1)!.action !== 'cell_paused') appendLine(file, { action: 'cell_interrupted', ...cell });
+      if (past.length && !['cell_paused', 'cell_finished', 'cell_void'].includes(String(past.at(-1)!.action))) appendLine(file, { action: 'cell_interrupted', ...cell });
+      // An agent's background server can hold the last folder open, so every start gets a folder of its own.
+      const starts = past.filter(r => r.action === 'cell_started').length;
+      if (starts) cell.start = starts + 1;
       appendLine(file, { action: 'cell_started', ...cell });
-      const result = await play({ ...base, repoDir: dir, product: products[plan.arm] }, cell, evidence.get(cell.testId)!, workers.get(cell.agent)!, async () => {});
+      let offline = false;
+      const watch = setInterval(() => void internet().then(ok => { offline ||= !ok; }), 30_000);
+      const result = await play({ ...base, repoDir: dir, product: products[plan.arm] }, cell, evidence.get(cell.testId)!, workers.get(cell.agent)!, async () => {}).finally(() => clearInterval(watch));
+      offline ||= !await internet();
       if (loadLines(file).records.findLast(r => same(r) && r.action === 'attempt')?.limited) {
         appendLine(file, { action: 'cell_paused', ...cell, reason: 'usage limit' });
         blocked.set(cell.agent, Date.now() + pauseMs);
         continue;
       }
       appendLine(file, { action: 'cell_finished', ...cell, ...result });
+      if (offline) appendLine(file, { action: 'cell_void', ...cell, reason: 'no internet' });
+      if (!finished(loadLines(file).records.filter(same))) continue;
     }
     left = left.filter(c => c !== plan);
   }
@@ -144,7 +170,12 @@ export function summarize(out: string) {
   const { records } = loadLines(join(out, 'results.jsonl'));
   if (!records.length || !verifyChain(records).ok) throw new Error('Missing or invalid ledger');
   const selected = records[0]!.selected as Agent[];
-  const cells = records.filter(r => r.action === 'cell_finished');
+  const ends = records.filter(r => r.action === 'cell_finished');
+  const key = (r: LedgerRecord) => JSON.stringify([r.agent, r.arm, r.testId, r.run]);
+  const cells = [...new Map(ends.map(r => [key(r), r])).values()];
+  // What the totals would be if the first result of every cell counted, even without internet.
+  const first = [...new Map(ends.filter(r => r.verdict !== 'HARNESS_ERROR').reverse().map(r => [key(r), r])).values()];
+  const voided = records.filter(r => r.action === 'cell_void').length;
   const planned = schedule(selected, Number(records[0]!.runs)).length;
   const pick = (rows: LedgerRecord[], arm: string) => rows.filter(r => r.arm === arm);
   const ok = (rows: LedgerRecord[]) => `${rows.filter(r => r.verifiedFixed).length}/${rows.length}`;
@@ -161,12 +192,13 @@ export function summarize(out: string) {
     ...table('Verified fixes', selected.map(agent => [agent, cells.filter(r => r.agent === agent)])),
     ...table('Sample', targets.map(({ testId, class: kind }) => [kind, cells.filter(r => r.testId === testId)])),
     '| All cells | Bare | V1 | V2 |', '| --- | :---: | :---: | :---: |', row('Verified', ok),
+    ...(voided ? [`| Verified, if runs without internet count | ${arms.map(arm => ok(pick(first, arm))).join(' | ')} |`] : []),
     row('95% interval', rows => rows.length ? interval(rows.filter(r => r.verifiedFixed).length, rows.length).map(p => `${(p * 100).toFixed(0)}%`).join(' to ') : 'n/a'),
     row('False "fixed" claims', rows => rows.filter(r => r.claimedFixed === 'claimed' && judged.includes(String(r.verdict))).length),
     ...['NO_CHANGE', 'REJECTED_BY_GUARD', 'REPLAY_FAILED', 'TIMEOUT', 'ERROR', 'HARNESS_ERROR'].map(v => row(v, count(v))),
     row('Attempts used', rows => rows.reduce((n, r) => n + Number(r.attempts), 0)), row('Median agent time', median), '',
     `Models reported: ${seen.join('; ')}.`,
-    `Cut off and started again: ${records.filter(r => r.action === 'cell_interrupted').length}. Paused at a usage limit: ${records.filter(r => r.action === 'cell_paused').length}.`, ''];
+    `Cut off and started again: ${records.filter(r => r.action === 'cell_interrupted').length}. Paused at a usage limit: ${records.filter(r => r.action === 'cell_paused').length}. Started again because the benchmark's own setup failed: ${ends.filter(r => r.verdict === 'HARNESS_ERROR').length}. Started again because the internet was down: ${voided}.`, ''];
   writeFileSync(join(out, 'summary.md'), lines.join('\n'));
   return lines.join('\n');
 }

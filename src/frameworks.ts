@@ -24,13 +24,29 @@ function installed(from: string, path: string) {
   }
 }
 
+// Turning off pytest-rerunfailures also removes its marker and options. A project with strict markers, or with --reruns in
+// its settings, would then not load at all, so this plugin accepts them and ignores them.
+export const retriesOff = 'flakeledger_retries_off';
+export const retriesOffPlugin = `def pytest_addoption(parser):
+    group = parser.getgroup("flakeledger")
+    for name in ("--reruns", "--reruns-delay", "--force-reruns", "--only-rerun", "--rerun-except"):
+        group.addoption(name, action="append", help="ignored: FlakeLedger turns retries off")
+    group.addoption("--fail-on-flaky", action="store_true", help="ignored: FlakeLedger turns retries off")
+    for name in ("reruns", "reruns_delay"):
+        parser.addini(name, "ignored: FlakeLedger turns retries off")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "flaky: FlakeLedger turns retries off")
+`;
+
 export function frameworkCommand(framework: Exclude<Framework, 'node'>, options: { cwd: string; file: string; seed: number; report: string }) {
   const { cwd, file, report } = options;
   // Runners accept 32-bit seeds; PYTHONHASHSEED must be unsigned.
   const seed = options.seed >>> 0;
   if (framework === 'pytest') {
-    return { command: 'python', args: ['-m', 'pytest', file, '-q', '-p', 'no:cacheprovider', '-p', 'no:rerunfailures', `--junitxml=${report}`],
-      env: { PYTHONHASHSEED: String(seed), PYTHONDONTWRITEBYTECODE: '1' } };
+    return { command: 'python', args: ['-m', 'pytest', file, '-q', '-p', 'no:cacheprovider', '-p', 'no:rerunfailures', '-p', retriesOff, `--junitxml=${report}`],
+      env: { PYTHONHASHSEED: String(seed), PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: dirname(report) } };
   }
   const script = installed(cwd, entry[framework]);
   // Configured retries would hide the very failures being hunted.

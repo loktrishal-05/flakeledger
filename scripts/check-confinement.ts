@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { invokeTirion } from '../src/fixer.ts';
 
 // Not in the temporary folder: a sandbox may leave that writable on purpose.
@@ -111,5 +111,5 @@ build = "stub"
 } finally {
   server.close();
   server.closeAllConnections();
-  rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { console.log(`Still in use, remove it later: ${basename(base)}`); }
 }

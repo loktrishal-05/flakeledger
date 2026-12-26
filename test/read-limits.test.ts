@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { invokeTirion } from '../src/fixer.ts';
-import { fit, limitReads, neighbours, settingsFile, spelled, toolFolders, withLimits } from '../src/read-limits.ts';
+import { fit, limitReads, neighbours, pastWorkspaces, settingsFile, spelled, toolFolders, withLimits } from '../src/read-limits.ts';
 
 function home(t: TestContext) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'reads-')));
@@ -129,4 +129,26 @@ test('a Python environment outside the repository stays readable with its packag
   for (const dir of [scripts, base, join(root, 'envs/app/Lib/site-packages')]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(root, 'envs/app/pyvenv.cfg'), `home = ${base}\r\nversion = 3.12\r\n`);
   assert.deepEqual(toolFolders({ PATH: scripts }).slice(-3), [join(root, 'envs/app'), base, join(root, 'pythons/3.12/lib')]);
+});
+
+test('folders Tirion worked in before leave less room on Windows, and a run removes only the empty one it left', t => {
+  const { root, env } = home(t);
+  const hash = 'a'.repeat(32), workspaces = join(root, '.tirion/workspaces');
+  const own = join(root, 'code/repo/.flakeledger/worktrees/tests-unit-test_session-py-c09cba-a1');
+  mkdirSync(own);
+  const profile = (name: string) => { const path = join(workspaces, `${name}-${hash}`, 'runtime/browser/profiles'); mkdirSync(path, { recursive: true }); return path; };
+  const mine = profile('tests-unit-test_session-py'), other = profile('my-own-project-with-a-long-name');
+  assert.equal(pastWorkspaces(join(root, '.tirion')).length, 2);
+  assert.deepEqual(pastWorkspaces(join(root, 'missing')), []);
+  const before = limitReads(own, env, root, join(root, 'tmp'))!;
+  assert.equal(before.omitted, 0);
+  before.remove();
+  assert.deepEqual([existsSync(mine), existsSync(other)], [false, true]);
+  const used = join(profile('tests-unit-test_session-py'), 'cookies');
+  writeFileSync(used, 'x');
+  if (process.platform === 'win32') for (let i = 0; i < 200; i++) profile(`${String(i).padStart(3, '0')}-${'long'.repeat(12)}`);
+  const after = limitReads(own, env, root, join(root, 'tmp'))!;
+  assert.equal(after.omitted > 0, process.platform === 'win32');
+  after.remove();
+  assert.ok(existsSync(used));
 });

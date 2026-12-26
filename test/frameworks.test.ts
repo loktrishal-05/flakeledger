@@ -98,6 +98,20 @@ test('live pytest: the hash seed decides a set-order flake, reproducibly', { ski
   assert.equal((await run(failing.seed)).outcome, 'fail');
 });
 
+test('live pytest: strict markers and configured retries load, and cannot hide a failure', { skip: python ? false : 'pytest unavailable' }, async t => {
+  const dir = project(t, { 'pytest.ini': '[pytest]\naddopts = --strict-markers --reruns 3 --reruns-delay=1\n',
+    'test_once.py': "import pytest\n\ncount = 0\n\n@pytest.mark.flaky(reruns=3)\ndef test_second_try():\n    global count\n    count += 1\n    assert count == 2\n" });
+  const [row] = await runFile({ file: 'test_once.py', seed: 1, timeoutMs: 30_000, target: true, worktree: dir, framework: 'pytest' });
+  assert.equal(row!.outcome, 'fail', row!.outputTail);
+  assert.match(row!.outputTail, /assert 1 == 2/);
+});
+
+test('live pytest: a test that prints more than the limit still gets its result', { skip: python ? false : 'pytest unavailable' }, async t => {
+  const dir = project(t, { 'pytest.ini': '[pytest]\naddopts = -s\n', 'test_noisy.py': "def test_noisy():\n    for _ in range(400):\n        print('x' * 1000)\n" });
+  const [row] = await runFile({ file: 'test_noisy.py', seed: 1, timeoutMs: 30_000, target: true, worktree: dir, framework: 'pytest', maxOutputBytes: 100_000 });
+  assert.equal(row!.outcome, 'pass', row!.outputTail);
+});
+
 // Real runners are not dependencies of this project. Point these at any install to run them.
 for (const [framework, variable] of [['vitest', 'FLAKELEDGER_TEST_VITEST'], ['jest', 'FLAKELEDGER_TEST_JEST']] as const) {
   const modules = process.env[variable];

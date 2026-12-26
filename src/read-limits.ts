@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 
@@ -34,16 +34,19 @@ export function neighbours(top: string, keep: string[]): string[] {
   });
 }
 
-// Windows accepts a sandbox request of at most 32,766 characters. Paths take about twice their length in it.
-const windowsBudget = 14_000;
+// Windows accepts a sandbox request of at most 32,766 characters. Tirion's own part was measured at about 4,200, plus one
+// line for each folder it ever worked in (see pastWorkspaces). The rest is room for the limits, with some to spare.
+const windowsRoom = 32_766 - 7_000;
+/** What a path takes in the request: its backslashes are doubled, and it is quoted and followed by a comma. */
+const cost = (path: string) => path.length + (path.match(/[\\/]/g)?.length ?? 0) + 3;
 const personal = /chrome|edge|brave|firefox|mozilla|opera|vivaldi|credential|vault|password|bitwarden|keepass|dashlane|slack|discord|telegram|signal|whatsapp|outlook|thunderbird|claude|codex|cursor|github|docker|postman/i;
 
 /** Most important first: closest to the top, then applications that hold sign-ins, then other folders, then files. */
-export function fit(patterns: string[], budget = windows ? windowsBudget : Infinity) {
+export function fit(patterns: string[], budget = windows ? windowsRoom : Infinity) {
   const rank = (path: string) => path.split('/').length * 4 + (personal.test(path.split('/').at(-1)!) ? 0 : /\.\w+$/.test(path) ? 2 : 1);
   const blocked: string[] = [];
   for (const path of [...patterns].sort((a, b) => rank(a) - rank(b))) {
-    if ((budget -= path.length + 3) < 0) break;
+    if ((budget -= cost(path)) < 0) break;
     blocked.push(path);
   }
   return { patterns: blocked, omitted: patterns.length - blocked.length };
@@ -76,6 +79,24 @@ export function settingsFile(env = process.env, home = homedir()) {
   return roots.map(root => join(root, 'config', 'user-settings.toml')).find(file => existsSync(file));
 }
 
+/** Tirion protects a browser profile folder in every folder it worked in, by one line each in every Windows sandbox request. */
+export function pastWorkspaces(tirionHome: string) {
+  const root = join(tirionHome, 'workspaces');
+  let names: string[];
+  try { names = readdirSync(root); } catch { return []; }
+  return names.map(name => join(root, name, 'runtime/browser/profiles')).filter(path => existsSync(path));
+}
+
+/** Every repair is a new folder for Tirion, so those lines would add up until no command starts. Remove the empty one this run left. */
+function forget(tirionHome: string, worktree: string) {
+  const own = basename(worktree).toLowerCase();
+  for (const path of pastWorkspaces(tirionHome)) {
+    // The name is the start of the worktree's name and a hash.
+    const name = /^(.+)-[0-9a-f]{32}$/.exec(basename(resolve(path, '../../..')))?.[1];
+    if (name && name.length > 20 && own.startsWith(name.toLowerCase())) try { rmdirSync(path); } catch { /* It is in use or not empty. */ }
+  }
+}
+
 /** Add the limits to a copy of the person's settings. Settings that already decide this are left alone. */
 export function withLimits(settings: string, patterns: string[], platform = process.platform) {
   const header = /^[ \t]*\[permissions\.shell_sandbox\][ \t]*(?:#.*)?$/m;
@@ -101,12 +122,16 @@ export function limitReads(worktree: string, env = process.env, home = homedir()
   const top = real(home);
   const tops = dirname(parent) === parent ? [top] : [top, parent];
   const found = [...new Set(tops.flatMap(folder => neighbours(folder, keep)))];
-  const patterns = spelled(fit(found).patterns, top);
+  const tirionHome = dirname(dirname(source));
+  // It counts the standard home too when another one is set.
+  const homes = new Set([tirionHome, ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Tirion')] : [])].map(real));
+  const taken = [...homes].flatMap(pastWorkspaces).reduce((sum, path) => sum + cost(path), 0);
+  const patterns = spelled(fit(found, windows ? windowsRoom - taken : undefined).patterns, top);
   const omitted = found.length - patterns.length;
   const settings = withLimits(readFileSync(source, 'utf8'), patterns);
   if (settings === undefined) return;
   const dir = mkdtempSync(join(tmpdir(), 'flakeledger-tirion-'));
   const path = join(dir, 'user-settings.toml');
   writeFileSync(path, settings, { mode: 0o600 });
-  return { path, patterns, omitted, remove: () => rmSync(dir, { recursive: true, force: true }) };
+  return { path, patterns, omitted, remove: () => { rmSync(dir, { recursive: true, force: true }); forget(tirionHome, worktree); } };
 }

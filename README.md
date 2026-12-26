@@ -398,13 +398,32 @@ stateDiagram-v2
 
 ## Agent benchmark
 
-**Agent Arena** gives Tirion, Codex CLI, OpenCode and Claude Code the same flaky tests twice: **bare** (the agent alone, in its own sandbox, reporting its own result) and **with FlakeLedger** (the same agent behind the guards, replay and retries). Seeded replay, not the agent, decides what counts as verified.
+The same four flaky tests go to Tirion, Codex CLI, OpenCode and Claude Code in three ways: the **agent alone**, with **V1** (the submitted version) and with **V2**. Every combination ran 3 times, 144 runs in all, under [rules written first](benchmarks-v3/RULES.md). Guards and seeded replay, not the agent, decide what counts as verified.
 
 <div align="center">
 
-<img src="docs/img/benchmark-v2.svg" alt="Agent Arena on V2: verified fixes per agent, bare vs with FlakeLedger" width="88%">
+<img src="docs/img/benchmark-v3.svg" alt="Verified fixes per agent: 12 of 12 for the agent alone, V1 and V2, for all four agents" width="88%">
 
 </div>
+
+| 25 to 26 December 2026 | Agent alone | V1 | V2 |
+| --- | :---: | :---: | :---: |
+| Tirion | 12/12 | 12/12 | 12/12 |
+| Codex CLI | 12/12 | 12/12 | 12/12 |
+| OpenCode | 12/12 | 12/12 | 12/12 |
+| Claude Code | 12/12 | 12/12 | 12/12 |
+| **Total verified** | **48/48** | **48/48** | **48/48** |
+| False "fixed" claims | 0 | 0 | 0 |
+| Median agent time | 36 s | 30 s | 34 s |
+
+> [!IMPORTANT]
+> **No difference shown.** V2 did not beat V1, and neither beat the agent alone. These small tests are now too easy: every agent fixed every one at the first attempt, so guards and replay had nothing to catch.
+> [Full results](benchmarks-v3/run-2026-12-26/README.md), including the runs that had to start again.
+
+<details>
+<summary><b>Earlier runs: 21 and 25 December, one try each</b></summary>
+
+<br>
 
 | Agent | V1 bare | V1 with FlakeLedger | V2 bare | V2 with FlakeLedger |
 | --- | :---: | :---: | :---: | :---: |
@@ -415,17 +434,17 @@ stateDiagram-v2
 | **Total verified** | **12/15** | **14/16** | **11/16** | **12/16** |
 | False "fixed" claims | 1 | n/a | 0 | n/a |
 
-[V1 run](runs/arena-2026-12-21-r2/README.md), 21 December 2026 ([chart](docs/img/benchmark.svg)). [V2 run](benchmarks-v2/arena-2026-12-25/README.md), 25 December 2026.
+[V1 run](runs/arena-2026-12-21-r2/README.md), 21 December 2026 ([chart](docs/img/benchmark.svg)). [V2 run](benchmarks-v2/arena-2026-12-25/README.md), 25 December 2026 ([chart](docs/img/benchmark-v2.svg)).
 
-> [!IMPORTANT]
-> **V2 did not score higher here.** Both runs have one try per cell, and the gap between the arms is one paired cell each time, so neither shows an accuracy gain from FlakeLedger or from V2.<br>
-> **What it does show:** in V1, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.<br>
-> **Why some V2 cells failed:** agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid. [Details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong).<br>
-> **Changed since:** the repair instructions now ask for only the listed test and a type check, and a fix is no longer lost when Windows leaves files with very long paths behind. A larger comparison
-> of the bare agent, V1 and V2 (144 runs) is under way, with [rules written before it started](benchmarks-v3/RULES.md). Its results will be published here, whatever they are.
+- Neither run shows an accuracy gain from FlakeLedger or from V2: the gap between the arms is one paired cell each time.
+- In the V1 run, one bare agent said "fixed" and replay did not confirm it. With FlakeLedger a claim never becomes a fix; only replay can.
+- In the 25 December run, agents spent most of their 10 minutes on the full test suite, and Codex declined fixes that this repository's own tests forbid ([details](benchmarks-v2/arena-2026-12-25/README.md#what-went-wrong)).
+  Both causes were removed for every arm before the 144 runs, so the two are not a "before and after".
+
+</details>
 
 <details>
-<summary><b>Method and disclosures</b></summary>
+<summary><b>Method and disclosures of the earlier runs</b></summary>
 
 <br>
 

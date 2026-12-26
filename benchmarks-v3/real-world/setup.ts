@@ -21,13 +21,15 @@ const finish = (result: string, detail: object = {}) => {
 };
 if (/x$/.test(item.file)) finish('not set up', { reason: 'FlakeLedger does not take .tsx tests: its guards cannot read JSX text reliably' });
 const started = Date.now();
+// A candidate that goes to repair has already passed the 10 minutes in the cloud. The laptop's connection can be much slower.
+const minutes = process.argv.includes('--repair') ? 60 : 10;
 const env: NodeJS.ProcessEnv = { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0', HUSKY: '0', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', PUPPETEER_SKIP_DOWNLOAD: '1', PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' };
 // Other people's code runs below: it must not see a token.
 for (const key of Object.keys(env)) if (/TOKEN|SECRET|PASSWORD|_KEY$/i.test(key)) delete env[key];
 const run = (cwd: string, command: string) => {
-  const { status, stdout, stderr } = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.max(1, 600_000 - (Date.now() - started)), maxBuffer: 1 << 28, env });
+  const { status, stdout, stderr } = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.max(1, minutes * 60_000 - (Date.now() - started)), maxBuffer: 1 << 28, env });
   console.log(`$ ${command}: exit ${status ?? 'timeout'} after ${Math.round((Date.now() - started) / 1000)} s`);
-  if (status === null) finish('not set up', { reason: 'Not installed within 10 minutes', command });
+  if (status === null) finish('not set up', { reason: `Not installed within ${minutes} minutes`, command });
   if (status) finish('not set up', { reason: 'Install failed', command, tail: `${stdout}${stderr}`.trim().split('\n').slice(-12).join('\n').slice(-2000) });
 };
 

@@ -23,6 +23,7 @@ Candidates are taken in that order until **10 flakes have been reproduced** or *
 - Set-up and hunt run on GitHub's Windows machines (`.github/workflows/real-world.yml`), because the laptop is often closed. They need no login. All 30 candidates are hunted, ten at a time, so all of them are
   tried, and the first 10 reproduced in list order go to repair.
 - Repair runs on the laptop, because Tirion's login is there. It starts with its own hunt, with the same limits. If the flake does not appear there, the result is `reproduced, but not on the laptop`, and it does not count as a repair attempt.
+  The 10 minutes for installing are counted in the cloud only, because the laptop's connection is slow (added before the first repair began).
 - A Python project without a lock file is installed from its own list of dependencies. In a monorepo, FlakeLedger is started in the test's package first, then in the whole repository.
 - FlakeLedger does not take `.tsx` tests, because its guards cannot read JSX text reliably. The list was built without knowing this. Such a candidate counts as tried, with the result `not set up`.
   This line was added at 13:11, after the list was built and before anything was hunted.

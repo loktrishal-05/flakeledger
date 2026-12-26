@@ -125,7 +125,8 @@ export async function compare({ v1, work, out, selected = [...agents], configure
       blocked.clear();
       continue;
     }
-    while (!await internet()) await wait(60_000);
+    // Three good answers in a row: a run on a failing connection would only use up the agent's limit and be void.
+    while (!(await internet() && await internet() && await internet())) await wait(60_000);
     if (!await ready(plan.agent)) { blocked.set(plan.agent, Date.now() + pauseMs); continue; }
     const { dir, baseCommit } = repos.get(plan.testId)!;
     const cell: Cell = { ...plan, baseCommit };

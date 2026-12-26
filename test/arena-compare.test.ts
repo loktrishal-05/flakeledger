@@ -76,7 +76,7 @@ test('both versions run on the same evidence, a limit, a setup failure or lost i
     appendFileSync(join(tree, data.allowedFiles[1]), '\n// repaired\n');
     return reply;
   } });
-  const options = { v1: process.cwd(), work, out, selected: ['tirion' as const], configure, runner, repetitions: 1, wait: async () => { waits++; }, internet: async () => ++probes !== 10 };
+  const options = { v1: process.cwd(), work, out, selected: ['tirion' as const], configure, runner, repetitions: 1, wait: async () => { waits++; }, internet: async () => ++probes !== 20 };
   try { await compare(options); } finally {
     server?.kill();
     if (server) await once(server, 'exit');

@@ -73,3 +73,8 @@ and the Windows result stays as it is.
 - The fixes are public. They are recent, but the model may still have seen them.
 - Many flakes only show on slow or busy machines. A flake that is not reproduced here is still a real one.
 - Hunts run on GitHub's Windows machines and repairs on one Windows laptop, outside Docker.
+
+## Repair of requests-cache was stopped twice (26 December 2026, 21:40)
+
+Its replay was stopped first when the laptop slept, and again when it ran out of memory. The rules allow one resume, and that was used. So its official result is `not repaired: replay not finished`, although no replay run of the patch had failed.
+It is resumed once more, outside the rules, only to learn the outcome. That outcome is reported separately and is not in the main number.

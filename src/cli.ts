@@ -59,7 +59,8 @@ first deadline if you start it again. --detach keeps it running after this termi
 --max-fresh-runs N caps fresh replay runs (default 300). A capped replay ends in NEEDS_REVIEW, never as fixed.
 --sandbox docker runs every test in a container (node:24-slim, or pass an image): no network, read-only source,
 non-root, 1 GB, 2 CPUs. The shift refuses to start without it. pytest needs an image with pytest.
-Tirion runs on the host; its shell commands run only under its own OS sandbox (no network, no writes outside the worktree).
+Tirion runs on the host; its shell commands run only under its own OS sandbox (no network, no writes outside the worktree,
+no reading the rest of your home folder; set FLAKELEDGER_TIRION_READS=open to allow that).
 --publish explicitly enables draft PRs for this invocation only (default --no-publish).
 --allow-dirty permits a dirty target checkout and records it in the report.
 --no-fix runs a Hunter-only shift without launching Tirion.

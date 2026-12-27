@@ -82,9 +82,11 @@ test('literal and encoded environment values', () => {
 });
 
 test('repository source and documentation remain unchanged', () => {
+  // These two quote redaction patterns and placeholder credentials, so the redactor rewrites them by design.
+  const quotesPatterns = ['MASTER_REPORT.md', 'PLAN-V3.md'];
   for (const dir of ['src', 'docs']) {
     for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
-      if (!/\.(?:ts|md|json)$/.test(file)) continue;
+      if (!/\.(?:ts|md|json)$/.test(file) || quotesPatterns.includes(file)) continue;
       const data = readFileSync(join(dir, file), 'utf8');
       assert.ok(redact(data) === data, file);
     }

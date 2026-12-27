@@ -4,7 +4,7 @@ After Dec 17 12:01 AM IST, open Tirion in this folder and paste:
 
 ```
 Build FlakeLedger in this folder for the WeMakeDevs Night Shift hackathon.
-Read README.md, MASTER_REPORT.md, PLAN.md and ACCEPTANCE.md first (MASTER_REPORT.md wins
+Read README.md, docs/MASTER_REPORT.md, docs/PLAN.md and ACCEPTANCE.md first (docs/MASTER_REPORT.md wins
 where they differ), then the current event rules at
 https://www.wemakedevs.org/hackathons/nightshift/rules
 

@@ -1,9 +1,9 @@
 # FlakeLedger coding rules
 
-Read the relevant requirements before editing. MASTER_REPORT.md wins over PLAN.md; check ACCEPTANCE.md. Read any task-specific instructions first.
+Read the relevant requirements before editing. docs/MASTER_REPORT.md wins over docs/PLAN.md; check ACCEPTANCE.md. Read any task-specific instructions first.
 
 - Work on a branch for a pull request, never directly on main. The orchestrator commits. Do not run `git commit`, `git push` or any `gh` command.
-- Do not edit MASTER_REPORT.md, PLAN.md, ACCEPTANCE.md or TIRION_HANDOFF.md. Leave `.github/` alone unless the task specifically authorizes a change.
+- Do not edit docs/MASTER_REPORT.md, docs/PLAN.md, ACCEPTANCE.md or TIRION_HANDOFF.md. Leave `.github/` alone unless the task specifically authorizes a change.
 - Run TypeScript natively via Node.js 22.18+ type stripping. No build step or transpiler. Use erasable syntax only: no enums, namespaces or parameter properties. Include `.ts` in local TypeScript imports.
 - Use `node:test` and `node:assert/strict` in `test/**/*.test.ts`. No test frameworks. Cover new code; target at least 80% line coverage of `src/` with `npm run coverage`.
 - Keep dependencies minimal and pin exact versions. Add runtime dependencies only when explicitly requested. Never install globally.
